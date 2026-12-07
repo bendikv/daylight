@@ -1328,9 +1328,8 @@ void test_cat(const std::filesystem::path &directory)
     // The display dims: it lies down and nothing moves; the light returns and it stretches.
     cat_rest(1);
     step(40);
-    std::string lying = cat_field("x");
     cat_ticks(20);
-    expect(cat_field("doing") == "doze" && cat_field("x") == lying, "The cat lies still while the display is dimmed");
+    expect(cat_field("doing") == "doze" && cat_field("x") == "200", "The cat lies still in its place while the display is dimmed");
     save_png(directory / "cat-doze.png");
     cat_rest(0);
     cat_ticks(1);

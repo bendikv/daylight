@@ -78,7 +78,7 @@ bool cat_do(const char *what);
 /* One of its sounds now, whatever the hour, at the level set in Settings
    (Quiet when sounds are off): meow, trill, purr, sneeze, crunch, scratch. */
 bool cat_say(const char *name);
-/* "on=1 shown=1 doing=idle x=192 y=84 food=80 play=70 company=80 pile=0 ..." */
+/* "on=1 shown=1 doing=idle x=200 y=84 food=80 play=70 company=80 pile=0 ..." */
 void cat_report(char *out, size_t capacity);
 /* The rules above, on any machine: every activity runs to its end, the
    touches, the needs, when it may ask and when it may make a sound. */

@@ -13,8 +13,11 @@
 
 /* Places are counted in pixels of the Home page (320 x 172, below the status
    line) and time in ticks of 125 ms. A drawing is placed by the middle of its
-   bottom edge. */
-enum { FLOOR = 84, GROUND = 172, LEFT = 14, RIGHT = 306, HOME_X = 192, RUB_X = 189, PILE_X = 292, TICK_MS = 125, CELL = 2, THINGS = 12 };
+   bottom edge. One cell of a drawing is CELL pixels square: the cat is 60 by
+   48. The script's distances were written for two-pixel cells; U() brings
+   them to the size in use. */
+enum { FLOOR = 84, GROUND = 172, LEFT = 14, RIGHT = 306, HOME_X = 200, RUB_X = 199, PILE_X = 292, TICK_MS = 125, CELL = 3, THINGS = 12 };
+#define U(n) ((n) * CELL / 2)
 enum { PINK = 0xFF8FA8 }; /* nose, tongue, inner ear: the one colour outside the kit */
 enum { ASK_EVERY_S = 20 * 60, ASK_FOR_TICKS = 400, MEAL_TO_PILE_S = 3600, PILE_LASTS_S = 12 * 3600, NIGHT_FROM = 22, NIGHT_TO = 7 };
 typedef enum { NEED_FOOD, NEED_PLAY, NEED_COMPANY, NEEDS } need_t;
@@ -213,9 +216,9 @@ static void heart(float x, float y)
 #define WALK(target, pace) GO(target, pace, 1) cat.x = cat.to
 static float card(float x)
 {
-    return x < LEFT + 20 ? LEFT + 20 : x > RIGHT - 20 ? RIGHT - 20 : x;
+    return x < LEFT + U(20) ? LEFT + U(20) : x > RIGHT - U(20) ? RIGHT - U(20) : x;
 }
-#define RUN(target) GO(card(target), 5, 0)
+#define RUN(target) GO(card(target), U(5), 0)
 #define LEAP(to_y, from_y, height) \
     for (cat.i = 1; cat.i <= 8; ++cat.i) { \
         cat.pose = CAT_LEAP; \
@@ -281,7 +284,7 @@ static bool act_eat(void)
     BEGIN;
     cat.bowl = thing_new(CAT_BOWL_FULL, 252, FLOOR);
     say(CAT_SAYS_TRILL);
-    WALK(252 - 26, 2);
+    WALK(252 - U(26), U(2));
     cat.dir = 1;
     for (cat.i = 0; cat.i < 40; ++cat.i) {
         cat.pose = (cat.i >> 1) % 2 ? CAT_EAT_B : CAT_EAT_A;
@@ -305,7 +308,7 @@ static bool act_eat(void)
 static bool act_poop(void)
 {
     BEGIN;
-    WALK(PILE_X - 20, 2);
+    WALK(PILE_X - U(20), U(2));
     cat.dir = -1; /* its back to the corner */
     HOLD(CAT_SQUAT, 6);
     for (cat.i = 0; cat.i < 14; ++cat.i) {
@@ -320,7 +323,7 @@ static bool act_poop(void)
         keep();
     }
     HOLD(CAT_SQUAT, 3);
-    WALK(cat.x - 40, 2);
+    WALK(cat.x - U(40), U(2));
     cat.dir = 1;
     HOLD(CAT_SIT_A, 4);
     END;
@@ -328,13 +331,13 @@ static bool act_poop(void)
 static bool act_claws(void)
 {
     BEGIN;
-    WALK(LEFT + 22, 2);
+    WALK(LEFT + U(22), U(2));
     cat.dir = -1;
     for (cat.i = 0; cat.i < 32; ++cat.i) {
         cat.pose = (cat.i >> 1) % 2 ? CAT_CLAWS_B : CAT_CLAWS_A;
         if (cat.i % 8 == 0) say(CAT_SAYS_SCRATCH);
         if (cat.i % 4 == 0 && cat.i < 20) { /* the marks it leaves fade in a few seconds */
-            thing_t *mark = &cat.things[thing_new(0, LEFT + 3, FLOOR - 26 + cat.i)];
+            thing_t *mark = &cat.things[thing_new(0, LEFT + 3, FLOOR - U(26) + U(cat.i))];
             mark->kind = T_SCRATCH;
             mark->until = cat.ticks + 60;
         }
@@ -346,9 +349,11 @@ static bool act_claws(void)
 static bool act_peek(void)
 {
     /* Off the right edge, then an ear and one wide eye come back round it. */
-    static const uint16_t in[] = {340, 336, 332, 328, 324, 324}, away[] = {334, 344}, back[] = {334, 324};
+    enum { OUT = 320 + CAT_ART_W * CELL / 2 }; /* where it is just out of sight */
+    static const uint16_t in[] = {OUT, OUT - U(4), OUT - U(8), OUT - U(12), OUT - U(16), OUT - U(16)}, away[] = {OUT - U(6), OUT + 4},
+                          back[] = {OUT - U(6), OUT - U(16)};
     BEGIN;
-    WALK(346, 3);
+    WALK(OUT + 6, U(3));
     cat.hidden = true;
     HOLD(CAT_SIT_A, 6);
     cat.hidden = false;
@@ -372,8 +377,8 @@ static bool act_peek(void)
         YIELD;
     }
     HOLD(CAT_SIT_WIDE, 8);
-    cat.x = 346;
-    WALK(HOME_X, 3);
+    cat.x = OUT + 6;
+    WALK(HOME_X, U(3));
     cat.dir = 1;
     END;
 }
@@ -383,7 +388,7 @@ static bool act_sneeze(void)
     HOLD(CAT_SIT_SHUT, 3);
     HOLD(CAT_SNEEZE_A, 5);
     say(CAT_SAYS_SNEEZE);
-    cat.things[thing_new(CAT_BURST, cat.x - 22 * cat.dir, cat.y - 6)].until = cat.ticks + 3;
+    cat.things[thing_new(CAT_BURST, cat.x - U(22) * cat.dir, cat.y - U(6))].until = cat.ticks + 3;
     cat.dy = -2;
     HOLD(CAT_SNEEZE_B, 1);
     cat.dy = 0;
@@ -396,13 +401,13 @@ static bool act_rub(void)
 {
     static const int8_t lean[] = {0, 1, 2, 2, 1, 0, 0, 0};
     BEGIN;
-    WALK(RUB_X, 2); /* its head just reaches the last digit of the time */
+    WALK(RUB_X, U(2)); /* its head just reaches the last digit of the time */
     cat.dir = -1;
     say(CAT_SAYS_PURR);
     for (cat.i = 0; cat.i < 30; ++cat.i) {
         cat.pose = (cat.i >> 2) % 2 ? CAT_RUB_B : CAT_RUB_A;
         cat.dx = lean[cat.i % 8];
-        if (cat.i == 12) heart(cat.x - 6, cat.y - 34);
+        if (cat.i == 12) heart(cat.x - U(6), cat.y - U(34));
         YIELD;
     }
     cat.dx = 0;
@@ -414,6 +419,8 @@ static bool act_rub(void)
 static bool act_sleep(void)
 {
     BEGIN;
+    WALK(HOME_X, U(2)); /* in its place, clear of the time */
+    cat.dir = 1;
     HOLD(CAT_SIT_BLINK, 3); /* heavy eyes first */
     HOLD(CAT_SIT_A, 3);
     HOLD(CAT_SIT_SHUT, 6);
@@ -422,7 +429,7 @@ static bool act_sleep(void)
     for (cat.i = 0; cat.asleep && (cat.i < cat.n || night()); ++cat.i) { /* a slow breath every three seconds */
         cat.pose = cat.i % 24 < 10 ? CAT_SLEEP_B : CAT_SLEEP_A;
         if (cat.i % 24 == 10) {
-            thing_t *zed = &cat.things[thing_new(CAT_ZED, cat.x + 2 * cat.dir, cat.y - 24)];
+            thing_t *zed = &cat.things[thing_new(CAT_ZED, cat.x + U(2) * cat.dir, cat.y - U(24))];
             zed->rise = 0.5f;
             zed->until = cat.ticks + 16;
         }
@@ -453,11 +460,11 @@ static void roll(void)
     }
     thing_t *ball = &cat.things[cat.ball];
     ball->x += cat.v;
-    if (ball->x < LEFT + 8 || ball->x > RIGHT - 8) {
-        ball->x = ball->x < LEFT + 8 ? LEFT + 8 : RIGHT - 8;
+    if (ball->x < LEFT + U(8) || ball->x > RIGHT - U(8)) {
+        ball->x = ball->x < LEFT + U(8) ? LEFT + U(8) : RIGHT - U(8);
         cat.v = -cat.v * 0.5f;
     }
-    cat.turn += cat.v / 5;
+    cat.turn += cat.v / U(5);
     ball->prop = (uint8_t)(CAT_YARN_A + (((int)floorf(cat.turn) % 4) + 4) % 4);
     cat.v *= 0.78f;
 }
@@ -473,7 +480,7 @@ static bool act_yarn(void)
                          swatted[] = {CAT_PAT_B, CAT_STAND};
     BEGIN;
     /* It rolls in from the far end, unwinding its thread, and the cat sees it. */
-    cat.ball = thing_new(CAT_YARN_A, cat.x > 160 ? LEFT + 10 : RIGHT - 10, FLOOR);
+    cat.ball = thing_new(CAT_YARN_A, cat.x > 160 ? LEFT + U(10) : RIGHT - U(10), FLOOR);
     cat.things[cat.ball].from = cat.things[cat.ball].x;
     cat.things[cat.ball].thread = true;
     cat.turn = 0;
@@ -482,8 +489,8 @@ static bool act_yarn(void)
     HOLD(CAT_SIT_WIDE, 4);
     cat.dir = side();
     HOLD(CAT_STAND, 2);
-    if (fabsf(ball_x() - cat.x) > 70) {
-        RUN(ball_x() - 56 * side());
+    if (fabsf(ball_x() - cat.x) > U(70)) {
+        RUN(ball_x() - U(56) * side());
     }
     /* It stalks, and pounces in an arc. */
     cat.dir = side();
@@ -493,11 +500,11 @@ static bool act_yarn(void)
     }
     cat.d = side();
     cat.x0 = cat.x;
-    cat.x1 = ball_x() - 16 * cat.d;
+    cat.x1 = ball_x() - U(16) * cat.d;
     for (cat.i = 1; cat.i <= 5; ++cat.i) {
         cat.pose = CAT_LEAP;
         cat.x = cat.x0 + (cat.x1 - cat.x0) * cat.i / 5;
-        cat.dy = -(int)lroundf(13 * sinf(3.14159265f * cat.i / 5));
+        cat.dy = -(int)lroundf(U(13) * sinf(3.14159265f * cat.i / 5));
         YIELD;
     }
     cat.dy = 0;
@@ -507,7 +514,7 @@ static bool act_yarn(void)
     /* It chases the ball and swats it along, three times, toward the end with more room. */
     for (cat.j = 0; cat.j < 3; ++cat.j) {
         cat.way = ball_x() < 160 ? 1 : -1;
-        RUN(ball_x() - 26 * cat.way);
+        RUN(ball_x() - U(26) * cat.way);
         cat.dir = cat.way;
         HOLD(CAT_PAT_A, 2);
         cat.pose = CAT_PAT_B;
@@ -515,11 +522,11 @@ static bool act_yarn(void)
         ROLL(cat.way * 9, swatted);
     }
     /* Caught: a paw on it. */
-    RUN(ball_x() - 24 * side());
+    RUN(ball_x() - U(24) * side());
     cat.d = side();
-    cat.x = ball_x() - 22 * cat.d;
+    cat.x = ball_x() - U(22) * cat.d;
     cat.dir = -cat.d;
-    heart(cat.x, cat.y - 34);
+    heart(cat.x, cat.y - U(34));
     HOLD(CAT_CAUGHT, 14);
     given(NEED_PLAY);
     thing_drop(&cat.ball);
@@ -530,10 +537,10 @@ static bool act_yarn(void)
 static bool act_down(void)
 {
     BEGIN;
-    WALK(60, 2);
+    WALK(60, U(2));
     cat.dir = 1;
-    LEAP(GROUND, FLOOR, 10);
-    WALK(250, 2);
+    LEAP(GROUND, FLOOR, U(10));
+    WALK(250, U(2));
     for (cat.i = 0; cat.i < 10; ++cat.i) {
         cat.pose = cat.i == 6 ? CAT_SIT_BLINK : CAT_SIT_A;
         YIELD;
@@ -542,10 +549,10 @@ static bool act_down(void)
         cat.pose = swishing[(cat.i >> 1) % 7];
         YIELD;
     }
-    WALK(110, 2);
+    WALK(110, U(2));
     cat.dir = 1;
-    LEAP(FLOOR, GROUND, 18);
-    WALK(HOME_X, 2);
+    LEAP(FLOOR, GROUND, U(18));
+    WALK(HOME_X, U(2));
     END;
 }
 /* Back to its place: up from the foot of the page when it is down there. */
@@ -553,11 +560,11 @@ static bool act_home(void)
 {
     BEGIN;
     if (cat.y != FLOOR) {
-        WALK(110, 2);
+        WALK(110, U(2));
         cat.dir = 1;
-        LEAP(FLOOR, GROUND, 18);
+        LEAP(FLOOR, GROUND, U(18));
     }
-    WALK(HOME_X, 2);
+    WALK(HOME_X, U(2));
     cat.dir = 1;
     cat.pose = CAT_SIT_A;
     END;
@@ -573,13 +580,13 @@ static void unanswered(void)
 static bool act_ask(void)
 {
     BEGIN;
-    WALK(HOME_X, 2);
+    WALK(HOME_X, U(2));
     cat.dir = 1;
     cat.asked_at_s = cat.world.uptime_s;
     cat.asked_ever = true;
     say(CAT_SAYS_MEOW);
     announce();
-    cat.mark = thing_new(CAT_BANG, cat.x + 12, cat.y - 34);
+    cat.mark = thing_new(CAT_BANG, cat.x + U(12), cat.y - U(34));
     for (cat.i = 0; cat.i < ASK_FOR_TICKS && cat.wants >= 0; ++cat.i) {
         cat.pose = cat.i < 5 ? CAT_SIT_MEOW : cat.i % 30 == 12 ? CAT_SIT_BLINK : CAT_SIT_WIDE;
         if (cat.mark >= 0) cat.things[cat.mark].hide = cat.i % 8 > 5;
@@ -593,7 +600,7 @@ static bool act_petted(void)
 {
     BEGIN;
     say(CAT_SAYS_PURR);
-    heart(cat.x + 4, cat.y - 34);
+    heart(cat.x + U(4), cat.y - U(34));
     for (cat.i = 0; cat.i < 14; ++cat.i) {
         cat.pose = CAT_SIT_HAPPY;
         cat.dx = cat.i % 2;
@@ -611,7 +618,7 @@ static bool act_annoyed(void)
         YIELD;
     }
     cat.n = cat.x > 160 ? 60 : 270;
-    WALK(cat.n, 3);
+    WALK(cat.n, U(3));
     cat.dir = cat.x > 160 ? 1 : -1; /* its back to things */
     HOLD(CAT_SIT_D, 12);
     END;
@@ -725,7 +732,8 @@ static void tick(void)
         cat.dx = cat.dy = 0;
         if (cat.queued >= 0) start((act_t)cat.queued);
         else if (cat.y != FLOOR) start(A_HOME);
-        else if (cat.act != A_IDLE && cat.act != A_HOME && fabsf(cat.x - HOME_X) > 60 && rnd(2)) start(A_HOME);
+        /* It does not stay sitting on the time. */
+        else if (cat.act != A_HOME && fabsf(cat.x - HOME_X) > 4) start(A_HOME);
     }
     for (int n = 0; n < THINGS; ++n) {
         thing_t *thing = &cat.things[n];
@@ -739,12 +747,13 @@ static void tick(void)
 /* ---- touch ---- */
 static bool on_pile(int x, int y)
 {
-    return cat.pile >= 0 && abs(x - (int)cat.things[cat.pile].x) < 14 && y > FLOOR - 22 && y < FLOOR + 6;
+    return cat.pile >= 0 && abs(x - (int)cat.things[cat.pile].x) < U(14) && y > FLOOR - U(22) && y < FLOOR + 6;
 }
 static bool on_cat(int x, int y)
 {
-    int reach = cat.act == A_ASK && cat.mark >= 0 ? 48 : 17 * CELL; /* the "!" over its head is the cat too */
-    return !cat.hidden && fabsf(x - cat.x) <= 12 * CELL && y <= cat.y + 4 && y >= cat.y - reach;
+    /* The frame it is drawn in, no wider: the time beside it stays the clock's. */
+    int reach = cat.act == A_ASK && cat.mark >= 0 ? U(48) : CAT_ART_H * CELL; /* the "!" over its head is the cat too */
+    return !cat.hidden && fabsf(x - cat.x) <= CAT_ART_W * CELL / 2 && y <= cat.y + 4 && y >= cat.y - reach;
 }
 /* A touch at (x, y) on the page; true when it was the cat's. */
 static bool touched(int x, int y)
@@ -817,7 +826,7 @@ static lv_area_t cat_box(void)
 }
 static lv_area_t thing_box(const thing_t *thing)
 {
-    if (thing->kind == T_SCRATCH) return (lv_area_t){(int)thing->x, (int)thing->y, (int)thing->x + 5, (int)thing->y + 7};
+    if (thing->kind == T_SCRATCH) return (lv_area_t){(int)thing->x, (int)thing->y, (int)thing->x + 3 * CELL - 1, (int)thing->y + 4 * CELL - 1};
     lv_area_t box = box_of(thing->x, thing->y, cat_props[thing->prop].w, cat_props[thing->prop].h);
     if (thing->thread) {
         int from = (int)lroundf(thing->from);
@@ -835,14 +844,14 @@ static void draw(lv_event_t *event)
         const thing_t *thing = &cat.things[n];
         if (thing->kind == T_NONE || thing->hide) continue;
         if (thing->kind == T_SCRATCH) {
-            kit_fill(layer, &page, (int)thing->x, (int)thing->y, 2, 6, KIT_SKY);
-            kit_fill(layer, &page, (int)thing->x + 4, (int)thing->y + 2, 2, 6, KIT_SKY);
+            kit_fill(layer, &page, (int)thing->x, (int)thing->y, CELL, 3 * CELL, KIT_SKY);
+            kit_fill(layer, &page, (int)thing->x + 2 * CELL, (int)thing->y + CELL, CELL, 3 * CELL, KIT_SKY);
             continue;
         }
         const cat_prop_art_t *art = &cat_props[thing->prop];
         if (thing->thread) { /* the thread it has unwound */
             int from = (int)lroundf(thing->from), to = (int)lroundf(thing->x), a = from < to ? from : to, b = from < to ? to : from;
-            if (b > a) kit_fill(layer, &page, a, (int)lroundf(thing->y) - 2, b - a, 2, ink_of(4));
+            if (b > a) kit_fill(layer, &page, a, (int)lroundf(thing->y) - CELL, b - a, CELL, ink_of(4));
         }
         draw_cells(layer, &page, art->cells, art->w, art->h, box_of(thing->x, thing->y, art->w, art->h), false);
     }
@@ -966,6 +975,8 @@ void cat_rest(int level)
     if (!cat.on) return;
     if (level && was_lit) { /* the display dims: it lies down, and nothing more is drawn */
         settle();
+        cat.x = HOME_X; /* in its place: a dimmed display is for reading the time */
+        cat.dir = 1;
         cat.pose = CAT_SLEEP_A;
         cat.dozing = true;
         show();
@@ -1135,7 +1146,7 @@ static struct {
 static bool sound_state(void)
 {
     return cat.pose < CAT_POSES && cat.x > -60 && cat.x < 380 && cat.y >= FLOOR && cat.y <= GROUND && !cat.overflow && cat.dy <= 2 &&
-           cat.dy >= -20;
+           cat.dy >= -U(20);
 }
 /* Runs until the cat has finished what it is doing and whatever follows from it. */
 static bool run_out(const char *what)
@@ -1181,7 +1192,7 @@ static bool rules(void)
     if (!touched(PILE_X, FLOOR - 4) || cat.pile >= 0) return fail("The pile stayed");
     settle();
     cat.x = HOME_X;
-    if (touched(60, 40) || touched(HOME_X + 30, FLOOR - 10) || touched(HOME_X, FLOOR - 40)) return fail("A touch beside the cat was taken");
+    if (touched(60, 40) || touched(HOME_X + CAT_ART_W * CELL / 2 + 6, FLOOR - 10) || touched(HOME_X, FLOOR - CAT_ART_H * CELL - 6)) return fail("A touch beside the cat was taken");
     /* A tap pets it, four quick taps annoy it, a tap wakes it. */
     cat.need[NEED_COMPANY] = 0.5f;
     if (!touched(HOME_X, FLOOR - 12) || cat.act != A_PETTED || !run_out("petting") || cat.need[NEED_COMPANY] != 1) return fail("Petting");
@@ -1228,7 +1239,7 @@ static bool rules(void)
     for (int n = 0; n < 12; ++n) tick();
     if (cat.mark < 0 || cat.said != CAT_SAYS_MEOW || cat.said_count != said + 1) return fail("Asking: the mark and one meow");
     /* A tap gives it what it wants. */
-    if (!touched(HOME_X + 12, FLOOR - 40) || cat.act != A_EAT || !run_out("the meal it asked for") || cat.need[NEED_FOOD] != 1)
+    if (!touched(HOME_X + U(12), FLOOR - U(40)) || cat.act != A_EAT || !run_out("the meal it asked for") || cat.need[NEED_FOOD] != 1)
         return fail("A tap did not feed it");
     /* Ignored, it asks again only after twenty minutes; after three asks the feeder fills the bowl. */
     cat.owes_at_s = 0;
