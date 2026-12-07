@@ -108,3 +108,6 @@ CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
 # (main/update.c). This is part of the boot loader, which must be installed
 # with it.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# Secure connections (updates over Wi-Fi) take their buffers, some 40 KB at a
+# time, from the 8 MB of external memory instead of the scarce internal heap.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y

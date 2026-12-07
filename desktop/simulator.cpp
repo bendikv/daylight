@@ -15,6 +15,8 @@ extern "C" {
 #include "keyboard.h"
 #include "lock.h"
 #include "cat.h"
+#include "netupdate.h"
+#include "netupdate_fixture.h"
 #include "cat_voice.h"
 #include "status_icons.h"
 #include "apps.h"
@@ -131,6 +133,7 @@ void setup(int initial_seconds)
     model_init(&model);
     model.view.clock_valid = true;
     std::snprintf(model.view.memo_status, sizeof(model.view.memo_status), "Audio needs the device");
+    netupdate_init(); /* as on the device: Settings names the firmware it runs */
     ui_init(dispatch);
     step(40);
 }
@@ -1412,6 +1415,145 @@ void test_cat(const std::filesystem::path &directory)
     std::puts("Cat passed: twelve activities, touches, asking, quiet in Focus, the dimmed display, and its settings.");
 }
 
+// Updates over Wi-Fi: Settings > Update, with a stand-in for the network.
+namespace wifi_update {
+const char *text = nullptr;
+bool spoil = false, online = true, pictured = false;
+unsigned finished = 0;
+void (*job)() = nullptr;
+std::filesystem::path shots;
+int get(const char *url, const char *token, size_t most, nu_sink_t sink, void *context, char *location, size_t location_capacity,
+        char *why, size_t capacity)
+{
+    (void)token; (void)most; (void)location; (void)location_capacity; (void)why; (void)capacity;
+    if (std::strstr(url, ".txt")) return sink(context, text, std::strlen(text)) ? 200 : 0;
+    uint8_t block[1000];
+    for (size_t at = 0; at < NU_FIXTURE_SIZE; at += sizeof(block)) {
+        nu_fixture_image(block, at, sizeof(block), false);
+        if (spoil && at == 3000) block[1] ^= 4;
+        if (!sink(context, block, sizeof(block))) return 0;
+        if (at == 30000 && !pictured) { // part of the way: the page follows the download
+            step(50);
+            expect(has_text(lv_screen_active(), "Downloading 44%") && has_text(lv_screen_active(), "30 of 68 KB") &&
+                   has_text(lv_screen_active(), "Cancel"), "The page follows a download");
+            save_png(shots / "settings-update-downloading.png");
+            pictured = true;
+        }
+    }
+    return 200;
+}
+bool begin(size_t size, char *, size_t) { return size == NU_FIXTURE_SIZE; }
+bool write(const void *, size_t) { return true; }
+bool finish(char *, size_t) { ++finished; return true; }
+void abort() {}
+void spawn(void (*work)()) { job = work; }
+bool is_online() { return online; }
+void run()
+{
+    void (*work)() = job;
+    job = nullptr;
+    expect(work != nullptr, "An update job was started");
+    work();
+    step(50);
+}
+}
+
+void test_update(const std::filesystem::path &directory)
+{
+    using namespace wifi_update;
+    static const nu_port_t port = {get, begin, write, finish, wifi_update::abort, spawn, is_online};
+    char report[200] = "", why[120] = "";
+    lv_obj_t *screen = lv_screen_active();
+    expect(netupdate_selftest(report, sizeof(report)), report);
+    shots = directory;
+    netupdate_test_reset();
+    netupdate_test_port(&port);
+    netupdate_test_key(nu_fixture_key);
+    netupdate_test_identity("0.9.0", "de5c7090");
+    const power_state_t power_before = model.view.power;
+    model.view.power.source = POWER_USB;
+
+    open_settings();
+    expect(has_text(screen, "Update") && has_text(screen, "0.9.0 >") && has_text(screen, "PIN lock"), "Settings has an Update tile");
+    save_png(directory / "settings.png");
+    tap_label("Update");
+    expect(has_text(screen, "Installed") && has_text(screen, "0.9.0 / de5c7090") && has_text(screen, "NOT SET") &&
+           has_text(screen, "No source set"), "The Update page says what is installed and that no source is set");
+    save_png(directory / "settings-update-unset.png");
+    tap_label("Check");
+    expect(!job && has_text(screen, "No source set"), "Without a source there is nothing to check");
+
+    expect(netupdate_set_source("https://raw.githubusercontent.com/owner/daylight/updates/daylight-update.txt", why, sizeof(why)) &&
+           netupdate_set_token("a-token", why, sizeof(why)), "A source and a token can be set");
+    step(50);
+    expect(has_text(screen, "raw.githubusercontent.com / TOKEN") && has_text(screen, "Not checked yet"), "The page names the source, not the token");
+    online = false;
+    tap_label("Check");
+    expect(!job && has_text(screen, "Not updated") && has_text(screen, "Wi-Fi is not connected"), "Without Wi-Fi it says so");
+    save_png(directory / "settings-update-failed.png");
+
+    online = true;
+    text = NU_FIXTURE_NEW;
+    tap_label("Check");
+    expect(job && has_text(screen, "Checking...") && has_text(screen, "Cancel"), "Check starts in the background");
+    run();
+    expect(has_text(screen, "0.9.1 is available") && has_text(screen, "Build a1b2c3d4 / 68 KB") && has_text(screen, "Install"),
+           "A signed release is offered");
+    save_png(directory / "settings-update-available.png");
+
+    model.view.power.source = POWER_BATTERY;
+    model.view.power.battery_pct = 12;
+    step(50);
+    tap_label("Install");
+    expect(!job && has_text(screen, "Charge the battery first") && has_text(screen, "Install"), "A low battery holds an update back");
+    model.view.power.source = POWER_USB;
+    step(50);
+    tap_label("Install");
+    expect(job && has_text(screen, "Downloading 0%"), "Install starts the download");
+    run();
+    expect(pictured && finished == 1 && has_text(screen, "Ready to try") && has_text(screen, "Restart") && !has_text(screen, "Install"),
+           "A whole, signed image is made ready");
+    save_png(directory / "settings-update-ready.png");
+    auto preceding = last_action;
+    tap_label("Restart");
+    expect(has_text(lv_layer_top(), "Restart Daylight?") && last_action == preceding, "Restart asks first");
+    tap(82, 165);
+    expect(!has_text(lv_layer_top(), "Cancel") && last_action == preceding, "Cancel keeps the device running");
+    tap_label("<");
+    expect(has_text(screen, "NEW >") && has_text(screen, "Brightness"), "Settings shows that something new is waiting");
+    save_png(directory / "settings-update-tile.png");
+
+    // A changed image is not chosen; the same build is nothing new.
+    netupdate_test_reset();
+    expect(netupdate_set_source("http://192.168.1.20:8000/daylight-update.txt", why, sizeof(why)), "A plain address on the home network can be set");
+    tap_label("Update");
+    expect(has_text(screen, "192.168.1.20:8000 / NOT ENCRYPTED"), "A plain address is named as one");
+    spoil = true;
+    tap_label("Check");
+    run();
+    tap_label("Install");
+    run();
+    expect(finished == 1 && has_text(screen, "Not updated") && has_text(screen, "The image is not the one that was signed"),
+           "A changed image is refused");
+    save_png(directory / "settings-update-refused.png");
+    spoil = false;
+    netupdate_test_identity("0.9.1", "a1b2c3d4");
+    tap_label("Check");
+    run();
+    expect(has_text(screen, "Up to date") && !has_text(screen, "Install"), "The same build is nothing new");
+    save_png(directory / "settings-update-current.png");
+
+    netupdate_test_reset();
+    netupdate_test_port(nullptr);
+    netupdate_test_key(nullptr);
+    netupdate_test_identity(nullptr, nullptr);
+    model.view.power = power_before;
+    press_system_key();
+    press_system_key();
+    expect_text("Daylight");
+    std::puts("Update passed: the page in each state, a signed release fetched and made ready, a changed one refused.");
+}
+
 // A PIN to open the device: set in Settings, asked by the lock screen.
 void test_lock(const std::filesystem::path &directory)
 {
@@ -1975,6 +2117,7 @@ void screenshots(const std::filesystem::path &directory)
     test_letters(directory);
     test_lock(directory);
     test_cat(directory);
+    test_update(directory);
     inspect_editors(directory);
     utility_workflows();
     bluetooth_workflow(directory);

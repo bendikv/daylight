@@ -1,4 +1,5 @@
 #include "console.h"
+#include "netupdate.h"
 #include "esp_system.h"
 #include "update.h"
 #include "crashlog.h"
@@ -200,6 +201,37 @@ static void interpret(const char *line)
         if (answer == LOCK_RIGHT) puts("DL LOCK open");
         else if (lock_wait_s()) printf("DL ERR wrong PIN: wait %u s\n", lock_wait_s());
         else puts("DL ERR wrong PIN");
+        return;
+    }
+    if (!strcmp(line, "check netupdate")) {
+        /* The rules for updates over Wi-Fi, against releases signed for the
+           test. Nothing is fetched, written or kept. */
+        char msg[160];
+        bool ok = netupdate_selftest(msg, sizeof(msg));
+        printf("DL CHECK %s %s\n", ok ? "ok" : "failed", msg);
+        return;
+    }
+    if (!strcmp(line, "netupdate") || !strncmp(line, "netupdate ", 10)) {
+        /* Where updates over Wi-Fi come from, and asking for one. The token is
+           taken here and never said back. */
+        const char *word = line[9] ? line + 10 : "";
+        char why[120] = "", text[260];
+        bool ok = true;
+        if (!strncmp(word, "source ", 7)) ok = netupdate_set_source(strcmp(word + 7, "none") ? word + 7 : "", why, sizeof(why));
+        else if (!strncmp(word, "token ", 6)) ok = netupdate_set_token(strcmp(word + 6, "none") ? word + 6 : "", why, sizeof(why));
+        else if (!strcmp(word, "check")) netupdate_check();
+        else if (!strcmp(word, "install") || !strcmp(word, "reinstall")) {
+            power_state_t power = board_get_power();
+            bool power_ok = power.source != POWER_BATTERY || power.battery_pct >= 30;
+            if (word[0] == 'r') netupdate_reinstall(power_ok); else netupdate_install(power_ok);
+        } else if (!strcmp(word, "cancel")) netupdate_cancel();
+        else if (*word) ok = false;
+        if (!ok) {
+            printf("DL ERR %s\n", why[0] ? why : "Use: netupdate [check | install | reinstall | cancel | source URL | token TOKEN]");
+            return;
+        }
+        netupdate_report(text, sizeof(text));
+        printf("DL NETUPDATE %s\n", text);
         return;
     }
     if (!strcmp(line, "pmu")) {
@@ -531,7 +563,7 @@ static void interpret(const char *line)
 
 static void run(void *unused)
 {
-    static char line[80]; /* the longest command: "notice " and 60 bytes of text */
+    static char line[288]; /* the longest command: "netupdate source " and an address of 200 bytes */
     size_t length = 0;
     bool overflow = false;
     for (;;) {

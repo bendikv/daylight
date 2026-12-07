@@ -54,6 +54,37 @@ def request(port, command):
     return responses(port)
 
 
+def netupdate(port, words, token_file=None, wait=time.sleep):
+    """Updates over Wi-Fi. Returns the device's last word on how it stands."""
+    def ask(command):
+        reply = next(request(port, command))
+        if not reply.startswith("NETUPDATE "):
+            raise DeviceError("Unexpected netupdate reply.")
+        return reply
+    command = " ".join(["netupdate"] + words)
+    if words[:1] == ["token"] and len(words) == 1:
+        # The token is typed or read here, never given on the command line, where it would be kept in the shell's history.
+        if token_file:
+            token = token_file.read_text().strip()
+        else:
+            import getpass
+            token = getpass.getpass("Token (not shown): ").strip()
+        if not re.fullmatch(r"[!-~]{1,255}", token):
+            raise DeviceError("A token is up to 255 letters, digits and signs, without spaces.")
+        return ask("netupdate token " + token)
+    if not re.fullmatch(r"netupdate( check| install| reinstall| cancel| token none| source (none|https?://[!-~]{4,193}))?", command):
+        raise DeviceError("Use: netupdate, netupdate source URL, netupdate source none, netupdate token, netupdate token none, "
+                          "netupdate check, netupdate install, netupdate reinstall or netupdate cancel.")
+    reply = ask(command)
+    busy = {"check": "state=checking", "install": "state=downloading", "reinstall": "state=downloading"}.get(words[0] if words else "")
+    for _ in range(1200):  # at most ten minutes
+        if not busy or not reply.startswith("NETUPDATE " + busy):
+            break
+        wait(0.5)
+        reply = ask("netupdate")
+    return reply
+
+
 def send_update(port, image, progress=None):
     """Send firmware to the copy that is not running. Returns the device's last line."""
     if len(image) < 65536 or image[0] != 0xE9:
@@ -263,7 +294,7 @@ def main(argv=None):
     actions.add_parser("status", help="Show live device status")
     actions.add_parser("audio-test", help="Check the speaker acoustically using two tones and the onboard mic")
     checks = actions.add_parser("check", help="Run a device qualification check")
-    checks.add_argument("stage", choices=("card","sd","sd-files","files","wifi","radio","guest","programs","launcher","network","core","journeys","home","sd-pin","ble","keyboard","statusbar","system","lock","cat"))
+    checks.add_argument("stage", choices=("card","sd","sd-files","files","wifi","radio","guest","programs","launcher","network","core","journeys","home","sd-pin","ble","keyboard","statusbar","system","lock","cat","netupdate"))
     checks.add_argument("hold", nargs="?", choices=("hold",), help="With lock: leave the device locked with the check's PIN, 2580, until unlock or restart")
     bluetooth=actions.add_parser("ble",help="Drive Bluetooth: on, off, scan, near, connect N, tree, read N, show, status ...")
     bluetooth.add_argument("words",nargs="+")
@@ -302,6 +333,11 @@ def main(argv=None):
     pet.add_argument("words", nargs="*")
     news = actions.add_parser("notice", help="Show a line of news at the foot of the display; start it with ! for a warning")
     news.add_argument("text")
+    wifi_update = actions.add_parser("netupdate", help="Updates over Wi-Fi: say how it stands, 'source URL' or 'source none' sets where releases are, "
+                                     "'token' takes a token without showing it ('token none' forgets it), 'check', 'install', 'cancel'; "
+                                     "'reinstall' fetches the release again although it is the one running")
+    wifi_update.add_argument("words", nargs="*")
+    wifi_update.add_argument("--token-file", type=Path, help="With token: read it from this file instead of asking")
     actions.add_parser("pmu", help="Read the power chip's status registers and what pin 0 (audio clock, green light) is doing")
     idle = actions.add_parser("standby", help="Report display and sleep counters, or turn the display off for N seconds ('N sleep' also lets the processor sleep, dropping USB meanwhile)")
     idle.add_argument("words", nargs="*")
@@ -457,6 +493,8 @@ def main(argv=None):
                 if not text or len(text.encode("utf-8")) > 60 or any(ord(c) < 32 or ord(c) == 127 for c in text):
                     raise DeviceError("A notice is one line of at most 60 bytes.")
                 print(next(request(port, "notice " + text)))
+            elif args.action == "netupdate":
+                print(netupdate(port, args.words, args.token_file))
             elif args.action == "pmu":
                 reply = next(request(port, "pmu"))
                 if not reply.startswith("PMU "):

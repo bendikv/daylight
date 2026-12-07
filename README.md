@@ -22,6 +22,7 @@ Daylight 0.9.0 is standalone firmware for the M5Stack CoreS3. It runs a 31-app l
 - **PIN lock.** Off until you set one: **Settings → PIN lock**, type 4 to 8 digits twice. From then on the device asks for the PIN when it starts, when the display has turned itself off (after five minutes), and when you choose **Lock** in Quick controls. The lock screen shows the time and the battery, and types like the keyboard: a key counts when you lift your finger. Five wrong tries are free; after that each wrong try costs a wait of 30 seconds, then 1, 2, 5 and 15 minutes, and a restart does not shorten it. A ringing alarm can be dismissed without the PIN. To turn the lock off, tap **PIN lock** again and type the PIN. While the device is locked the USB port answers only `status`, `update`, `crashes`, `lock` and `unlock PIN`. The lock keeps out someone holding the device. It does not protect what is stored against someone with a computer: the notes and the settings are not encrypted on this board. A forgotten PIN is removed by erasing the settings over USB, which also forgets every other setting and saved network but keeps the voice notes: `esptool --chip esp32s3 erase-region 0x9000 0x6000`.
 - **The cat.** A small pixel cat lives on the clock card of the first Home page. It sits between the time and the mountains, blinks and swishes its tail, and now and then washes, licks its tummy, sharpens its claws on the edge of the card, sneezes, rubs its head on the time, naps, peeks round the edge of the screen, jumps down and walks along the foot of the page, or plays with a ball of yarn. Tap it to pet it; four quick taps and it has had enough; a tap wakes it. Only a touch on the cat itself is the cat's: anywhere else the card opens the Clock as before. When it is hungry, bored or lonely it comes forward, meows once and waits under a yellow **!**, with a line at the foot of the screen; tap it and it gets its bowl, its yarn or a stroke. It asks at most every twenty minutes and never during a Focus session, while an alarm rings, between 22:00 and 07:00 or on a dimmed display, and nothing is lost if you ignore it. About an hour after a meal it leaves a small pile in the corner: tap the pile to clean it up, or it is gone by morning. Its six sounds are quiet and made by the firmware itself. **Settings → Cat** switches the cat, its needs and its sounds (Off, Quiet, Normal) on and off, changes its coat (White, Ginger, Blue) and gives it a name. The cat is on the classic first page only, not on a first page of tiles.
 - **Settings.** Open it from Home's last page or the app switcher. Adjust display brightness, switch **Dim and turn off** on or off, and view live memory and power information. With it on, the display dims after one minute without a touch and turns off after five; a running focus timer or a recording keeps it at dim. A touch, the power key, an alarm or a finished timer bring it back. The first touch on a dimmed or dark display only restores the light: it presses nothing and turns no page, wherever it lands.
+- **Updates over Wi-Fi.** **Settings → Update** names the firmware that is installed and where releases come from. **Check** fetches the description of the latest release; when it names another build, **Install** downloads it into the firmware copy that is not running, and **Restart** starts it on the usual 30-second trial. Nothing is fetched until you ask. Where releases come from is set once over USB (see Build and install).
 
 Daylight uses ESP-IDF, FreeRTOS, LVGL and a shared LCD/SD bus driver. Voice Notes uses internal flash. The USB tool exports standard WAV files.
 
@@ -44,6 +45,7 @@ python3 tools/daylightctl.py --port PORT perf bench
 python3 tools/daylightctl.py --port PORT standby
 python3 tools/daylightctl.py --port PORT crashes
 python3 tools/daylightctl.py --port PORT update
+python3 tools/daylightctl.py --port PORT netupdate check
 ```
 
 Export checks byte count and CRC32 and protects existing destination files. `memo-level` measures the selected note on the device and reports its duration, peak, and RMS level. `pmu` reads the power chip's status registers and what pin 0 is doing (the audio clock's pin, which the green light follows). The optional `audio-test` plays two short, quiet tones and listens for each with the onboard microphone. It returns signal measurements and discards the samples.
@@ -69,6 +71,25 @@ python3 tools/daylightctl.py --port PORT update --back
 ```
 
 The flash holds two copies of the firmware. `update FILE` writes the copy that is not running (about half a minute over USB), the device checks it whole and restarts into it on trial. If the new firmware faults or hangs in its first half minute, the boot loader starts the old copy again; after half a minute the new one confirms itself. `update` alone says which copy runs and what the other holds; `update --back` returns to the other copy when it holds firmware that passed its trial.
+
+**Updating over Wi-Fi.** A release is two files side by side at any HTTP or HTTPS address: `daylight-update.txt`, a few signed lines naming an image (version, build, size, SHA-256), and the image, `daylight-app.bin`.
+
+```sh
+python3 tools/release.py keygen                           # once: the signing key and main/update_key.h
+python3 tools/release.py publish dist/daylight-app.bin    # sign it and push both files to the updates branch of origin
+python3 tools/release.py make dist/daylight-app.bin DIR   # or write both files to DIR, for any web server
+python3 tools/release.py look URL --token-file .token     # fetch a release as a device would and check it
+python3 tools/daylightctl.py --port PORT netupdate source https://raw.githubusercontent.com/OWNER/REPO/updates/daylight-update.txt
+python3 tools/daylightctl.py --port PORT netupdate token --token-file .token
+python3 tools/daylightctl.py --port PORT netupdate check
+python3 tools/daylightctl.py --port PORT netupdate install
+```
+
+The device takes a description only when its signature fits the public key its firmware was built with, hashes the image as it arrives, and chooses it for the next start only when it is the image that was signed. From there the trial and the way back are those of a USB update. So the place the files are kept need not be trusted, only the key. The key is `~/.daylight/update-key.pem`, outside the project: keep a copy somewhere safe. Without it no further release can be signed for the devices that carry its public half, and they need one update over USB to firmware built with a new key.
+
+`publish` keeps the `updates` branch at a single commit holding the latest release. For a private GitHub repository the device needs a token: a fine-grained one with read-only **Contents** access to that one repository. `netupdate token` reads it from a file or asks for it without showing it, and the device never says it back. It is sent only over HTTPS and only to the host of the address that was set, never to a host that a redirection or the description leads to. It is kept in the device's settings memory, which is not encrypted, so someone who holds the device and reads its flash can read the token: that is why it should open nothing but those files. `.token` is ignored by git.
+
+A release older than the last one installed over Wi-Fi is refused. An `http://` address works on a home network and is shown as NOT ENCRYPTED. The device never looks for releases by itself. `netupdate` alone says how things stand; `netupdate reinstall` fetches the release that is already running into the other copy, as a repair or a test of the whole path. Fetching the 2.2 MB image takes about a minute and a half.
 
 Without a running Daylight, write the first copy with esptool and blank the choice of copy so that it starts:
 

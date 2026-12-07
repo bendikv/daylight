@@ -5,6 +5,7 @@ build/
 dist/
 .DS_Store
 __pycache__/
+.token
 
 /backups/
 /daylight-flash-backup.bin

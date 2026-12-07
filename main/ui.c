@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "cat.h"
+#include "netupdate.h"
 #include "lock.h"
 #include "worker.h"
 #ifdef ESP_PLATFORM
@@ -50,7 +51,8 @@ enum {
     NAV_TIME_CANCEL, NAV_TIME_APPLY, NAV_TIME_DELETE, NAV_KEEP_EDITS, NAV_DISCARD_EDITS,
     NAV_RECENT, NAV_RECENT_FIRST, NAV_RECENT_LAST = NAV_RECENT_FIRST + 3, NAV_DIGIT_0, NAV_CLOCK_SYNC = NAV_DIGIT_0 + 10, NAV_BRIGHT_LEVELS, NAV_BRIGHT_CANCEL, NAV_BRIGHT_20,
     NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO, NAV_PIN, NAV_LOCK,
-    NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME
+    NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME,
+    NAV_UPDATE, NAV_UPDATE_CHECK, NAV_UPDATE_INSTALL, NAV_UPDATE_CANCEL
 };
 
 /* The pages the shell draws itself, by Library number. Every other app
@@ -89,6 +91,9 @@ static struct {
     uint32_t glint_tick;
     bool loaded, awaiting_clock_save, power_wide;
     bool cat_page; /* Settings is showing its Cat page */
+    bool update_page; /* or its Update page */
+    int update_state;
+    lv_obj_t *update_title, *update_detail, *update_bar;
     uint32_t focus_reset_tick;
     bool reset_armed, time_edited;
     int discard_route;
@@ -241,6 +246,12 @@ static void activate(int id)
         case NAV_BRIGHT_LEVELS: brightness_levels(); return;
         case NAV_PIN: ask_pin(); return;
         case NAV_CAT: ui.cat_page = true; break;
+        case NAV_UPDATE: ui.update_page = true; break;
+        case NAV_UPDATE_CHECK: netupdate_check(); return;
+        case NAV_UPDATE_INSTALL:
+            netupdate_install(ui.view.power.source != POWER_BATTERY || ui.view.power.battery_pct >= 30);
+            return;
+        case NAV_UPDATE_CANCEL: netupdate_cancel(); return;
         case NAV_CAT_ON: cat_set_enabled(!cat_enabled()); break;
         case NAV_CAT_NEEDS: cat_set_needs_attention(!cat_needs_attention()); break;
         case NAV_CAT_SOUNDS: cat_set_volume((cat_volume_t)((cat_volume() + 1) % (CAT_NORMAL + 1))); break;
@@ -302,8 +313,8 @@ static void activate(int id)
                 open_drawer();
                 return;
             }
-            if(ui.page == SETTINGS && ui.cat_page) { /* from the Cat page back to Settings */
-                ui.cat_page = false;
+            if(ui.page == SETTINGS && (ui.cat_page || ui.update_page)) { /* from one of its pages back to Settings */
+                ui.cat_page = ui.update_page = false;
                 break;
             }
             if(ui.from_finder) {
@@ -350,7 +361,7 @@ static void activate(int id)
             break;
         case NAV_SETTINGS:
             ui.page = SETTINGS;
-            ui.cat_page = false;
+            ui.cat_page = ui.update_page = false;
             break;
         case NAV_SUGGESTION:
             if(ui.view.focus_state == FOCUS_IDLE) ui.dispatch(ACT_RECOMMENDED);
@@ -930,10 +941,113 @@ static void cat_settings(void)
     cat_row(3, "Coat", coats[cat_coat()], NAV_CAT_COAT, on);
     cat_row(4, "Name", cat_name()[0] ? cat_name() : "None", NAV_CAT_NAME, on);
 }
+/* Settings > Update: what is installed, where updates come from, how it
+   stands, and the one thing to do next. */
+static int update_bar_width(const nu_view_t *v)
+{
+    return v->offer.size ? (int)((uint64_t)v->received * 274 / v->offer.size) : 0;
+}
+static void update_texts(const nu_view_t *v, char *title, size_t title_size, char *detail, size_t detail_size)
+{
+    switch(v->state) {
+        case NU_CHECKING:
+            snprintf(title, title_size, "Checking...");
+            snprintf(detail, detail_size, "Asking %s", v->host);
+            break;
+        case NU_CURRENT:
+            snprintf(title, title_size, "Up to date");
+            snprintf(detail, detail_size, "The source holds this same build");
+            break;
+        case NU_AVAILABLE:
+            if(strcmp(v->offer.version, v->version)) snprintf(title, title_size, "%s is available", v->offer.version);
+            else snprintf(title, title_size, "Another build is available");
+            if(v->message[0]) snprintf(detail, detail_size, "%s", v->message);
+            else snprintf(detail, detail_size, "Build %s / %lu KB", v->offer.build, (unsigned long)(v->offer.size / 1024));
+            break;
+        case NU_DOWNLOADING:
+            snprintf(title, title_size, "Downloading %u%%", v->offer.size ? (unsigned)((uint64_t)v->received * 100 / v->offer.size) : 0);
+            snprintf(detail, detail_size, "%lu of %lu KB", (unsigned long)(v->received / 1024), (unsigned long)(v->offer.size / 1024));
+            break;
+        case NU_READY:
+            snprintf(title, title_size, "Ready to try");
+            snprintf(detail, detail_size, "Restart to start %s. It goes back by itself if it fails.", v->offer.version);
+            break;
+        case NU_FAILED:
+            snprintf(title, title_size, "Not updated");
+            snprintf(detail, detail_size, "%s", v->message);
+            break;
+        default:
+            snprintf(title, title_size, v->source_set ? "Not checked yet" : "No source set");
+            snprintf(detail, detail_size, v->source_set ? "Check asks the source what it holds" :
+                     "Set one over USB: daylightctl netupdate source");
+    }
+}
+static void update_settings(void)
+{
+    nu_view_t v;
+    char title[40], detail[96], text[96];
+    netupdate_view(&v);
+    ui.update_state = v.state;
+    update_texts(&v, title, sizeof(title), detail, sizeof(detail));
+    page_header(ui.screen, (header_t){.title = "Update"});
+
+    lv_obj_t *row = box(ui.screen, 12, 45, 296, 35, KIT_PANEL, 10);
+    lv_obj_align(label(row, 0, 0, "Installed", body_font, KIT_PAPER), LV_ALIGN_LEFT_MID, 11, 0);
+    snprintf(text, sizeof(text), "%s / %s", v.version, v.build);
+    lv_obj_align(label(row, 0, 0, text, body_font, KIT_SKY), LV_ALIGN_RIGHT_MID, -12, 0);
+
+    row = box(ui.screen, 12, 84, 296, 35, KIT_PANEL, 10);
+    lv_obj_align(label(row, 0, 0, "Source", body_font, KIT_PAPER), LV_ALIGN_LEFT_MID, 11, 0);
+    if(v.source_set) snprintf(text, sizeof(text), "%s%s", v.host, v.plain ? " / NOT ENCRYPTED" : v.token_set ? " / TOKEN" : "");
+    else snprintf(text, sizeof(text), "NOT SET");
+    lv_obj_t *source = kit_fitted(row, 0, 0, 204, text, small_font, v.source_set ? KIT_SKY : KIT_LINE);
+    lv_obj_set_style_text_align(source, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(source, LV_ALIGN_RIGHT_MID, -12, 0);
+
+    lv_obj_t *status = box(ui.screen, 12, 123, 296, 64, KIT_PANEL, 10);
+    ui.update_title = label(status, 11, 6, title, body_font, v.state == NU_AVAILABLE || v.state == NU_READY ? KIT_YELLOW : KIT_PAPER);
+    ui.update_detail = label(status, 11, 29, detail, small_font, KIT_MUTED);
+    lv_obj_set_width(ui.update_detail, 274);
+    lv_label_set_long_mode(ui.update_detail, LV_LABEL_LONG_WRAP);
+    ui.update_bar = NULL;
+    if(v.state == NU_DOWNLOADING) {
+        lv_obj_t *track = box(status, 11, 48, 274, 6, KIT_RAISED, 0);
+        ui.update_bar = box(track, 0, 0, update_bar_width(&v), 6, KIT_YELLOW, 0);
+    }
+
+    bool busy = v.state == NU_CHECKING || v.state == NU_DOWNLOADING;
+    lv_obj_t *check = button(ui.screen, 12, 193, 144, 39, KIT_PANEL, KIT_PAPER, "Check", NAV_UPDATE_CHECK, NULL);
+    disabled(check, busy || !v.source_set || v.state == NU_READY);
+    if(v.state == NU_AVAILABLE) button(ui.screen, 164, 193, 144, 39, KIT_ROYAL, KIT_PAPER, "Install", NAV_UPDATE_INSTALL, NULL);
+    else if(busy) button(ui.screen, 164, 193, 144, 39, KIT_PANEL, KIT_PAPER, "Cancel", NAV_UPDATE_CANCEL, NULL);
+    else if(v.state == NU_READY) button(ui.screen, 164, 193, 144, 39, KIT_ROYAL, KIT_PAPER, "Restart", NAV_RESTART, NULL);
+}
+/* The update moved on: the page follows, without waiting to be asked. */
+static void update_changed(unsigned which, void *user)
+{
+    (void)which;
+    (void)user;
+    if(ui.page != SETTINGS || !ui.update_page || ui.controls) return;
+    nu_view_t v;
+    netupdate_view(&v);
+    if((int)v.state != ui.update_state || v.state != NU_DOWNLOADING || !ui.update_bar) {
+        paint_page();
+        return;
+    }
+    char title[40], detail[96];
+    update_texts(&v, title, sizeof(title), detail, sizeof(detail));
+    text_if_changed(ui.update_title, title);
+    text_if_changed(ui.update_detail, detail);
+    lv_obj_set_width(ui.update_bar, update_bar_width(&v));
+}
 static void settings_page(void)
 {
     if(ui.cat_page) {
         cat_settings();
+        return;
+    }
+    if(ui.update_page) {
+        update_settings();
         return;
     }
     page_header(ui.screen, (header_t){.title = "Settings", .action = {
@@ -966,7 +1080,17 @@ static void settings_page(void)
     label(pet, 11, 24, "ON THE CLOCK CARD >", small_font, KIT_MUTED);
     lv_obj_align(label(pet, 0, 0, cat_enabled() ? "On" : "Off", body_font, KIT_SKY), LV_ALIGN_TOP_RIGHT, -10, 3);
 
-    lv_obj_t *health = box(ui.screen, 12, 192, 296, 39, KIT_PANEL, 10);
+    nu_view_t update;
+    netupdate_view(&update);
+    bool fresh = update.state == NU_AVAILABLE || update.state == NU_READY;
+    lv_obj_t *newer = box(ui.screen, 230, 192, 78, 39, KIT_PANEL, 10);
+    clickable(newer, NAV_UPDATE);
+    label(newer, 9, 3, "Update", body_font, KIT_PAPER);
+    char installed[24];
+    snprintf(installed, sizeof(installed), "%s >", update.version);
+    label(newer, 9, 24, fresh ? "NEW >" : installed, small_font, fresh ? KIT_YELLOW : KIT_MUTED);
+
+    lv_obj_t *health = box(ui.screen, 12, 192, 212, 39, KIT_PANEL, 10);
     label(health, 11, 6, "POWER", small_font, KIT_MUTED);
     ui.power_detail = label(health, 67, 6, "", small_font, KIT_PAPER);
     ui.power_readout = label(health, 132, 6, "", small_font, KIT_PAPER);
@@ -1406,7 +1530,7 @@ static void render_values(void)
             }
             break;
         case SETTINGS:
-            if(ui.cat_page) break;
+            if(ui.cat_page || ui.update_page) break;
             disabled(ui.previous, v->brightness <= 20);
             disabled(ui.next, v->brightness >= 100);
             snprintf(buf, sizeof(buf), "%d%%", v->brightness);
@@ -1626,6 +1750,7 @@ void ui_init(void (*dispatch)(action_t))
     ui_touch_edge(&edge);
     ui.dispatch = dispatch;
     events_watch(EVENT_WIFI | EVENT_BLUETOOTH, radios_changed, NULL);
+    events_watch(EVENT_UPDATE, update_changed, NULL);
     worker_attend(job_told, jobs_moved);
 #ifdef ESP_PLATFORM
     events_watch(EVENT_CARD, card_changed, NULL);

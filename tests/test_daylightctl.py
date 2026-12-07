@@ -320,6 +320,34 @@ class ScreenTest(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(SystemExit):
                 self.run_cli(["notice", text], b"")
 
+    def test_netupdate_commands(self):
+        idle = b"DL NETUPDATE state=idle source=example.org token=set mine=0.9.0/de5c7090 seen=0\n"
+        self.assertEqual(self.run_cli(["netupdate"], idle)[1:], ("netupdate", idle[3:].decode()))
+        self.assertEqual(self.run_cli(["netupdate", "source", "https://example.org/f/daylight-update.txt"], idle)[1],
+                         "netupdate source https://example.org/f/daylight-update.txt")
+        self.assertEqual(self.run_cli(["netupdate", "source", "none"], idle)[1], "netupdate source none")
+        # A check is waited for: asked again until it is no longer checking.
+        code, last, out = self.run_cli(["netupdate", "check"], b"DL NETUPDATE state=checking\n", b"DL NETUPDATE state=checking\n",
+                                       b"DL NETUPDATE state=available offer=0.9.1/a1b2c3d4\n")
+        self.assertEqual((code, last, out), (0, "netupdate", "NETUPDATE state=available offer=0.9.1/a1b2c3d4\n"))
+        # So is a download, also of the release that is already running.
+        code, last, out = self.run_cli(["netupdate", "reinstall"], b"DL NETUPDATE state=downloading received=4096\n",
+                                       b"DL NETUPDATE state=ready received=70000\n")
+        self.assertEqual((code, last, out), (0, "netupdate", "NETUPDATE state=ready received=70000\n"))
+        # The token comes from a file or a prompt, and is not printed.
+        with tempfile.TemporaryDirectory() as temp:
+            secret = Path(temp, "token")
+            secret.write_text("github_pat_secret\n")
+            code, last, out = self.run_cli(["netupdate", "token", "--token-file", str(secret)], idle)
+            self.assertEqual((code, last), (0, "netupdate token github_pat_secret"))
+            self.assertNotIn("secret", out)
+        with patch("getpass.getpass", return_value="typed-token"):
+            self.assertEqual(self.run_cli(["netupdate", "token"], idle)[1], "netupdate token typed-token")
+        for words, reply in ((["netupdate", "token", "on-the-command-line"], b""), (["netupdate", "source", "ftp://example.org/x"], b""),
+                             (["netupdate", "source", "https://example.org/a b"], b""), (["netupdate", "check"], b"DL ERR locked\n")):
+            with self.subTest(words=words), self.assertRaises(SystemExit):
+                self.run_cli(words, reply)
+
     def test_pmu_command(self):
         self.assertEqual(self.run_cli(["pmu"], b"DL PMU 69=05 pin0 driven=0 low=0/10000 edges=0\n"),
                          (0, "pmu", "PMU 69=05 pin0 driven=0 low=0/10000 edges=0\n"))

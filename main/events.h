@@ -18,7 +18,8 @@ enum {
     EVENT_BLUETOOTH = 2, /* dl_ble_snapshot() would */
     EVENT_CARD = 4,      /* the SD card was mounted, removed or failed */
     EVENT_NETWORK = 8,   /* a network check, transfer or phone test moved on */
-    EVENT_JOB = 16       /* a background job made progress or finished (worker.h) */
+    EVENT_JOB = 16,      /* a background job made progress or finished (worker.h) */
+    EVENT_UPDATE = 32    /* netupdate_view() would return something new */
 };
 
 typedef void (*events_watcher_t)(unsigned which, void *user);

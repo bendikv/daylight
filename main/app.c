@@ -1,4 +1,5 @@
 #include "board.h"
+#include "netupdate.h"
 #include "cat_voice.h"
 #include "cat.h"
 #include "update.h"
@@ -223,6 +224,7 @@ void app_main(void)
         board_display_unlock();
     }
     memos_init();
+    netupdate_init();
     cat_set_voice(cat_speaks);
     peripherals = board_detect_peripherals();
 #if DAYLIGHT_STAGE >= 3

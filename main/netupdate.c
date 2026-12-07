@@ -1,0 +1,862 @@
+#include "netupdate.h"
+#include "events.h"
+#include "netupdate_fixture.h"
+#include "settings.h"
+#include "update.h"
+#include "update_key.h"
+
+#include <ctype.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#ifdef ESP_PLATFORM
+#include "esp_app_desc.h"
+#include "freertos/FreeRTOS.h"
+#include "mbedtls/ecdsa.h"
+#include "mbedtls/ecp.h"
+#include "mbedtls/sha256.h"
+
+static portMUX_TYPE guard = portMUX_INITIALIZER_UNLOCKED;
+#define LOCK() portENTER_CRITICAL(&guard)
+#define UNLOCK() portEXIT_CRITICAL(&guard)
+
+typedef mbedtls_sha256_context hash_t;
+static void hash_begin(hash_t *hash)
+{
+    mbedtls_sha256_init(hash);
+    mbedtls_sha256_starts(hash, 0);
+}
+static void hash_add(hash_t *hash, const void *data, size_t size) { mbedtls_sha256_update(hash, data, size); }
+static void hash_end(hash_t *hash, uint8_t out[32])
+{
+    mbedtls_sha256_finish(hash, out);
+    mbedtls_sha256_free(hash);
+}
+static bool signed_by(const uint8_t *key, const uint8_t digest[32], const uint8_t *signature, size_t length)
+{
+    mbedtls_ecdsa_context ecdsa;
+    mbedtls_ecdsa_init(&ecdsa);
+    bool ok = !mbedtls_ecp_group_load(&ecdsa.MBEDTLS_PRIVATE(grp), MBEDTLS_ECP_DP_SECP256R1) &&
+              !mbedtls_ecp_point_read_binary(&ecdsa.MBEDTLS_PRIVATE(grp), &ecdsa.MBEDTLS_PRIVATE(Q), key, 65) &&
+              !mbedtls_ecp_check_pubkey(&ecdsa.MBEDTLS_PRIVATE(grp), &ecdsa.MBEDTLS_PRIVATE(Q)) &&
+              !mbedtls_ecdsa_read_signature(&ecdsa, digest, 32, signature, length);
+    mbedtls_ecdsa_free(&ecdsa);
+    return ok;
+}
+#elif defined(__APPLE__)
+#include <CommonCrypto/CommonDigest.h>
+#include <Security/Security.h>
+
+#define LOCK() (void)0
+#define UNLOCK() (void)0
+
+typedef CC_SHA256_CTX hash_t;
+static void hash_begin(hash_t *hash) { CC_SHA256_Init(hash); }
+static void hash_add(hash_t *hash, const void *data, size_t size) { CC_SHA256_Update(hash, data, (CC_LONG)size); }
+static void hash_end(hash_t *hash, uint8_t out[32]) { CC_SHA256_Final(out, hash); }
+static bool signed_by(const uint8_t *key, const uint8_t digest[32], const uint8_t *signature, size_t length)
+{
+    const void *names[] = {kSecAttrKeyType, kSecAttrKeyClass}, *values[] = {kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeyClassPublic};
+    CFDictionaryRef kind = CFDictionaryCreate(NULL, names, values, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CFDataRef point = CFDataCreate(NULL, key, 65), hashed = CFDataCreate(NULL, digest, 32), mark = CFDataCreate(NULL, signature, (CFIndex)length);
+    SecKeyRef public_key = SecKeyCreateWithData(point, kind, NULL);
+    bool ok = public_key && SecKeyVerifySignature(public_key, kSecKeyAlgorithmECDSASignatureDigestX962SHA256, hashed, mark, NULL);
+    if (public_key) CFRelease(public_key);
+    CFRelease(mark);
+    CFRelease(hashed);
+    CFRelease(point);
+    CFRelease(kind);
+    return ok;
+}
+#else
+#include <openssl/evp.h>
+#include <openssl/x509.h>
+
+#define LOCK() (void)0
+#define UNLOCK() (void)0
+
+typedef EVP_MD_CTX *hash_t;
+static void hash_begin(hash_t *hash)
+{
+    *hash = EVP_MD_CTX_new();
+    EVP_DigestInit_ex(*hash, EVP_sha256(), NULL);
+}
+static void hash_add(hash_t *hash, const void *data, size_t size) { EVP_DigestUpdate(*hash, data, size); }
+static void hash_end(hash_t *hash, uint8_t out[32])
+{
+    EVP_DigestFinal_ex(*hash, out, NULL);
+    EVP_MD_CTX_free(*hash);
+}
+static bool signed_by(const uint8_t *key, const uint8_t digest[32], const uint8_t *signature, size_t length)
+{
+    /* The key wrapped as a certificate would carry it. */
+    uint8_t wrapped[26 + 65] = {0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+                                0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00};
+    memcpy(wrapped + 26, key, 65);
+    const uint8_t *at = wrapped;
+    EVP_PKEY *public_key = d2i_PUBKEY(NULL, &at, sizeof(wrapped));
+    EVP_PKEY_CTX *context = public_key ? EVP_PKEY_CTX_new(public_key, NULL) : NULL;
+    bool ok = context && EVP_PKEY_verify_init(context) == 1 && EVP_PKEY_CTX_set_signature_md(context, EVP_sha256()) == 1 &&
+              EVP_PKEY_verify(context, signature, length, digest, 32) == 1;
+    EVP_PKEY_CTX_free(context);
+    EVP_PKEY_free(public_key);
+    return ok;
+}
+#endif
+
+static const char AREA[] = "dl_update";
+
+static struct {
+    nu_view_t view; /* under LOCK */
+    /* Changed only while nothing is running, by the thread that starts the work. */
+    char source[NU_URL_MOST + 1], token[NU_TOKEN_MOST + 1];
+    uint32_t seen; /* the newest serial installed this way */
+    const nu_port_t *port;
+    const uint8_t *key;
+    atomic_bool stop;
+    bool loaded, testing;
+    void (*waiting)(void); /* desktop: a job not yet run */
+} nu;
+
+const char *netupdate_state_name(nu_state_t state)
+{
+    static const char *const names[] = {"idle", "checking", "current", "available", "downloading", "ready", "failed"};
+    return names[state];
+}
+
+/* ---- addresses ---- */
+static size_t origin_length(const char *url)
+{
+    size_t scheme = !strncmp(url, "https://", 8) ? 8 : !strncmp(url, "http://", 7) ? 7 : 0;
+    return scheme ? scheme + strcspn(url + scheme, "/?#") : 0;
+}
+
+bool nu_url_ok(const char *url)
+{
+    size_t length = strlen(url), origin = origin_length(url);
+    if (!origin) return false;
+    size_t scheme = url[4] == 's' ? 8 : 7;
+    if (origin == scheme || length > NU_HOP_MOST) return false;
+    for (size_t i = scheme; i < origin; ++i)
+        if (!isalnum((unsigned char)url[i]) && !strchr(".-:", url[i])) return false;
+    for (size_t i = origin; i < length; ++i)
+        if (url[i] <= ' ' || url[i] >= 127 || strchr("\"<>\\^`{|}", url[i])) return false;
+    return true;
+}
+
+bool nu_same_host(const char *a, const char *b)
+{
+    size_t length = origin_length(a);
+    return length && length == origin_length(b) && !strncasecmp(a, b, length);
+}
+
+bool nu_resolve(const char *source, const char *image, char *out, size_t capacity)
+{
+    if (strstr(image, "://")) return strlen(image) < capacity && nu_url_ok(image) && snprintf(out, capacity, "%s", image) > 0;
+    size_t path = strcspn(source, "?#"), folder = path;
+    while (folder > origin_length(source) && source[folder - 1] != '/') --folder;
+    if (!origin_length(source) || folder <= origin_length(source) || folder + strlen(image) >= capacity) return false;
+    snprintf(out, capacity, "%.*s%s", (int)folder, source, image);
+    return true;
+}
+
+bool nu_follow(const char *current, const char *location, char *out, size_t capacity)
+{
+    char next[NU_HOP_MOST + 1];
+    if (location[0] == '/' && location[1] != '/') {
+        if (snprintf(next, sizeof(next), "%.*s%s", (int)origin_length(current), current, location) >= (int)sizeof(next)) return false;
+    } else if (snprintf(next, sizeof(next), "%s", location) >= (int)sizeof(next)) return false;
+    /* Never from an encrypted address to a plain one. */
+    if (!nu_url_ok(next) || (current[4] == 's' && next[4] != 's') || strlen(next) >= capacity) return false;
+    snprintf(out, capacity, "%s", next);
+    return true;
+}
+
+/* ---- the description ---- */
+/* The value of "name value\n" at *at, which then moves past the line. */
+static bool field(const char **at, const char *end, const char *name, char *value, size_t capacity)
+{
+    size_t named = strlen(name);
+    const char *line = *at, *stop = memchr(line, '\n', (size_t)(end - line));
+    if (!stop || (size_t)(stop - line) <= named + 1 || memcmp(line, name, named) || line[named] != ' ') return false;
+    size_t length = (size_t)(stop - line) - named - 1;
+    if (length >= capacity) return false;
+    memcpy(value, line + named + 1, length);
+    value[length] = 0;
+    *at = stop + 1;
+    return true;
+}
+
+static bool all(const char *text, int (*kind)(int), const char *also)
+{
+    for (; *text; ++text)
+        if (!kind((unsigned char)*text) && !strchr(also, *text)) return false;
+    return true;
+}
+
+static bool from_hex(const char *text, uint8_t *out, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        unsigned byte;
+        if (!isxdigit((unsigned char)text[2 * i]) || !isxdigit((unsigned char)text[2 * i + 1]) || sscanf(text + 2 * i, "%2x", &byte) != 1)
+            return false;
+        out[i] = (uint8_t)byte;
+    }
+    return true;
+}
+
+bool nu_parse(const char *text, size_t length, const uint8_t *key, nu_release_t *out, char *why, size_t capacity)
+{
+    char kind[4], serial[12], size[12], sum[66], mark[150];
+    const char *at = text, *end = text + length;
+    nu_release_t release = {0};
+    snprintf(why, capacity, "That is not a release description");
+    if (length > NU_TEXT_MOST || memchr(text, 0, length)) return false;
+    if (!field(&at, end, "daylight-update", kind, sizeof(kind)) || strcmp(kind, "1") ||
+        !field(&at, end, "version", release.version, sizeof(release.version)) ||
+        !field(&at, end, "build", release.build, sizeof(release.build)) || !field(&at, end, "serial", serial, sizeof(serial)) ||
+        !field(&at, end, "size", size, sizeof(size)) || !field(&at, end, "sha256", sum, sizeof(sum)) ||
+        !field(&at, end, "image", release.image, sizeof(release.image)))
+        return false;
+    size_t covered = (size_t)(at - text);
+    if (!field(&at, end, "signature", mark, sizeof(mark)) || at != end) return false;
+    if (!release.version[0] || !all(release.version, isalnum, ".+-") || strlen(release.build) != 8 || !all(release.build, isxdigit, "") ||
+        !serial[0] || strlen(serial) > 10 || !all(serial, isdigit, "") || !size[0] || strlen(size) > 8 || !all(size, isdigit, "") ||
+        strlen(sum) != 64 || !from_hex(sum, release.sha256, 32))
+        return false;
+    unsigned long long when = strtoull(serial, NULL, 10);
+    release.serial = (uint32_t)when;
+    release.size = (uint32_t)strtoul(size, NULL, 10);
+    if (when > UINT32_MAX || release.size < NU_IMAGE_LEAST || release.size > NU_IMAGE_MOST) return false;
+    if (strstr(release.image, "://") ? !nu_url_ok(release.image) : !release.image[0] || !all(release.image, isalnum, "._-")) return false;
+    uint8_t signature[72], digest[32];
+    size_t marked = strlen(mark) / 2;
+    if (strlen(mark) % 2 || marked < 8 || marked > sizeof(signature) || !from_hex(mark, signature, marked)) return false;
+    hash_t hash;
+    hash_begin(&hash);
+    hash_add(&hash, text, covered);
+    hash_end(&hash, digest);
+    if (!signed_by(key, digest, signature, marked)) {
+        snprintf(why, capacity, "The release is not signed for this device");
+        return false;
+    }
+    *out = release;
+    why[0] = 0;
+    return true;
+}
+
+/* ---- the state everybody sees ---- */
+static void move(nu_state_t state, const char *message)
+{
+    LOCK();
+    nu.view.state = state;
+    snprintf(nu.view.message, sizeof(nu.view.message), "%s", message ? message : "");
+    ++nu.view.revision;
+    UNLOCK();
+    events_post(EVENT_UPDATE);
+}
+
+static void describe_source(void)
+{
+    size_t origin = origin_length(nu.source), scheme = nu.source[4] == 's' ? 8 : 7;
+    LOCK();
+    nu.view.source_set = nu.source[0];
+    nu.view.token_set = nu.token[0];
+    nu.view.plain = nu.source[0] && nu.source[4] != 's';
+    snprintf(nu.view.host, sizeof(nu.view.host), "%.*s", nu.source[0] ? (int)(origin - scheme) : 0, nu.source + (nu.source[0] ? scheme : 0));
+    ++nu.view.revision;
+    UNLOCK();
+}
+
+bool netupdate_busy(void)
+{
+    LOCK();
+    bool busy = nu.view.state == NU_CHECKING || nu.view.state == NU_DOWNLOADING;
+    UNLOCK();
+    return busy;
+}
+
+void netupdate_view(nu_view_t *out)
+{
+    LOCK();
+    *out = nu.view;
+    UNLOCK();
+}
+
+/* ---- fetching ---- */
+static const char *answer(int status, char *text, size_t capacity)
+{
+    if (status == 401 || status == 403) snprintf(text, capacity, "The source refused: check the token (HTTP %d)", status);
+    else if (status == 404) snprintf(text, capacity, nu.token[0] ? "Nothing is published there (HTTP 404)" : "Nothing there, or it needs a token (HTTP 404)");
+    else snprintf(text, capacity, "The source answered HTTP %d", status);
+    return text;
+}
+
+static bool fetch(const char *first, size_t most, nu_sink_t sink, void *context, char *why, size_t capacity)
+{
+    static char url[NU_HOP_MOST + 1], next[NU_HOP_MOST + 1]; /* one job at a time */
+    snprintf(url, sizeof(url), "%s", first);
+    for (int hop = 0; hop < NU_HOPS; ++hop) {
+        /* The token is for the host that was set, over an encrypted line. */
+        bool trusted = nu.token[0] && url[4] == 's' && nu_same_host(url, nu.source);
+        next[0] = why[0] = 0;
+        int status = nu.port->get(url, trusted ? nu.token : NULL, most, sink, context, next, sizeof(next), why, capacity);
+        if (status == 200) return true;
+        if (!status) return false;
+        if (status / 100 != 3 || !next[0]) {
+            answer(status, why, capacity);
+            return false;
+        }
+        if (!nu_follow(url, next, url, sizeof(url))) {
+            snprintf(why, capacity, "The source redirects somewhere it will not go");
+            return false;
+        }
+    }
+    snprintf(why, capacity, "The source redirects too many times");
+    return false;
+}
+
+typedef struct {
+    char *text;
+    size_t used;
+} gather_t;
+
+static bool gather(void *context, const void *data, size_t size)
+{
+    gather_t *all_of_it = context;
+    if (all_of_it->used + size > NU_TEXT_MOST) return false;
+    memcpy(all_of_it->text + all_of_it->used, data, size);
+    all_of_it->used += size;
+    return !atomic_load(&nu.stop);
+}
+
+static void check_job(void)
+{
+    static char text[NU_TEXT_MOST + 1];
+    char why[72] = "";
+    gather_t got = {text, 0};
+    nu_release_t offer;
+    if (!fetch(nu.source, NU_TEXT_MOST, gather, &got, why, sizeof(why))) {
+        move(NU_FAILED, atomic_load(&nu.stop) ? "Stopped" : why[0] ? why : "The source did not answer");
+        return;
+    }
+    if (!nu_parse(text, got.used, nu.key, &offer, why, sizeof(why))) {
+        move(NU_FAILED, why);
+        return;
+    }
+    char image[NU_URL_MOST + 1];
+    if (!nu_resolve(nu.source, offer.image, image, sizeof(image))) {
+        move(NU_FAILED, "The release names an image it cannot reach");
+        return;
+    }
+    snprintf(offer.image, sizeof(offer.image), "%s", image);
+    LOCK();
+    nu.view.offer = offer;
+    nu.view.received = 0;
+    bool same = !strcmp(offer.build, nu.view.build);
+    UNLOCK();
+    if (same) move(NU_CURRENT, NULL);
+    else if (offer.serial < nu.seen) move(NU_FAILED, "The source holds an older release than this one");
+    else move(NU_AVAILABLE, NULL);
+}
+
+typedef struct {
+    hash_t hash;
+    uint32_t received, size, told;
+    const char *reason;
+} pour_t;
+
+static bool pour(void *context, const void *data, size_t size)
+{
+    pour_t *into = context;
+    if (atomic_load(&nu.stop)) into->reason = "Stopped";
+    else if (into->received + size > into->size) into->reason = "The image is larger than the release says";
+    else if (!nu.port->write(data, size)) into->reason = "The flash refused the update";
+    if (into->reason) return false;
+    hash_add(&into->hash, data, size);
+    into->received += (uint32_t)size;
+    LOCK();
+    nu.view.received = into->received;
+    UNLOCK();
+    if (into->received - into->told >= into->size / 100 || into->received == into->size) { /* a word for every percent */
+        into->told = into->received;
+        LOCK();
+        ++nu.view.revision;
+        UNLOCK();
+        events_post(EVENT_UPDATE);
+    }
+    return true;
+}
+
+static void install_job(void)
+{
+    char why[72] = "";
+    nu_release_t offer;
+    LOCK();
+    offer = nu.view.offer;
+    UNLOCK();
+    if (!nu.port->begin(offer.size, why, sizeof(why))) {
+        move(NU_FAILED, why);
+        return;
+    }
+    pour_t into = {.size = offer.size};
+    uint8_t sum[32];
+    hash_begin(&into.hash);
+    bool arrived = fetch(offer.image, offer.size, pour, &into, why, sizeof(why));
+    hash_end(&into.hash, sum);
+    const char *wrong = !arrived ? (into.reason ? into.reason : why[0] ? why : "The download stopped") :
+                        into.received != offer.size ? "The image is shorter than the release says" :
+                        memcmp(sum, offer.sha256, 32) ? "The image is not the one that was signed" : NULL;
+    if (wrong) {
+        nu.port->abort();
+        move(NU_FAILED, wrong);
+        return;
+    }
+    if (!nu.port->finish(why, sizeof(why))) {
+        move(NU_FAILED, why);
+        return;
+    }
+    nu.seen = offer.serial;
+    if (!nu.testing) settings_write(AREA, "seen_v1", &nu.seen, sizeof(nu.seen));
+    move(NU_READY, NULL);
+}
+
+bool netupdate_check(void)
+{
+    if (netupdate_busy()) return false;
+    const char *cannot = !nu.source[0] ? "No source is set" : !nu.port->online() ? "Wi-Fi is not connected" : NULL;
+    if (cannot) {
+        move(NU_FAILED, cannot);
+        return false;
+    }
+    atomic_store(&nu.stop, false);
+    move(NU_CHECKING, NULL);
+    nu.port->spawn(check_job);
+    return true;
+}
+
+static bool start_install(bool power_ok, nu_state_t from)
+{
+    LOCK();
+    bool offered = nu.view.state == from;
+    UNLOCK();
+    if (!offered) return false;
+    const char *cannot = !nu.port->online() ? "Wi-Fi is not connected" : !power_ok ? "Charge the battery first" : NULL;
+    if (cannot) {
+        move(from, cannot);
+        return false;
+    }
+    atomic_store(&nu.stop, false);
+    LOCK();
+    nu.view.received = 0;
+    UNLOCK();
+    move(NU_DOWNLOADING, NULL);
+    nu.port->spawn(install_job);
+    return true;
+}
+bool netupdate_install(bool power_ok) { return start_install(power_ok, NU_AVAILABLE); }
+bool netupdate_reinstall(bool power_ok) { return start_install(power_ok, NU_CURRENT); }
+
+void netupdate_cancel(void)
+{
+    if (netupdate_busy()) atomic_store(&nu.stop, true);
+}
+
+/* ---- what is kept ---- */
+bool netupdate_set_source(const char *url, char *why, size_t capacity)
+{
+    if (netupdate_busy()) {
+        snprintf(why, capacity, "Busy: wait or cancel first");
+        return false;
+    }
+    if (url[0] && (strlen(url) > NU_URL_MOST || !nu_url_ok(url) || origin_length(url) == strlen(url))) {
+        snprintf(why, capacity, "Use the whole address of a release description: https://host/folder/daylight-update.txt");
+        return false;
+    }
+    snprintf(nu.source, sizeof(nu.source), "%s", url);
+    bool kept = nu.testing || (url[0] ? settings_write(AREA, "source_v1", nu.source, strlen(nu.source) + 1) : settings_erase(AREA, "source_v1") || !settings_has(AREA, "source_v1"));
+    describe_source();
+    move(NU_IDLE, NULL);
+    if (!kept) snprintf(why, capacity, "The address could not be saved");
+    return kept;
+}
+
+bool netupdate_set_token(const char *token, char *why, size_t capacity)
+{
+    if (netupdate_busy()) {
+        snprintf(why, capacity, "Busy: wait or cancel first");
+        return false;
+    }
+    bool plain = true;
+    for (const char *c = token; *c; ++c) plain = plain && *c > ' ' && *c < 127;
+    if (strlen(token) > NU_TOKEN_MOST || !plain) {
+        snprintf(why, capacity, "A token is up to %d letters, digits and signs, without spaces", NU_TOKEN_MOST);
+        return false;
+    }
+    snprintf(nu.token, sizeof(nu.token), "%s", token);
+    bool kept = nu.testing || (token[0] ? settings_write(AREA, "token_v1", nu.token, strlen(nu.token) + 1) : settings_erase(AREA, "token_v1") || !settings_has(AREA, "token_v1"));
+    describe_source();
+    events_post(EVENT_UPDATE);
+    if (!kept) snprintf(why, capacity, "The token could not be saved");
+    return kept;
+}
+
+static void own_identity(void)
+{
+#ifdef ESP_PLATFORM
+    const esp_app_desc_t *mine = esp_app_get_description();
+    snprintf(nu.view.version, sizeof(nu.view.version), "%.15s", mine->version);
+    snprintf(nu.view.build, sizeof(nu.view.build), "%02x%02x%02x%02x", mine->app_elf_sha256[0], mine->app_elf_sha256[1],
+             mine->app_elf_sha256[2], mine->app_elf_sha256[3]);
+#else
+    snprintf(nu.view.version, sizeof(nu.view.version), "0.9.0");
+    snprintf(nu.view.build, sizeof(nu.view.build), "de5c7090");
+#endif
+}
+
+/* ---- the desktop has no network: jobs wait for a test to run them ---- */
+#ifndef ESP_PLATFORM
+static int no_get(const char *url, const char *token, size_t most, nu_sink_t sink, void *context, char *location,
+                  size_t location_capacity, char *why, size_t capacity)
+{
+    (void)url; (void)token; (void)most; (void)sink; (void)context; (void)location; (void)location_capacity;
+    snprintf(why, capacity, "No network here");
+    return 0;
+}
+static void later(void (*job)(void)) { nu.waiting = job; }
+static bool always(void) { return true; }
+static const nu_port_t desk = {no_get, update_begin, update_write, update_finish, update_abort, later, always};
+#endif
+
+bool netupdate_test_run(void)
+{
+    void (*job)(void) = nu.waiting;
+    nu.waiting = NULL;
+    if (job) job();
+    return job != NULL;
+}
+
+static const nu_port_t *own_port(void)
+{
+#ifdef ESP_PLATFORM
+    return netupdate_device_port();
+#else
+    return &desk;
+#endif
+}
+
+void netupdate_init(void)
+{
+    if (nu.loaded) return;
+    nu.loaded = true;
+    nu.port = own_port();
+    nu.key = update_key;
+    own_identity();
+    /* Kept with their closing zero. */
+    size_t kept = settings_load(AREA, "source_v1", nu.source, sizeof(nu.source));
+    if (!kept || nu.source[kept - 1] || !nu_url_ok(nu.source)) nu.source[0] = 0;
+    kept = settings_load(AREA, "token_v1", nu.token, sizeof(nu.token));
+    if (!kept || nu.token[kept - 1]) nu.token[0] = 0;
+    if (!settings_read(AREA, "seen_v1", &nu.seen, sizeof(nu.seen))) nu.seen = 0;
+    describe_source();
+}
+
+void netupdate_test_port(const nu_port_t *port) { nu.port = port ? port : own_port(); }
+void netupdate_test_key(const uint8_t *key) { nu.key = key ? key : update_key; }
+void netupdate_test_identity(const char *version, const char *build)
+{
+    if (!version || !build) {
+        own_identity();
+        return;
+    }
+    snprintf(nu.view.version, sizeof(nu.view.version), "%s", version);
+    snprintf(nu.view.build, sizeof(nu.view.build), "%s", build);
+}
+void netupdate_test_reset(void)
+{
+    netupdate_init();
+    nu.testing = true; /* nothing a test sets is kept */
+    nu.source[0] = nu.token[0] = 0;
+    nu.seen = 0;
+    nu.waiting = NULL;
+    memset(&nu.view.offer, 0, sizeof(nu.view.offer));
+    nu.view.received = 0;
+    describe_source();
+    move(NU_IDLE, NULL);
+}
+
+void netupdate_report(char *out, size_t capacity)
+{
+    nu_view_t v;
+    netupdate_view(&v);
+    int used = snprintf(out, capacity, "state=%s source=%s%s token=%s mine=%s/%s seen=%lu", netupdate_state_name(v.state),
+                        v.source_set ? v.host : "none", v.plain ? "(plain)" : "", v.token_set ? "set" : "none", v.version, v.build,
+                        (unsigned long)nu.seen);
+    if (v.state >= NU_CURRENT && v.offer.build[0] && used < (int)capacity)
+        used += snprintf(out + used, capacity - (size_t)used, " offer=%s/%s serial=%lu size=%lu received=%lu", v.offer.version, v.offer.build,
+                         (unsigned long)v.offer.serial, (unsigned long)v.offer.size, (unsigned long)v.received);
+    if (v.message[0] && used < (int)capacity) snprintf(out + used, capacity - (size_t)used, " note=%s", v.message);
+}
+
+/* ---- the tests ---- */
+void nu_fixture_image(uint8_t *out, size_t from, size_t count, bool older)
+{
+    static const uint8_t magic[4] = {0x32, 0x54, 0xcd, 0xab}, new_build[4] = {0xa1, 0xb2, 0xc3, 0xd4}, old_build[4] = {0x0d, 0xdb, 0xa1, 0x1f};
+    const char *version = older ? "0.8.9" : "0.9.1", *project = "daylight";
+    for (size_t n = 0; n < count; ++n) {
+        size_t i = from + n;
+        out[n] = i == 0 ? 0xE9 : i >= 0x20 && i < 0x24 ? magic[i - 0x20] :
+                 i >= 0x30 && i < 0x50 ? (i - 0x30 < strlen(version) ? (uint8_t)version[i - 0x30] : 0) :
+                 i >= 0x50 && i < 0x70 ? (i - 0x50 < strlen(project) ? (uint8_t)project[i - 0x50] : 0) :
+                 i >= 0xB0 && i < 0xB4 ? (older ? old_build : new_build)[i - 0xB0] : (uint8_t)((i * 7 + 3) & 0xFF);
+    }
+}
+
+static struct {
+    const char *text, *moved_from, *moved_to;
+    bool older, spoil, stall, offline;
+    int calls;
+    bool with_token[8];
+    char asked[8][96];
+    unsigned begun, written, finished, aborted;
+} fake;
+
+static int fake_get(const char *url, const char *token, size_t most, nu_sink_t sink, void *context, char *location,
+                    size_t location_capacity, char *why, size_t capacity)
+{
+    (void)why; (void)capacity;
+    if (fake.calls < 8) {
+        fake.with_token[fake.calls] = token != NULL;
+        snprintf(fake.asked[fake.calls], sizeof(fake.asked[0]), "%s", url);
+    }
+    ++fake.calls;
+    if (fake.moved_from && !strcmp(url, fake.moved_from)) {
+        snprintf(location, location_capacity, "%s", fake.moved_to);
+        return 302;
+    }
+    if (strstr(url, ".bin")) {
+        uint8_t block[500];
+        for (size_t at = 0; at < NU_FIXTURE_SIZE; at += sizeof(block)) {
+            size_t count = NU_FIXTURE_SIZE - at < sizeof(block) ? NU_FIXTURE_SIZE - at : sizeof(block);
+            if (at + count > most) return 0;
+            nu_fixture_image(block, at, count, fake.older);
+            if (fake.spoil && at == 5000) block[7] ^= 1;
+            if (fake.stall && at == 10000) netupdate_cancel();
+            if (!sink(context, block, count)) return 0;
+        }
+        return 200;
+    }
+    if (strstr(url, ".txt")) return sink(context, fake.text, strlen(fake.text)) ? 200 : 0;
+    return 404;
+}
+static bool fake_begin(size_t size, char *why, size_t capacity)
+{
+    (void)why; (void)capacity;
+    ++fake.begun;
+    fake.written = 0;
+    return size == NU_FIXTURE_SIZE;
+}
+static bool fake_write(const void *data, size_t size)
+{
+    (void)data;
+    fake.written += (unsigned)size;
+    return true;
+}
+static bool fake_finish(char *why, size_t capacity)
+{
+    (void)why; (void)capacity;
+    ++fake.finished;
+    return true;
+}
+static void fake_abort(void) { ++fake.aborted; }
+static void at_once(void (*job)(void)) { job(); }
+static bool fake_online(void) { return !fake.offline; }
+
+static bool fail(char *message, size_t capacity, const char *what)
+{
+    snprintf(message, capacity, "netupdate: %s (%s, %s)", what, netupdate_state_name(nu.view.state), nu.view.message);
+    return false;
+}
+
+static void again(const char *text)
+{
+    memset(&fake, 0, sizeof(fake));
+    fake.text = text;
+}
+
+static bool rules(char *message, size_t capacity)
+{
+    static const char SOURCE[] = "https://raw.example.org/owner/repo/updates/daylight-update.txt";
+    char out[NU_HOP_MOST + 1], why[72], spoiled[sizeof(NU_FIXTURE_NEW)];
+    nu_release_t release;
+    size_t length = strlen(NU_FIXTURE_NEW);
+
+    if (!nu_url_ok(SOURCE) || !nu_url_ok("http://192.168.1.20:8000/daylight-update.txt") || nu_url_ok("ftp://example.org/x") ||
+        nu_url_ok("https:///x") || nu_url_ok("https://exa mple.org/x") || nu_url_ok("https://example.org/a b") ||
+        nu_url_ok("https://user@example.org/x"))
+        return fail(message, capacity, "which addresses are addresses");
+    if (!nu_same_host(SOURCE, "https://RAW.example.org/other") || nu_same_host(SOURCE, "http://raw.example.org/x") ||
+        nu_same_host(SOURCE, "https://raw.example.org.evil.net/x") || nu_same_host(SOURCE, "https://raw.example.org:444/x"))
+        return fail(message, capacity, "which hosts are the same");
+    if (!nu_resolve(SOURCE, "daylight-app.bin", out, sizeof(out)) || strcmp(out, "https://raw.example.org/owner/repo/updates/daylight-app.bin") ||
+        !nu_resolve("https://example.org/f/d.txt?x=1/2", "a.bin", out, sizeof(out)) || strcmp(out, "https://example.org/f/a.bin") ||
+        !nu_resolve(SOURCE, "https://files.example.net/a.bin", out, sizeof(out)) || strcmp(out, "https://files.example.net/a.bin"))
+        return fail(message, capacity, "where the image is");
+    if (!nu_follow(SOURCE, "/moved/x.txt", out, sizeof(out)) || strcmp(out, "https://raw.example.org/moved/x.txt") ||
+        !nu_follow(SOURCE, "https://cdn.example.net/x.txt?sig=1&se=2", out, sizeof(out)) || nu_follow(SOURCE, "http://cdn.example.net/x", out, sizeof(out)) ||
+        nu_follow(SOURCE, "x.txt", out, sizeof(out)) || !nu_follow("http://192.168.1.2/a", "https://example.org/b", out, sizeof(out)))
+        return fail(message, capacity, "where a redirection leads");
+
+    if (!nu_parse(NU_FIXTURE_NEW, length, nu_fixture_key, &release, why, sizeof(why)) || strcmp(release.version, "0.9.1") ||
+        strcmp(release.build, "a1b2c3d4") || release.serial != 1800000000u || release.size != NU_FIXTURE_SIZE ||
+        strcmp(release.image, "daylight-app.bin") || release.sha256[0] != 0xc0 || release.sha256[31] != 0xc7)
+        return fail(message, capacity, "reading a release");
+    memcpy(spoiled, NU_FIXTURE_NEW, sizeof(spoiled));
+    *strstr(spoiled, "0.9.1") = '1';
+    if (nu_parse(spoiled, length, nu_fixture_key, &release, why, sizeof(why)) || !strstr(why, "not signed"))
+        return fail(message, capacity, "a changed release was taken");
+    if (nu_parse(NU_FIXTURE_NEW, length, update_key, &release, why, sizeof(why)))
+        return fail(message, capacity, "a release under another key was taken");
+    if (nu_parse(NU_FIXTURE_NEW, length - 1, nu_fixture_key, &release, why, sizeof(why)) ||
+        nu_parse(NU_FIXTURE_NEW, length - 30, nu_fixture_key, &release, why, sizeof(why)))
+        return fail(message, capacity, "a cut release was taken");
+    memcpy(spoiled, NU_FIXTURE_NEW, sizeof(spoiled));
+    memcpy(strstr(spoiled, "size 70000"), "size 70001", 10);
+    if (nu_parse(spoiled, length, nu_fixture_key, &release, why, sizeof(why))) return fail(message, capacity, "a changed size was taken");
+
+    static const nu_port_t port = {fake_get, fake_begin, fake_write, fake_finish, fake_abort, at_once, fake_online};
+    nu.port = &port;
+    nu.key = nu_fixture_key;
+    snprintf(nu.source, sizeof(nu.source), "%s", SOURCE);
+    snprintf(nu.token, sizeof(nu.token), "secret");
+    nu.seen = 0;
+    snprintf(nu.view.build, sizeof(nu.view.build), "00000000");
+
+    /* Found, fetched whole, chosen; the token went to the source's host both times. */
+    again(NU_FIXTURE_NEW);
+    if (!netupdate_check() || nu.view.state != NU_AVAILABLE || fake.calls != 1 || !fake.with_token[0] || strcmp(nu.view.offer.version, "0.9.1"))
+        return fail(message, capacity, "finding a release");
+    if (netupdate_install(false) || nu.view.state != NU_AVAILABLE || !strstr(nu.view.message, "battery") || fake.begun)
+        return fail(message, capacity, "a low battery did not hold it back");
+    if (!netupdate_install(true) || nu.view.state != NU_READY || nu.view.received != NU_FIXTURE_SIZE || fake.written != NU_FIXTURE_SIZE ||
+        fake.begun != 1 || fake.finished != 1 || fake.aborted || nu.seen != 1800000000u || fake.calls != 2 || !fake.with_token[1] ||
+        strcmp(fake.asked[1], "https://raw.example.org/owner/repo/updates/daylight-app.bin"))
+        return fail(message, capacity, "installing a release");
+    if (netupdate_install(true)) return fail(message, capacity, "installing twice");
+
+    /* The same build is nothing new; an older release is refused. */
+    snprintf(nu.view.build, sizeof(nu.view.build), "a1b2c3d4");
+    again(NU_FIXTURE_NEW);
+    if (!netupdate_check() || nu.view.state != NU_CURRENT || netupdate_install(true)) return fail(message, capacity, "the same build");
+    /* Asked for by name, it is fetched again into the other copy. */
+    if (netupdate_reinstall(false) || nu.view.state != NU_CURRENT || fake.begun)
+        return fail(message, capacity, "a low battery did not hold a reinstall back");
+    if (!netupdate_reinstall(true) || nu.view.state != NU_READY || fake.written != NU_FIXTURE_SIZE || fake.begun != 1 || fake.finished != 1)
+        return fail(message, capacity, "installing the same build again");
+    again(NU_FIXTURE_OLD);
+    fake.older = true;
+    if (!netupdate_check() || nu.view.state != NU_FAILED || !strstr(nu.view.message, "older") || netupdate_install(true))
+        return fail(message, capacity, "an older release was offered");
+    nu.seen = 0;
+    snprintf(nu.view.build, sizeof(nu.view.build), "00000000");
+
+    /* A redirection to another host goes without the token; one on the same host keeps it. */
+    again(NU_FIXTURE_NEW);
+    fake.moved_from = SOURCE;
+    fake.moved_to = "https://cdn.example.net/blob/daylight-update.txt?sig=abc";
+    if (!netupdate_check() || nu.view.state != NU_AVAILABLE || fake.calls != 2 || !fake.with_token[0] || fake.with_token[1])
+        return fail(message, capacity, "the token followed a redirection");
+    again(NU_FIXTURE_NEW);
+    fake.moved_from = SOURCE;
+    fake.moved_to = "/elsewhere/daylight-update.txt";
+    if (!netupdate_check() || nu.view.state != NU_AVAILABLE || fake.calls != 2 || !fake.with_token[1] ||
+        strcmp(fake.asked[1], "https://raw.example.org/elsewhere/daylight-update.txt"))
+        return fail(message, capacity, "a redirection on the same host");
+    again(NU_FIXTURE_NEW);
+    fake.moved_from = SOURCE;
+    fake.moved_to = "http://raw.example.org/plain.txt";
+    if (netupdate_check() && nu.view.state != NU_FAILED) return fail(message, capacity, "a redirection to a plain address");
+    if (fake.calls != 1) return fail(message, capacity, "a plain redirection was followed");
+    again(NU_FIXTURE_NEW);
+    fake.moved_from = SOURCE;
+    fake.moved_to = SOURCE;
+    netupdate_check();
+    if (nu.view.state != NU_FAILED || fake.calls != NU_HOPS) return fail(message, capacity, "a redirection in a circle");
+
+    /* An image kept elsewhere is fetched without the token. */
+    again(NU_FIXTURE_ELSEWHERE);
+    if (!netupdate_check() || nu.view.state != NU_AVAILABLE || !netupdate_install(true) || nu.view.state != NU_READY || fake.with_token[1] ||
+        strcmp(fake.asked[1], "https://files.example.net/fw/daylight-app.bin"))
+        return fail(message, capacity, "an image kept elsewhere");
+    nu.seen = 0;
+
+    /* A wrong byte, a stop, a missing network: nothing is chosen. */
+    again(NU_FIXTURE_NEW);
+    fake.spoil = true;
+    if (!netupdate_check() || !netupdate_install(true) || nu.view.state != NU_FAILED || !strstr(nu.view.message, "not the one") ||
+        fake.finished || fake.aborted != 1 || nu.seen)
+        return fail(message, capacity, "a changed image was chosen");
+    again(NU_FIXTURE_NEW);
+    fake.stall = true;
+    if (!netupdate_check() || !netupdate_install(true) || nu.view.state != NU_FAILED || strcmp(nu.view.message, "Stopped") ||
+        fake.finished || fake.aborted != 1 || fake.written != 10000)
+        return fail(message, capacity, "stopping a download");
+    again(NU_FIXTURE_NEW);
+    fake.offline = true;
+    if (netupdate_check() || nu.view.state != NU_FAILED || !strstr(nu.view.message, "Wi-Fi") || fake.calls)
+        return fail(message, capacity, "checking without Wi-Fi");
+    again("daylight-update 1\nversion 9\n");
+    if (!netupdate_check() || nu.view.state != NU_FAILED || !strstr(nu.view.message, "not a release"))
+        return fail(message, capacity, "something that is no release");
+
+    /* A plain address never carries the token. */
+    snprintf(nu.source, sizeof(nu.source), "http://192.168.1.20:8000/daylight-update.txt");
+    again(NU_FIXTURE_NEW);
+    if (!netupdate_check() || nu.view.state != NU_AVAILABLE || fake.with_token[0] || !netupdate_install(true) || nu.view.state != NU_READY ||
+        fake.with_token[1])
+        return fail(message, capacity, "the token went over a plain address");
+
+    nu.source[0] = 0;
+    again(NU_FIXTURE_NEW);
+    if (netupdate_check() || !strstr(nu.view.message, "No source")) return fail(message, capacity, "checking without a source");
+    if (netupdate_set_source("example.org/x", why, sizeof(why)) || netupdate_set_source("https://example.org", why, sizeof(why)) ||
+        netupdate_set_token("two words", why, sizeof(why)))
+        return fail(message, capacity, "what may be set");
+    snprintf(message, capacity, "netupdate: addresses, signatures, the token's reach, older releases, changed images and stops passed");
+    return true;
+}
+
+bool netupdate_selftest(char *message, size_t capacity)
+{
+    netupdate_init();
+    if (netupdate_busy()) {
+        snprintf(message, capacity, "netupdate: busy");
+        return false;
+    }
+    /* Everything the test touches is put back; nothing it sets is kept. */
+    static char source[NU_URL_MOST + 1], token[NU_TOKEN_MOST + 1];
+    const nu_port_t *port = nu.port;
+    const uint8_t *key = nu.key;
+    nu_view_t view = nu.view;
+    uint32_t seen = nu.seen;
+    bool testing = nu.testing;
+    memcpy(source, nu.source, sizeof(source));
+    memcpy(token, nu.token, sizeof(token));
+    nu.testing = true;
+    bool ok = rules(message, capacity);
+    memcpy(nu.source, source, sizeof(source));
+    memcpy(nu.token, token, sizeof(token));
+    memset(token, 0, sizeof(token));
+    nu.port = port;
+    nu.key = key;
+    nu.seen = seen;
+    nu.testing = testing;
+    uint32_t revision = nu.view.revision + 1;
+    nu.view = view;
+    nu.view.revision = revision;
+    events_post(EVENT_UPDATE);
+    return ok;
+}
