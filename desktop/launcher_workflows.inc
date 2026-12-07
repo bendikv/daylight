@@ -69,7 +69,7 @@ void launcher_workflows(const std::filesystem::path &directory)
     expect(!shows("LOCAL TIME"),"The last page has no tiles");
     save_png(directory/"home-last-page.png");
     tap_label("Edit Home");expect_text("Edit page 1 / 3");tap_label("Cancel");expect_text("LOCAL TIME");
-    stroke(42,64,232,68);settle();tap_label("Settings");expect_text("Dim and turn off");
+    stroke(42,64,232,68);settle();tap_label("Settings");expect_text("Auto dim");
     press_system_key();press_system_key();expect_text("LOCAL TIME");
     // Coming from the other side, the editor opens the page of tiles seen last.
     stroke(140,85,54,88);edit_home();expect_text("Edit page 3 / 3");tap_label("<");expect_text("Edit page 2 / 3");

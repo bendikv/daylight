@@ -1,4 +1,5 @@
 #include "lvgl.h"
+#include "standby.h"
 #include "toast.h"
 extern "C" {
 #include "model.h"
@@ -503,6 +504,23 @@ void test_home_animation()
     step(4000);
     lv_refr_now(nullptr);
     expect(glint_image() == before && flushed_pixels == start_pixels, "Dimmed Home stays still");
+    // Kept awake on USB the display never dims, so Home goes on moving, slowly.
+    v.plugged_awake = true;
+    step(4000);
+    lv_refr_now(nullptr);
+    before = glint_image();
+    step(4000);
+    lv_refr_now(nullptr);
+    expect(glint_image() != before, "Home kept awake on USB goes on moving");
+    v.power.source = POWER_BATTERY;
+    step(4000);
+    lv_refr_now(nullptr);
+    before = glint_image();
+    step(4000);
+    lv_refr_now(nullptr);
+    expect(glint_image() == before, "Stay awake does nothing on battery");
+    v.power.source = POWER_USB;
+    v.plugged_awake = false;
 
     v.auto_dim = false;
     step(4000);
@@ -2093,7 +2111,7 @@ void screenshots(const std::filesystem::path &directory)
     expect_text("Set time");
     tap(27, 21);
     open_settings();
-    expect_text("Dim and turn off");
+    expect_text("Auto dim");
     check_power_readings(true);
     int initial_brightness = model.view.brightness;
     tap_label("Brightness");tap_label("20%");
@@ -2109,6 +2127,18 @@ void screenshots(const std::filesystem::path &directory)
     expect(!model.view.auto_dim, "Dim toggle off");
     tap(100, 120);
     save_png(directory / "settings.png");
+    // Stay awake: off until asked for, and only a matter of outside power.
+    expect_text("Stay awake");expect_text("WHILE USB IS CONNECTED");
+    expect(!model.view.plugged_awake, "Stay awake starts off");
+    tap(230, 120);
+    expect(model.view.plugged_awake && model.view.auto_dim, "Stay awake toggle on");
+    save_png(directory / "settings-awake.png");
+    expect(standby_want(standby_dims(true, true, true), 600000, false, false) == SCREEN_LIT, "Plugged in and asked to, the display stays lit");
+    expect(standby_want(standby_dims(true, true, false), 600000, false, false) == SCREEN_OFF, "On battery it still turns off");
+    expect(standby_want(standby_dims(true, false, true), 61000, false, false) == SCREEN_DIM, "Without the setting it dims when plugged in");
+    expect(standby_want(standby_dims(false, false, false), 600000, false, false) == SCREEN_LIT, "Auto dim off keeps it lit anywhere");
+    tap(230, 120);
+    expect(!model.view.plugged_awake, "Stay awake toggle off");
     tap(27, 21);
     expect_text("Daylight");
     test_controls(directory);

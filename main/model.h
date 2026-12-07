@@ -25,7 +25,7 @@ typedef enum {
     ACT_NONE, ACT_PRESET_5, ACT_PRESET_25, ACT_PRESET_50, ACT_FOCUS_TOGGLE,
     ACT_FOCUS_RESET, ACT_RECOMMENDED, ACT_MEMO_RECORD, ACT_MEMO_PLAY, ACT_MEMO_STOP,
     ACT_CLOCK_EDIT, ACT_HOUR_DOWN, ACT_HOUR_UP, ACT_MIN_DOWN, ACT_MIN_UP,
-    ACT_CLOCK_SAVE, ACT_BRIGHT_DOWN, ACT_BRIGHT_UP, ACT_DIM_TOGGLE, ACT_MEMO_REFRESH,
+    ACT_CLOCK_SAVE, ACT_BRIGHT_DOWN, ACT_BRIGHT_UP, ACT_DIM_TOGGLE, ACT_PLUGGED_AWAKE_TOGGLE, ACT_MEMO_REFRESH,
     ACT_ALARM_EDIT, ACT_ALARM_SAVE, ACT_ALARM_TOGGLE, ACT_ALARM_DISMISS,
     ACT_MEMO_PREV, ACT_MEMO_NEXT, ACT_MEMO_DELETE,
     ACT_VOLUME_DOWN, ACT_VOLUME_UP, ACT_REBOOT, ACT_POWER_OFF,
@@ -50,6 +50,7 @@ typedef struct {
     uint8_t app_order[6];
     power_state_t power;
     bool auto_dim;
+    bool plugged_awake; /* with auto_dim: the display stays lit while power comes in from outside */
     int alarm_hour, alarm_minute;
     bool alarm_enabled, alarm_ringing;
     uint32_t uptime_seconds;

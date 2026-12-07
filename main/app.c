@@ -139,6 +139,15 @@ static bool apply(input_t e, uint64_t now)
             puts(ok ? "DL OK clock" : "DL ERR RTC write");
             return ok;
         }
+        if (e.hour == -2) {
+            /* "awake", "awake on", "awake off": the Stay awake setting. */
+            bool changed = e.minute >= 0 && model.view.plugged_awake != (e.minute == 1);
+            if (changed) model.view.plugged_awake = e.minute == 1;
+            bool plugged = model.view.power.source == POWER_USB || model.view.power.source == POWER_EXTERNAL;
+            printf("DL AWAKE setting=%d auto_dim=%d plugged=%d dims=%d\n", model.view.plugged_awake, model.view.auto_dim, plugged,
+                   standby_dims(model.view.auto_dim, model.view.plugged_awake, plugged));
+            return changed;
+        }
         const view_t *v = &model.view;
         printf("DL STATUS app=%s version=%s uptime=%" PRIu32 " display=320x240 ui_ready_ms=%" PRIu32 " clock=%s time=%02d:%02d focus=%d "
                "remaining=%d sessions=%d heap_kib=%d psram_kib=%u internal_notes=%d panel=0x%02x optional_probes=0x%x stack_free=%u touch_actions=%lu "
@@ -180,7 +189,7 @@ static bool apply(input_t e, uint64_t now)
         return !model.view.clock_save_error;
     case ACT_PRESET_5: case ACT_PRESET_25: case ACT_PRESET_50: case ACT_FOCUS_TOGGLE:
     case ACT_FOCUS_RESET: case ACT_RECOMMENDED: case ACT_BRIGHT_DOWN: case ACT_BRIGHT_UP:
-    case ACT_DIM_TOGGLE: case ACT_ALARM_SAVE: case ACT_ALARM_TOGGLE: return true;
+    case ACT_DIM_TOGGLE: case ACT_PLUGGED_AWAKE_TOGGLE: case ACT_ALARM_SAVE: case ACT_ALARM_TOGGLE: return true;
     default: break;
     }
     return false;
@@ -305,8 +314,11 @@ void app_main(void)
             pending_key = false;
             uint32_t inactive = lv_display_get_inactive_time(NULL);
             bool forced = standby_test_until() != 0;
+            /* Plugged in, with the owner's leave, the display stays lit. */
+            bool plugged = model.view.power.source == POWER_USB || model.view.power.source == POWER_EXTERNAL;
+            bool dims = standby_dims(model.view.auto_dim, model.view.plugged_awake, plugged);
             screen_state_t want = forced ? SCREEN_OFF :
-                standby_want(model.view.auto_dim, inactive, model.view.alarm_ringing, audio || timing);
+                standby_want(dims, inactive, model.view.alarm_ringing, audio || timing);
             /* An app waiting out of sight is let go when the light goes out. */
             if (want == SCREEN_OFF) {
                 ui_release_kept();

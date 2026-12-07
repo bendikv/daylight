@@ -31,6 +31,13 @@ static inline screen_state_t standby_want(bool dims, uint32_t idle_ms, bool aler
     return SCREEN_OFF;
 }
 
+/* Whether the display dims at all: not with Auto dim off, and not while
+   power comes in from outside when the owner chose "Stay awake". */
+static inline bool standby_dims(bool auto_dim, bool stay_awake, bool plugged)
+{
+    return auto_dim && !(stay_awake && plugged);
+}
+
 /* How long the main loop may wait before its next pass. second: the clock's
    seconds, or -1 without a clock. finish_ms: until a running timer ends, or 0. */
 static inline uint32_t standby_refresh_ms(screen_state_t screen, bool audio, bool alert, bool timer_shown,

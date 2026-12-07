@@ -348,6 +348,10 @@ static void interpret(const char *line)
     }
     if (diagnostics_command(line)) return;
     if (!strcmp(line, "status")) command(-1, 0);
+    /* Settings > Stay awake: what it is, or setting it. */
+    else if (!strcmp(line, "awake")) command(-2, -1);
+    else if (!strcmp(line, "awake on")) command(-2, 1);
+    else if (!strcmp(line, "awake off")) command(-2, 0);
     else if (!strcmp(line, "check card") || !strcmp(line,"check sd")) {
         sd_info_t sd;
         sd_card_status(&sd);

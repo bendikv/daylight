@@ -348,6 +348,12 @@ class ScreenTest(unittest.TestCase):
             with self.subTest(words=words), self.assertRaises(SystemExit):
                 self.run_cli(words, reply)
 
+    def test_awake_command(self):
+        self.assertEqual(self.run_cli(["awake"], b"DL AWAKE setting=0 auto_dim=1 plugged=1 dims=1\n"),
+                         (0, "awake", "AWAKE setting=0 auto_dim=1 plugged=1 dims=1\n"))
+        self.assertEqual(self.run_cli(["awake", "on"], b"DL AWAKE setting=1 auto_dim=1 plugged=1 dims=0\n"),
+                         (0, "awake on", "AWAKE setting=1 auto_dim=1 plugged=1 dims=0\n"))
+
     def test_pmu_command(self):
         self.assertEqual(self.run_cli(["pmu"], b"DL PMU 69=05 pin0 driven=0 low=0/10000 edges=0\n"),
                          (0, "pmu", "PMU 69=05 pin0 driven=0 low=0/10000 edges=0\n"))

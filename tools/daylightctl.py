@@ -338,6 +338,8 @@ def main(argv=None):
                                      "'reinstall' fetches the release again although it is the one running")
     wifi_update.add_argument("words", nargs="*")
     wifi_update.add_argument("--token-file", type=Path, help="With token: read it from this file instead of asking")
+    awake = actions.add_parser("awake", help="Show or set Settings > Stay awake (the display stays lit while USB is connected)")
+    awake.add_argument("state", nargs="?", choices=["on", "off"])
     actions.add_parser("pmu", help="Read the power chip's status registers and what pin 0 (audio clock, green light) is doing")
     idle = actions.add_parser("standby", help="Report display and sleep counters, or turn the display off for N seconds ('N sleep' also lets the processor sleep, dropping USB meanwhile)")
     idle.add_argument("words", nargs="*")
@@ -495,6 +497,11 @@ def main(argv=None):
                 print(next(request(port, "notice " + text)))
             elif args.action == "netupdate":
                 print(netupdate(port, args.words, args.token_file))
+            elif args.action == "awake":
+                reply = next(request(port, "awake " + args.state if args.state else "awake"))
+                if not reply.startswith("AWAKE "):
+                    raise DeviceError("Unexpected awake reply.")
+                print(reply)
             elif args.action == "pmu":
                 reply = next(request(port, "pmu"))
                 if not reply.startswith("PMU "):

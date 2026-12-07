@@ -237,6 +237,9 @@ void model_action(model_t *m, action_t action, uint64_t now_ms)
     case ACT_DIM_TOGGLE:
         v->auto_dim = !v->auto_dim;
         break;
+    case ACT_PLUGGED_AWAKE_TOGGLE:
+        v->plugged_awake = !v->plugged_awake;
+        break;
     default:
         // Audio and RTC writes are performed by the board controller.
         break;

@@ -21,6 +21,7 @@ void store_load(model_t *m, uint64_t now_ms, int64_t rtc)
     record_t r = {0};
     int32_t volume = settings_int(area, "volume", -1);
     if (volume >= 0 && volume <= 100) m->view.volume = volume;
+    m->view.plugged_awake = settings_int(area, "awake_usb_v1", 0) == 1;
     uint8_t order[6];
     if (settings_read(area, "app_order", order, sizeof(order)) && model_valid_order(order))
         memcpy(m->view.app_order, order, sizeof(order));
@@ -69,11 +70,15 @@ bool store_save(const model_t *m, uint64_t now_ms, int64_t rtc)
     /* Kept in memory and written once the taps have stopped (settings.h). */
     static record_t last;
     static uint8_t last_order[6];
-    static int last_volume = -1;
+    static int last_volume = -1, last_awake = -1;
     bool ok = true;
     if (memcmp(&last, &r, sizeof(r))) {
         ok &= settings_write(area, "state_v1", &r, sizeof(r));
         last = r;
+    }
+    if (last_awake != v->plugged_awake) {
+        ok &= settings_set_int(area, "awake_usb_v1", v->plugged_awake);
+        last_awake = v->plugged_awake;
     }
     if (last_volume != v->volume) {
         ok &= settings_set_int(area, "volume", v->volume);

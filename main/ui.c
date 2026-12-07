@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "standby.h"
 #include "cat.h"
 #include "netupdate.h"
 #include "lock.h"
@@ -93,7 +94,7 @@ static struct {
     bool cat_page; /* Settings is showing its Cat page */
     bool update_page; /* or its Update page */
     int update_state;
-    lv_obj_t *update_title, *update_detail, *update_bar;
+    lv_obj_t *update_title, *update_detail, *update_bar, *awake_value;
     uint32_t focus_reset_tick;
     bool reset_armed, time_edited;
     int discard_route;
@@ -1062,19 +1063,26 @@ static void settings_page(void)
     lv_obj_align(ui.value, LV_ALIGN_CENTER, 63, 0);
     ui.next = button(light, 247, 3, 45, 41, KIT_RAISED, KIT_PAPER, "+", ACT_BRIGHT_UP, NULL);
 
-    lv_obj_t *dimmer = box(ui.screen, 12, 98, 296, 41, KIT_PANEL, 10);
+    /* Two tiles to a row, the right one wider for the longer names. */
+    lv_obj_t *dimmer = box(ui.screen, 12, 98, 136, 41, KIT_PANEL, 10);
     clickable(dimmer, ACT_DIM_TOGGLE);
-    label(dimmer, 11, 3, "Dim and turn off", body_font, KIT_PAPER);
-    label(dimmer, 11, 24, "DIMS AFTER 1 MIN, OFF AFTER 5", small_font, KIT_MUTED);
+    label(dimmer, 11, 3, "Auto dim", body_font, KIT_PAPER);
+    label(dimmer, 11, 24, "1 MIN, OFF AFTER 5", small_font, KIT_MUTED);
     ui.secondary = label(dimmer, 0, 0, "", body_font, KIT_SKY);
-    lv_obj_align(ui.secondary, LV_ALIGN_RIGHT_MID, -12, 0);
+    lv_obj_align(ui.secondary, LV_ALIGN_TOP_RIGHT, -10, 3);
+    lv_obj_t *awake = box(ui.screen, 156, 98, 152, 41, KIT_PANEL, 10);
+    clickable(awake, ACT_PLUGGED_AWAKE_TOGGLE);
+    label(awake, 11, 3, "Stay awake", body_font, KIT_PAPER);
+    label(awake, 11, 24, "WHILE USB IS CONNECTED", small_font, KIT_MUTED);
+    ui.awake_value = label(awake, 0, 0, "", body_font, KIT_SKY);
+    lv_obj_align(ui.awake_value, LV_ALIGN_TOP_RIGHT, -10, 3);
 
-    lv_obj_t *pin = box(ui.screen, 12, 145, 144, 41, KIT_PANEL, 10);
+    lv_obj_t *pin = box(ui.screen, 12, 145, 136, 41, KIT_PANEL, 10);
     clickable(pin, NAV_PIN);
     label(pin, 11, 3, "PIN lock", body_font, KIT_PAPER);
     label(pin, 11, 24, "START, DISPLAY OFF", small_font, KIT_MUTED);
     lv_obj_align(label(pin, 0, 0, lock_enabled() ? "On" : "Off", body_font, KIT_SKY), LV_ALIGN_TOP_RIGHT, -10, 3);
-    lv_obj_t *pet = box(ui.screen, 164, 145, 144, 41, KIT_PANEL, 10);
+    lv_obj_t *pet = box(ui.screen, 156, 145, 152, 41, KIT_PANEL, 10);
     clickable(pet, NAV_CAT);
     label(pet, 11, 3, "Cat", body_font, KIT_PAPER);
     label(pet, 11, 24, "ON THE CLOCK CARD >", small_font, KIT_MUTED);
@@ -1536,6 +1544,7 @@ static void render_values(void)
             snprintf(buf, sizeof(buf), "%d%%", v->brightness);
             text_if_changed(ui.value, buf);
             text_if_changed(ui.secondary, v->auto_dim ? "On" : "Off");
+            text_if_changed(ui.awake_value, v->plugged_awake ? "On" : "Off");
             snprintf(buf, sizeof(buf), "%dK free / %lu min up", v->heap_kb,
                      (unsigned long)(v->uptime_seconds / 60));
             text_if_changed(ui.caption, buf);
@@ -1793,9 +1802,10 @@ void ui_render(const view_t *view)
                              .audio = view->memo_state != MEMO_IDLE});
     if(ui.page != HOME || !ui.glint || ui.controls || ui.drawer || ui.alarm_overlay || ui.delete_overlay) return;
     uint32_t idle = lv_display_get_inactive_time(NULL);
-    if(ui.view.auto_dim && idle >= 60000) return;
     bool external = view->power.source == POWER_USB || view->power.source == POWER_EXTERNAL;
-    bool slow = idle >= 12000 && (!external || !ui.view.auto_dim);
+    bool dims = standby_dims(ui.view.auto_dim, ui.view.plugged_awake, external);
+    if(dims && idle >= 60000) return;
+    bool slow = idle >= 12000 && (!external || !dims);
     if(lv_tick_elaps(ui.glint_tick) >= (slow ? 4000u : 1000u)) {
         ui.glint_tick = lv_tick_get();
         ui.glint_phase = (ui.glint_phase + 1) % 4;
