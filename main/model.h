@@ -1,0 +1,71 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef enum { FOCUS_IDLE, FOCUS_RUNNING, FOCUS_PAUSED, FOCUS_DONE } focus_state_t;
+typedef enum { MEMO_IDLE, MEMO_RECORDING, MEMO_PLAYING } memo_state_t;
+typedef enum { BATTERY_UNKNOWN, BATTERY_ABSENT, BATTERY_PRESENT } battery_presence_t;
+typedef enum { POWER_UNKNOWN, POWER_USB, POWER_EXTERNAL, POWER_BATTERY } power_source_t;
+typedef enum { CHARGE_UNKNOWN, CHARGE_IDLE, CHARGE_CHARGING, CHARGE_FULL, CHARGE_DISCHARGING } charge_state_t;
+
+typedef struct {
+    battery_presence_t present;
+    power_source_t source;
+    charge_state_t charge;
+    int battery_pct;
+    int pmu_status1, pmu_status2, gauge_raw, modules_raw, detector_raw; // -1 for unavailable registers
+    bool usb_host; // Recent USB host frames, independent of PMIC input
+} power_state_t;
+
+power_state_t power_decode(int status1, int status2, int gauge, int modules, int detector, bool usb_host);
+const char *power_source_name(power_source_t source);
+const char *battery_presence_name(battery_presence_t present);
+const char *charge_state_name(charge_state_t charge);
+typedef enum {
+    ACT_NONE, ACT_PRESET_5, ACT_PRESET_25, ACT_PRESET_50, ACT_FOCUS_TOGGLE,
+    ACT_FOCUS_RESET, ACT_RECOMMENDED, ACT_MEMO_RECORD, ACT_MEMO_PLAY, ACT_MEMO_STOP,
+    ACT_CLOCK_EDIT, ACT_HOUR_DOWN, ACT_HOUR_UP, ACT_MIN_DOWN, ACT_MIN_UP,
+    ACT_CLOCK_SAVE, ACT_BRIGHT_DOWN, ACT_BRIGHT_UP, ACT_DIM_TOGGLE, ACT_MEMO_REFRESH,
+    ACT_ALARM_EDIT, ACT_ALARM_SAVE, ACT_ALARM_TOGGLE, ACT_ALARM_DISMISS,
+    ACT_MEMO_PREV, ACT_MEMO_NEXT, ACT_MEMO_DELETE,
+    ACT_VOLUME_DOWN, ACT_VOLUME_UP, ACT_REBOOT, ACT_POWER_OFF,
+    ACT_MEMO_LATEST, ACT_BRIGHT_SET_20, ACT_BRIGHT_SET_100 = ACT_BRIGHT_SET_20 + 4,
+    ACT_MOVE_FIRST = 1000, ACT_MOVE_LAST = ACT_MOVE_FIRST + 35,
+    ACT_EDIT_TIME_FIRST = 2000, ACT_EDIT_TIME_LAST = ACT_EDIT_TIME_FIRST + 1439
+} action_t;
+
+typedef struct {
+    int hour, minute, second;
+    bool clock_valid, clock_save_error;
+    int edit_hour, edit_minute;
+    focus_state_t focus_state;
+    int focus_seconds, focus_preset, session_count, recommended_minutes;
+    const char *recommendation;
+    memo_state_t memo_state;
+    bool has_memo;
+    int memo_index, memo_count;
+    char memo_status[64], memo_detail[48];
+    int brightness, heap_kb, volume;
+    char system_error[48];
+    uint8_t app_order[6];
+    power_state_t power;
+    bool auto_dim;
+    int alarm_hour, alarm_minute;
+    bool alarm_enabled, alarm_ringing;
+    uint32_t uptime_seconds;
+} view_t;
+
+typedef struct {
+    view_t view;
+    uint64_t deadline_ms;
+    uint64_t remaining_ms;
+    uint8_t habits[4][3];
+    int32_t last_alarm_day;
+} model_t;
+
+void model_init(model_t *m);
+bool model_valid_order(const uint8_t order[6]);
+action_t model_order_action(const uint8_t before[6], const uint8_t after[6]);
+void model_action(model_t *m, action_t action, uint64_t now_ms);
+bool model_tick(model_t *m, uint64_t now_ms);  // true once on focus completion
+bool model_check_alarm(model_t *m, int64_t local_epoch_seconds);
