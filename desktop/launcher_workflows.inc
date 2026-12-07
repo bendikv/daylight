@@ -14,6 +14,17 @@ void launcher_workflows(const std::filesystem::path &directory)
         tap_label("Edit Home");
     };
     expect(!shows("<") && !shows("Edit"),"Home's bottom line carries only the page dots");
+    // A touch on a dimmed display only wakes it: no page turns and nothing opens.
+    unsigned wakes=ui_touch_wakes();
+    ui_touch_set_asleep(true);
+    stroke(216,67,43,66);settle();
+    expect(shows("LOCAL TIME") && !shows("Open tasks") && ui_touch_wakes()==wakes+1,"A swipe on a dimmed display only wakes it");
+    ui_touch_set_asleep(true);
+    tap(60,20);
+    expect(!shows("Switch app") && ui_touch_wakes()==wakes+2,"A tap on a dimmed display only wakes it");
+    tap(60,20);expect_text("Switch app");
+    expect(ui_touch_wakes()==wakes+2,"The next tap acts as usual");
+    tap(27,20);expect_text("LOCAL TIME");
     // The page follows a held finger. Reveal the next page without letting go.
     expect_text("LOCAL TIME");move_finger(230,100,2);
     for(int x=220;x>=150;x-=10)move_finger(x,100);

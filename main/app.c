@@ -48,6 +48,14 @@ static void wake_for_events(void)
     input_t wake = {.wake = true};
     if (xQueueSend(inputs, &wake, 0) != pdPASS) atomic_store(&wake_queued, false);
 }
+/* A touch landed on the dimmed display: brighten it now, not at the next tick. */
+static atomic_bool brighten;
+static void wake_display(void)
+{
+    atomic_store(&brighten, true);
+    input_t wake = {.wake = true};
+    xQueueSend(inputs, &wake, 0);
+}
 static uint64_t millis(void) { return (uint64_t)esp_timer_get_time() / 1000; }
 static int64_t wall_time(uint64_t now)
 {
@@ -183,6 +191,7 @@ void app_main(void)
         lv_indev_t *touch = lv_indev_get_next(NULL);
         if (touch) {
             ui_configure_touch(touch);
+            ui_touch_on_wake(wake_display);
             lv_indev_add_event_cb(touch, on_display_press, LV_EVENT_PRESSED, NULL);
         }
         diagnostics_init();
@@ -230,7 +239,7 @@ void app_main(void)
             if (board_take_power_click()) { pending_key = true; ++power_clicks; }
             next_key = now + 100;
         }
-        if (!have_input && !pending_key && now < next_refresh) continue;
+        if (!have_input && !pending_key && !atomic_exchange(&brighten, false) && now < next_refresh) continue;
         next_refresh = now + (model.view.memo_state == MEMO_IDLE ? 1000 : 250);
         update_clock(now, false);
         // Account for an expiration before applying any simultaneous input.
@@ -259,6 +268,8 @@ void app_main(void)
             bool dim = model.view.auto_dim && inactive >= 60000 && !model.view.alarm_ringing;
             int light = dim ? 8 : model.view.brightness;
             if (light != last_light) { board_set_brightness(light); last_light = light; }
+            /* While dimmed, the first touch only brings the light back. */
+            ui_touch_set_asleep(dim);
         }
     }
 }

@@ -1,5 +1,6 @@
 #include "touch_input.h"
 #include "app_list.h"
+#include <stdatomic.h>
 
 // The CoreS3 has a single touch surface. Keep the first point for the entire
 // contact, even when the finger slowly crosses several samples or changes direction.
@@ -9,6 +10,14 @@ static lv_point_t origin;
 static bool down, canceled;
 static lv_obj_t *target;
 static void (*watcher)(lv_point_t point, bool pressed);
+static atomic_bool asleep;
+static bool waking;
+static unsigned wakes;
+static void (*woken)(void);
+
+bool ui_touch_set_asleep(bool on) { return atomic_exchange(&asleep, on); }
+void ui_touch_on_wake(void (*callback)(void)) { woken = callback; }
+unsigned ui_touch_wakes(void) { return wakes; }
 
 void ui_touch_watch(void (*watch)(lv_point_t point, bool pressed))
 {
@@ -26,6 +35,19 @@ static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
 {
     read_pointer(pointer, data);
     bool pressed = data->state == LV_INDEV_STATE_PRESSED;
+    /* A touch on a dimmed display brightens it and does nothing else. LVGL
+       sees no press for as long as that finger stays down. */
+    if (pressed && !down && !waking && atomic_exchange(&asleep, false)) {
+        waking = true;
+        ++wakes;
+        lv_display_trigger_activity(NULL);
+        if (woken) woken();
+    }
+    if (waking) {
+        waking = pressed;
+        pressed = false;
+        data->state = LV_INDEV_STATE_RELEASED;
+    }
     if (pressed && !down) {
         origin = data->point;
         canceled = false;
@@ -81,9 +103,12 @@ bool ui_check_pointer_idle(lv_indev_t *pointer)
     return false;
 }
 
-bool ui_check_pointer_stroke(lv_indev_t *pointer, lv_point_t from, lv_point_t to)
+/* A check's stroke is not the owner's touch: whether it meets a dimmed
+   display is said by the check, and the real setting comes back afterwards. */
+static bool check_stroke(lv_indev_t *pointer, lv_point_t from, lv_point_t to, bool dimmed)
 {
     if(!ui_check_pointer_idle(pointer))return false;
+    bool really=atomic_exchange(&asleep,dimmed);
     lv_indev_read_cb_t original=read_pointer;
     lv_point_t previous;
     lv_indev_get_point(pointer,&previous);
@@ -99,7 +124,17 @@ bool ui_check_pointer_stroke(lv_indev_t *pointer, lv_point_t from, lv_point_t to
     check_point=previous;
     lv_indev_read(pointer);
     read_pointer=original;
+    atomic_store(&asleep,really);
     return !down && lv_indev_get_state(pointer)==LV_INDEV_STATE_RELEASED;
+}
+bool ui_check_pointer_stroke(lv_indev_t *pointer, lv_point_t from, lv_point_t to)
+{
+    return check_stroke(pointer,from,to,false);
+}
+bool ui_check_pointer_wake(lv_indev_t *pointer, lv_point_t at)
+{
+    unsigned before=wakes;
+    return check_stroke(pointer,at,at,true) && wakes==before+1;
 }
 
 bool ui_touch_is_stationary(lv_obj_t *obj)

@@ -10,9 +10,19 @@ bool ui_touch_is_stationary(lv_obj_t *obj);
 void ui_cancel_touch(void);
 /* One observer receives each pointer sample before LVGL dispatches it. Pass NULL to stop. */
 void ui_touch_watch(void (*watch)(lv_point_t point, bool pressed));
+/* While asleep (the display is dimmed) the next touch only wakes the device:
+   the whole contact, until the finger lifts, reaches no object and turns no
+   page. Any thread may set it; returns the previous setting. */
+bool ui_touch_set_asleep(bool asleep);
+/* Called on the LVGL thread when that touch lands. */
+void ui_touch_on_wake(void (*woken)(void));
+/* How many touches have been spent on waking. */
+unsigned ui_touch_wakes(void);
 /* Qualification only. The caller holds the display lock outside input dispatch. */
 bool ui_check_pointer_idle(lv_indev_t *pointer);
 bool ui_check_pointer_stroke(lv_indev_t *pointer, lv_point_t from, lv_point_t to);
+/* A tap as it meets a dimmed display. True when it was spent on waking. */
+bool ui_check_pointer_wake(lv_indev_t *pointer, lv_point_t at);
 #ifdef __cplusplus
 }
 #endif

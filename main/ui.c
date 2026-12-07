@@ -1429,6 +1429,19 @@ bool ui_check_core(char *summary, size_t cap)
     check_tap(lv_obj_get_child(ui.drawer, 0));
     if(ui.drawer) goto done;
 
+    /* Through the touch driver: on a dimmed display the first touch on the
+       wordmark only wakes, and the next one opens the switcher. */
+    stage = "Touch while dimmed";
+    lv_indev_t *pointer = lv_indev_get_next(NULL);
+    while(pointer && lv_indev_get_type(pointer) != LV_INDEV_TYPE_POINTER) pointer = lv_indev_get_next(pointer);
+    lv_obj_update_layout(ui.screen);
+    unsigned wakes = ui_touch_wakes();
+    bool woke = pointer && ui_check_pointer_wake(pointer, (lv_point_t){60, 20}) && !ui.drawer;
+    bool opened = woke && ui_check_pointer_stroke(pointer, (lv_point_t){60, 20}, (lv_point_t){60, 20}) &&
+                  ui.drawer && ui_touch_wakes() == wakes + 1;
+    if(!opened) goto done;
+    close_drawer();
+
     stage = "Settings";
     if(!ui_check_launch(2) || lv_obj_has_state(ui.previous, LV_STATE_DISABLED) != (ui.view.brightness <= 20) ||
        lv_obj_has_state(ui.next, LV_STATE_DISABLED) != (ui.view.brightness >= 100)) goto done;
@@ -1476,7 +1489,7 @@ done:
     activate(NAV_HOME);
     lv_obj_update_layout(ui.screen);
     snprintf(summary, cap, "%s", stage ? stage :
-        "Home drawer, display limits, clock/alarm typing, volume overlay, focus controls, memo selection passed");
+        "Home drawer, wake touch, display limits, clock/alarm typing, volume overlay, focus controls, memo selection passed");
     return !stage;
 }
 #endif
