@@ -22,6 +22,9 @@ void home_launcher_first(void);
 void home_launcher_edit(void);
 bool home_launcher_back(void);
 bool home_launcher_pin_guest(const char *id,const char *title,const char *hash);
+/* Times the repaints of this page dragged across the screen towards the next
+   one, and leaves it showing. Display lock held, Home showing. */
+bool home_launcher_swipe_times(unsigned page,uint32_t *mean_us,uint32_t *worst_us,uint32_t (*now_us)(void));
 bool home_launcher_check(char *summary, size_t capacity);
 #ifdef __cplusplus
 }

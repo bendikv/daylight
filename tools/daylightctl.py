@@ -256,7 +256,7 @@ def main(argv=None):
     many.add_argument("--ignore", type=area_arg, action="append", default=None, metavar="X,Y,W,H",
                       help="An area left out; by default the right of the header with the status icons, 220,0,100,42")
     many.add_argument("--strict", action="store_true", help="Fail when any screen differs")
-    perf = actions.add_parser("perf", help="Report drawing times and memory: no words, 'bench', or 'open ID'")
+    perf = actions.add_parser("perf", help="Report drawing times and memory: no words, 'bench', 'swipe', or 'open ID'")
     perf.add_argument("words", nargs="*")
     actions.add_parser("list", help="List saved recordings")
     get = actions.add_parser("export", help="Save a recording and verify its byte count and CRC32")
@@ -350,8 +350,8 @@ def main(argv=None):
                     raise DeviceError("Some screens do not match the expected pictures.")
             elif args.action == "perf":
                 command = " ".join(["perf"] + args.words)
-                if not re.fullmatch(r"perf( bench| open [0-9]{1,3})?", command):
-                    raise DeviceError("Use: perf, perf bench, or perf open ID.")
+                if not re.fullmatch(r"perf( bench| swipe| open [0-9]{1,3})?", command):
+                    raise DeviceError("Use: perf, perf bench, perf swipe, or perf open ID.")
                 reply = next(request(port, command))
                 print(reply)
                 if not reply.startswith("PERF "):

@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "home_launcher.h"
 #include "board.h"
 #include "os_stage.h"
 #include "ui.h"
@@ -134,11 +135,39 @@ static void bench(void)
         if (took > most) most = took;
         sum += took;
     }
+    /* The same with one plain sheet over everything: what filling, swapping
+       and sending the pixels cost when there is nothing to draw. */
+    lv_obj_t *sheet = lv_obj_create(lv_screen_active()); /* on the screen, so LVGL starts drawing from it */
+    uint32_t blank = 0;
+    if (sheet) {
+        lv_obj_remove_style_all(sheet);
+        lv_obj_set_size(sheet, lv_display_get_horizontal_resolution(NULL), lv_display_get_vertical_resolution(NULL));
+        lv_obj_set_style_bg_color(sheet, lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(sheet, LV_OPA_COVER, 0);
+        full_frame();
+        for (int i = 0; i < 4; ++i) blank += full_frame();
+        lv_obj_delete(sheet);
+        full_frame();
+    }
     board_display_unlock();
-    printf("DL PERF full_frame_us mean=%lu least=%lu most=%lu\n", (unsigned long)(sum / 8), (unsigned long)least,
-           (unsigned long)most);
+    printf("DL PERF full_frame_us mean=%lu least=%lu most=%lu blank=%lu\n", (unsigned long)(sum / 8), (unsigned long)least,
+           (unsigned long)most, (unsigned long)(blank / 4));
 }
 #if DAYLIGHT_STAGE >= 4
+static uint32_t now_us(void) { return (uint32_t)esp_timer_get_time(); }
+static void swipe(void)
+{
+    if (!board_display_lock(3000)) { puts("DL ERR display busy"); return; }
+    /* From the first page to the second, then from the second to the third. */
+    uint32_t mean[2] = {0}, worst[2] = {0};
+    bool ok = ui_check_launch(1) && home_launcher_swipe_times(0, &mean[0], &worst[0], now_us);
+    bool second = ok && home_launcher_swipe_times(1, &mean[1], &worst[1], now_us);
+    if (ok) ui_check_launch(1);
+    board_display_unlock();
+    if (ok) printf("DL PERF swipe_frame_us mean=%lu worst=%lu next_mean=%lu next_worst=%lu\n", (unsigned long)mean[0],
+                   (unsigned long)worst[0], (unsigned long)(second ? mean[1] : 0), (unsigned long)(second ? worst[1] : 0));
+    else puts("DL ERR Home is not showing");
+}
 static void open_app(unsigned id, bool timed)
 {
     if (!board_display_lock(3000)) { puts("DL ERR display busy"); return; }
@@ -163,6 +192,7 @@ bool diagnostics_command(const char *line)
     else if (!strcmp(line, "perf")) report();
     else if (!strcmp(line, "perf bench")) bench();
 #if DAYLIGHT_STAGE >= 4
+    else if (!strcmp(line, "perf swipe")) swipe();
     else if (!strncmp(line, "perf open ", 10)) open_app((unsigned)atoi(line + 10), true);
     else if (!strncmp(line, "open ", 5)) open_app((unsigned)atoi(line + 5), false);
 #endif

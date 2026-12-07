@@ -229,6 +229,7 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(self.run_cli(["perf"], b"DL PERF frames=3 mean_us=7000\n"),
                          (0, "perf", "PERF frames=3 mean_us=7000\n"))
         self.assertEqual(self.run_cli(["perf", "bench"], b"DL PERF full_frame_us mean=65824\n")[1], "perf bench")
+        self.assertEqual(self.run_cli(["perf", "swipe"], b"DL PERF swipe_frame_us mean=30000 worst=31000\n")[1], "perf swipe")
         self.assertEqual(self.run_cli(["perf", "open", "3"], b"DL PERF open=3 build_us=1 paint_us=2\n")[1], "perf open 3")
         for words, reply in ((["perf", "open"], b""), (["perf", "open", "x"], b""), (["perf", "everything"], b""),
                              (["perf"], b"DL ERR display busy\n")):

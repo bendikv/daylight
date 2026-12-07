@@ -846,6 +846,28 @@ static bool storage_check(void)
     return ok;
 }
 #endif
+/* Drags the page across the screen in steps and times each repaint, as a
+   finger would see it. The caller holds the display lock with Home showing. */
+bool home_launcher_swipe_times(unsigned page,uint32_t *mean_us,uint32_t *worst_us,uint32_t (*now_us)(void))
+{
+    if(!home.screen || home.mode!=VIEW || !home.cur.obj || lv_obj_get_child_count(home.screen)!=home.child_count)return false;
+    if(page>=shown())return false;
+    bool checking=home.checking;home.checking=true;
+    for(unsigned i=0;i<shown() && home.page!=page;i++)turn(1);
+    home.checking=checking;
+    rest();lv_refr_now(NULL);
+    uint32_t sum=0,worst=0,frames=0;
+    for(int offset=-24;offset>=-312;offset-=24) {
+        uint32_t start=now_us();
+        place(offset);lv_refr_now(NULL);
+        uint32_t took=now_us()-start;
+        /* The first step also builds the neighbouring page. */
+        if(offset!=-24){sum+=took;frames++;if(took>worst)worst=took;}
+    }
+    rest();lv_refr_now(NULL);
+    *mean_us=frames?sum/frames:0;*worst_us=worst;
+    return true;
+}
 bool home_launcher_check(char *summary,size_t capacity)
 {
     if(!home.screen || home.mode!=VIEW || lv_obj_get_child_count(home.screen)!=home.child_count){
