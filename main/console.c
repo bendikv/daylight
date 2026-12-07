@@ -117,6 +117,11 @@ static void export_note(const char *name)
 
 static void interpret(const char *line)
 {
+    /* A check uses the apps directly: one waiting out of sight is closed first. */
+    if (!strncmp(line, "check ", 6) && board_display_lock(2000)) {
+        ui_release_kept();
+        board_display_unlock();
+    }
     if (diagnostics_command(line)) return;
     if (!strcmp(line, "status")) command(-1, 0);
     else if (!strcmp(line, "check card") || !strcmp(line,"check sd")) {
@@ -171,7 +176,7 @@ static void interpret(const char *line)
 #endif
 #if DAYLIGHT_STAGE >= 4
     else if (!strcmp(line,"check journeys") || !strcmp(line,"check core")) {
-        char msg[180]="Display busy";
+        char msg[224]="Display busy";
         bool ok=false;
         if(!strcmp(line,"check journeys"))ok=device_journeys(msg,sizeof(msg));
         else if(board_display_lock(2000)){ok=ui_check_core(msg,sizeof(msg));board_display_unlock();}

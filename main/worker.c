@@ -28,6 +28,8 @@ static job_t *running;
 static bool alive, watching;
 static void (*tell)(const char *text, bool trouble);
 static void (*changed)(void);
+static void *unseen;
+void worker_unseen(void *owner) { unseen = owner; }
 void worker_attend(void (*lines)(const char *text, bool trouble), void (*moved)(void)) { tell = lines; changed = moved; }
 
 #ifdef ESP_PLATFORM
@@ -136,7 +138,7 @@ static void complete(unsigned which, void *user)
         unlock();
         if (!job) break;
         if (job->owner && job->done) job->done(job->payload);
-        else if (!job->owner && job->report && tell) {
+        if ((!job->owner || job->owner == unseen) && job->report && tell) {
             char text[64] = "";
             bool trouble = job->report(job->payload, text, sizeof(text));
             if (text[0]) tell(text, trouble);
@@ -261,6 +263,27 @@ bool worker_selftest(char *message, size_t capacity)
     NEED(finishes == 40, "a cancelled owner is not called; the others are, once");
     NEED(silent && !strcmp(told, "job 20") && told_trouble, "a job that outlived its page reports its end");
     NEED(moves >= 4, "every job joining or leaving the line is announced");
+    /* A page that waits out of sight is both finished for and reported. */
+    void *usual_unseen = unseen;
+    worker_attend(hear, moved);
+    worker_unseen(&owner_a);
+    told[0] = 0;
+    finishes = 0;
+    int *late = malloc(sizeof(*late));
+    if (late) *late = 50;
+    bool taken = late && worker_submit_told(&owner_a, late, note_work, note_done, note_report);
+    if (!taken) free(late);
+    for (int waited = 0; taken && waited < 400 && (worker_backlog() || ran < 4); ++waited) {
+#ifdef ESP_PLATFORM
+        vTaskDelay(pdMS_TO_TICKS(5));
+#else
+        usleep(5000);
+#endif
+    }
+    complete(EVENT_JOB, NULL);
+    worker_attend(usual_tell, usual_changed);
+    worker_unseen(usual_unseen);
+    NEED(taken && finishes == 50 && !strcmp(told, "job 50"), "a page out of sight is finished for and its news is told");
     snprintf(message, capacity, "Worker passed: one line, in order, finished on the UI thread, cancel respected, late ends reported.");
     return true;
 #undef NEED

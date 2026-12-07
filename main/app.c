@@ -277,11 +277,13 @@ void app_main(void)
             if (pending_key && standby_screen() != SCREEN_OFF) ui_system_button();
             pending_key = false;
             uint32_t inactive = lv_display_get_inactive_time(NULL);
-            ui_render(&model.view);
-            board_display_unlock();
             bool forced = standby_test_until() != 0;
             screen_state_t want = forced ? SCREEN_OFF :
                 standby_want(model.view.auto_dim, inactive, model.view.alarm_ringing, audio || timing);
+            /* An app waiting out of sight is let go when the light goes out. */
+            if (want == SCREEN_OFF) ui_release_kept();
+            ui_render(&model.view);
+            board_display_unlock();
             standby_show(want, model.view.brightness);
             /* Between passes the processor may sleep: display off, no charger. */
             bool quiet = !audio;

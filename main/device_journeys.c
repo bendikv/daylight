@@ -83,7 +83,7 @@ static bool open_program(unsigned id)
 }
 bool device_journeys(char *summary,size_t capacity)
 {
-    char result[140]="Display busy";
+    char result[224]="Display busy";
     unsigned passed=0;
     if(!open_program(1) || !board_display_lock(2000)) {
         snprintf(summary,capacity,"Display or session busy");return false;

@@ -341,4 +341,5 @@ static void host_open(unsigned id, lv_obj_t *content, void (*launch)(uint8_t))
     (void)launch;
     organizer_open(id, content);
 }
-const app_host_t organizer_host = {organizer_available, host_open, organizer_close, organizer_back};
+static bool host_keep(void) { return true; }
+const app_host_t organizer_host = {.serves = organizer_available, .open = host_open, .close = organizer_close, .back = organizer_back, .keep = host_keep, .jobs = &o};

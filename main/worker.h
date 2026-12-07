@@ -36,6 +36,9 @@ void worker_attend(void (*tell)(const char *text, bool trouble), void (*changed)
 /* The owner's page is gone: its jobs still run to the end (a save must not be
    lost) but done is not called; what worker_submit_told was given is. */
 void worker_cancel(void *owner);
+/* The owner's page is kept out of sight (NULL: none is). Its jobs end as
+   usual, and what worker_submit_told was given is told as well. */
+void worker_unseen(void *owner);
 /* Jobs waiting or running. */
 unsigned worker_backlog(void);
 bool worker_selftest(char *message, size_t capacity);

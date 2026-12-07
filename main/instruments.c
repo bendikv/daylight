@@ -208,4 +208,6 @@ static void host_open(unsigned id, lv_obj_t *content, void (*launch)(uint8_t))
     (void)launch;
     instruments_open(id, content);
 }
-const app_host_t instruments_host = {instruments_available, host_open, instruments_close, instruments_back};
+/* Pictures wait; the player and the recorder would go on with sound. */
+static bool host_keep(void) { return current == 58 || current == 59; }
+const app_host_t instruments_host = {.serves = instruments_available, .open = host_open, .close = instruments_close, .back = instruments_back, .keep = host_keep};

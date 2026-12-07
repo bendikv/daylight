@@ -649,4 +649,4 @@ static void host_open(unsigned id, lv_obj_t *content, void (*launch)(uint8_t))
     (void)launch;
     network_tools_open(id, content);
 }
-const app_host_t network_tools_host = {network_tools_available, host_open, network_tools_close, network_tools_back};
+const app_host_t network_tools_host = {.serves = network_tools_available, .open = host_open, .close = network_tools_close, .back = network_tools_back};

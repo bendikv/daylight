@@ -464,4 +464,5 @@ static void host_open(unsigned id, lv_obj_t *content, void (*launch)(uint8_t))
     (void)launch;
     file_tools_open(id, content);
 }
-const app_host_t file_tools_host = {file_tools_available, host_open, file_tools_close, file_tools_back};
+static bool host_keep(void) { return true; }
+const app_host_t file_tools_host = {.serves = file_tools_available, .open = host_open, .close = file_tools_close, .back = file_tools_back, .keep = host_keep, .jobs = &t};

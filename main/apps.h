@@ -21,6 +21,16 @@ typedef struct {
     void (*close)(void);
     /* Back was pressed. True when the app went back one step inside itself. */
     bool (*back)(void);
+    /* Optional. The app is being left for Home. True and it stays as it is,
+       out of sight, and is shown again when it is next opened: the same page
+       at the same place, with what was typed. It is not told when it is shown
+       again, and may be closed at any time while it waits. Absent or false,
+       the app is closed, as on Back: right for an app that would go on making
+       sound, using a radio or running a program unseen. */
+    bool (*keep)(void);
+    /* Optional. The owner of this host's worker jobs. While the app waits out
+       of sight, what its jobs have to tell is shown as a notice. */
+    void *jobs;
 } app_host_t;
 
 /* The host that draws an app; NULL for the shell's own pages and unknown numbers. */

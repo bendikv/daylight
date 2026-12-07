@@ -785,4 +785,4 @@ static void ble_host_open(unsigned id, lv_obj_t *content, void (*launch)(uint8_t
     (void)id; (void)launch;
     ble_app_open(content);
 }
-const app_host_t ble_host = {ble_serves, ble_host_open, ble_app_close, ble_app_back};
+const app_host_t ble_host = {.serves = ble_serves, .open = ble_host_open, .close = ble_app_close, .back = ble_app_back};

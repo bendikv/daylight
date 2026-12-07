@@ -988,6 +988,61 @@ void test_gestures(const std::filesystem::path &directory)
     std::puts("Gestures passed: edge stroke goes Back, short or returned strokes do not, lists and keys keep theirs, hold edits Home.");
 }
 
+// An app left for Home comes back as it was; Back, or another app, ends it.
+void test_resume()
+{
+    expect_text("Daylight");
+    from_home(3);
+    auto *list=find_rows(lv_screen_active());
+    for(int drag=0;drag<3;++drag){
+        move_finger(150,190,3);
+        for(int i=1;i<=8;i++)move_finger(150,190-94*i/8,2);
+        lift_finger(150,96);step(400);
+    }
+    for(int frame=0;frame<80;++frame)step(30); // the throw runs out, a frame at a time
+    int scrolled=lv_obj_get_scroll_y(list);
+    expect(scrolled>150,"The app list was scrolled");
+    press_system_key();press_system_key();expect_text("Daylight");
+    expect(ui_kept_app()==3 && find_rows(lv_screen_active())==nullptr,"Home shows, and App Finder is kept out of sight");
+    from_home(3);
+    expect(ui_kept_app()==0 && find_rows(lv_screen_active())==list && lv_obj_get_scroll_y(list)==scrolled,
+           "App Finder came back as it was left: the same list at the same place");
+    lv_area_t place;lv_obj_get_coords(lv_obj_get_parent(list),&place);
+    expect(place.x1==0 && place.y1==42 && place.y2==239,"Its page is back under the header");
+    // It still works: a row opens its app, and that ends nothing but itself.
+    press_system_key();press_system_key();expect_text("Daylight");
+    expect(ui_kept_app()==3,"Left for Home again, it is kept again");
+    from_home(41);
+    expect(ui_kept_app()==0 && has_text(lv_screen_active(),library_name(41)),"Opening another app ends the kept one");
+    leave_program(41);
+    expect(ui_kept_app()==0,"Back closes an app for good");
+    from_home(3);
+    expect(lv_obj_get_scroll_y(find_rows(lv_screen_active()))==0,"Opened afresh, the list starts at the top");
+    leave_program(3);
+    // Apps that would go on working unseen are closed instead.
+    from_home(15);
+    press_system_key();press_system_key();expect_text("Daylight");
+    expect(ui_kept_app()==0,"The timers close when left");
+    // A page inside an app waits too: the calculator's history stays open.
+    from_home(41);
+    tap_label("AC");tap_label("6");tap_label("*");tap_label("7");tap_label("=");tap_label("AC");
+    expect(!has_text(lv_screen_active(),"42"),"The calculator was cleared");
+    tap_label("History");
+    expect(has_text(lv_screen_active(),"42"),"Its history is open");
+    press_system_key();press_system_key();expect_text("Daylight");
+    expect(ui_kept_app()==41 && !has_text(lv_screen_active(),"42"),"The calculator waits out of sight");
+    from_home(41);
+    expect(has_text(lv_screen_active(),"42"),"It came back with its history open");
+    press_system_key();press_system_key();expect_text("Daylight");
+    expect(ui_kept_app()==41,"Left again");
+    ui_release_kept();
+    expect(ui_kept_app()==0,"A waiting app can be closed at any time");
+    from_home(41);
+    expect(!has_text(lv_screen_active(),"42"),"Opened afresh, it starts at its keys");
+    leave_program(41);
+    std::puts("Resume passed: an app left for Home returns as it was; Back or another app ends it.");
+}
+
 // News from outside the page: one line at the foot of the screen, and a line along the top while work runs.
 void test_notices(const std::filesystem::path &directory)
 {
@@ -1515,7 +1570,7 @@ void screenshots(const std::filesystem::path &directory)
     expect_text("Daylight");
     test_controls(directory);
     test_switcher(directory);
-    char core_report[160];
+    char core_report[224];
     expect(ui_check_core(core_report,sizeof(core_report)),core_report);
     std::puts(core_report);
     step(40);
@@ -1526,6 +1581,7 @@ void screenshots(const std::filesystem::path &directory)
     test_status_icons(directory);
     test_in_place();
     test_gestures(directory);
+    test_resume();
     test_notices(directory);
     test_letters(directory);
     inspect_editors(directory);

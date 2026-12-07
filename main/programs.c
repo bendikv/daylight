@@ -548,4 +548,6 @@ void programs_frame(unsigned elapsed_ms)
     if(elapsed_ms){p.last_frame_ms=elapsed_ms;if(elapsed_ms>p.slowest_frame_ms)p.slowest_frame_ms=elapsed_ms;}
 }
 
-const app_host_t programs_host = {programs_available, programs_open, programs_close, programs_back};
+/* The stopwatch and the timers redraw several times a second, and lose nothing by closing. */
+static bool programs_keep(void) { return p.active != 14 && p.active != 15; }
+const app_host_t programs_host = {.serves = programs_available, .open = programs_open, .close = programs_close, .back = programs_back, .keep = programs_keep, .jobs = &p};

@@ -645,4 +645,4 @@ static void guest_host_open(unsigned id, lv_obj_t *content, void (*launch)(uint8
     (void)id; (void)launch;
     guest_app_open(content);
 }
-const app_host_t guest_host = {guest_serves, guest_host_open, guest_app_close, guest_app_back};
+const app_host_t guest_host = {.serves = guest_serves, .open = guest_host_open, .close = guest_app_close, .back = guest_app_back};

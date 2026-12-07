@@ -665,4 +665,4 @@ static void wifi_host_open(unsigned id, lv_obj_t *content, void (*launch)(uint8_
     (void)id; (void)launch;
     wifi_app_open(content);
 }
-const app_host_t wifi_host = {wifi_serves, wifi_host_open, wifi_app_close, wifi_app_back};
+const app_host_t wifi_host = {.serves = wifi_serves, .open = wifi_host_open, .close = wifi_app_close, .back = wifi_app_back};

@@ -209,11 +209,14 @@ static void finished(void *job)
 {
     work_t *w=job;
     if(active==w)active=NULL;
-    if (!ui.parent || w->job.session != ui.session) {
-        /* Files was left while it worked. Anything but a listing is news. */
+    bool left=!ui.parent || w->job.session != ui.session;
+    if (left || !lv_obj_is_visible(ui.parent)) {
+        /* Files was left while it worked, or waits out of sight. Anything but a listing is news. */
         files_op_t late=w->job.op;
         if(late!=FS_LIST && late!=FS_TRASH_LIST && late!=FS_READ && *w->result.message)
             toast_show(w->result.ok?TOAST_NOTE:TOAST_WARN,w->result.message);
+    }
+    if (left) {
         if(ui.parent && ui.page==WORKING) {ui.page=VOLUMES;draw();}
         return;
     }
@@ -678,4 +681,5 @@ static void files_host_open(unsigned id, lv_obj_t *content, void (*launch)(uint8
     (void)launch;
     open_page(content, id == 22 ? CARD : VOLUMES);
 }
-const app_host_t files_host = {files_serves, files_host_open, files_app_close, files_app_back};
+static bool files_keep(void) { return true; }
+const app_host_t files_host = {.serves = files_serves, .open = files_host_open, .close = files_app_close, .back = files_app_back, .keep = files_keep};

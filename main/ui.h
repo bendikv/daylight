@@ -9,6 +9,10 @@ void ui_render(const view_t *view);
 void ui_system_button(void);
 
 bool ui_check_launch(unsigned id);
+/* The app that was left for Home and waits out of sight, or 0. */
+unsigned ui_kept_app(void);
+/* Closes it: the display is going dark, or a check is about to use the apps. */
+void ui_release_kept(void);
 void ui_pin_sd_app(const char *id, const char *title, const char *hash);
 
 /* Call under the display lock from Home while audio is idle. */

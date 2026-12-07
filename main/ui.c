@@ -1,5 +1,8 @@
 #include "ui.h"
 #include "worker.h"
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+#endif
 #include "toast.h"
 #include "events.h"
 #include "header.h"
@@ -54,6 +57,8 @@ static const struct { uint8_t id; page_t page; int nav; } shell_pages[] = {
     {12, ALARM, NAV_ALARM}, {13, FOCUS, NAV_FOCUS}, {51, NOTES, NAV_NOTES},
 };
 enum { SHELL_PAGES = sizeof(shell_pages) / sizeof(shell_pages[0]), APP_FINDER = 3, CLOCK_SYNC = 80 };
+/* An app waiting out of sight is closed when less internal memory than this is free. */
+enum { KEPT_NEEDS_KB = 48 };
 /* Home's status block is 139 wide; its text ends in line with the clock panel beneath. */
 enum { HOME_STATUS_X = 173 };
 
@@ -66,6 +71,10 @@ static struct {
 
     unsigned active_id, mounted_id;
     const app_host_t *mounted;
+    /* The mounted app's page, and the app left for Home that is kept out of sight. */
+    lv_obj_t *content;
+    struct { lv_obj_t *content; unsigned id; const app_host_t *host; } kept;
+    bool going_home;
     lv_obj_t *screen, *clock, *tag, *value, *secondary, *caption, *art, *extra;
     lv_obj_t *primary, *primary_text, *alternate, *alternate_text, *presets[3];
     lv_obj_t *alarm_overlay, *delete_overlay, *previous, *next, *delete_button, *edge_mark;
@@ -292,6 +301,7 @@ static void activate(int id)
             }
             return;
         case NAV_HOME:
+            ui.going_home = ui.page == PROGRAM;
 #if DAYLIGHT_STAGE >= 4
             home_launcher_first();
 #endif
@@ -967,12 +977,44 @@ static bool back_in_program(void)
     return ui.mounted && ui.mounted->back();
 }
 
+/* ---- an app left for Home is kept, and comes back as it was ---- */
+static void drop_kept(void)
+{
+    if(!ui.kept.content) return;
+    worker_unseen(NULL);
+    ui.kept.host->close();
+    lv_obj_delete(ui.kept.content);
+    ui.kept.content = NULL;
+    ui.kept.host = NULL;
+    ui.kept.id = 0;
+}
+/* Called in place of closing the mounted app. Its page moves to the bottom
+   layer, hidden; the app is not told, and goes on as if it were showing. */
+static bool keep_mounted(void)
+{
+    if(!ui.going_home || ui.qualifying || !ui.mounted || !ui.content || !ui.mounted->keep || !ui.mounted->keep()) return false;
+    /* The keyboard belongs to the screen, not to the app's page: it would be lost. */
+    if(keyboard_is_open()) return false;
+    drop_kept();
+    ui.kept.content = ui.content;
+    ui.kept.host = ui.mounted;
+    ui.kept.id = ui.mounted_id;
+    lv_obj_add_flag(ui.content, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_parent(ui.content, lv_layer_bottom());
+    worker_unseen(ui.mounted->jobs);
+    return true;
+}
+unsigned ui_kept_app(void) { return ui.kept.content ? ui.kept.id : 0; }
+void ui_release_kept(void) { drop_kept(); }
+
 static void paint_page(void)
 {
     ui_cancel_touch();
     remember_program();
-    if(ui.mounted) ui.mounted->close();
+    if(ui.mounted && !keep_mounted()) ui.mounted->close();
+    ui.going_home = false;
     ui.mounted = NULL;
+    ui.content = NULL;
 #if DAYLIGHT_STAGE >= 4
     home_launcher_close();
     if (ui.page != HOME) home_launcher_leave();
@@ -999,11 +1041,27 @@ static void paint_page(void)
             bool listing = ui.page == LIBRARY;
             page_header(ui.screen, (header_t){.title = listing ? "Library" : library_name(ui.active_id),
                                               .app = listing ? 0 : ui.active_id});
+            if(!listing && ui.kept.content && ui.kept.id == ui.active_id && !ui.qualifying) {
+                /* The app left for Home: its page returns as it was. */
+                ui.content = ui.kept.content;
+                ui.mounted = ui.kept.host;
+                ui.mounted_id = ui.kept.id;
+                ui.kept.content = NULL;
+                ui.kept.host = NULL;
+                ui.kept.id = 0;
+                worker_unseen(NULL);
+                lv_obj_set_parent(ui.content, ui.screen);
+                lv_obj_remove_flag(ui.content, LV_OBJ_FLAG_HIDDEN);
+                break;
+            }
+            /* One app at a time: another one opening ends the one that was kept. */
+            if(!listing) drop_kept();
             lv_obj_t *content = box(ui.screen, 0, 42, 320, 198, KIT_INK, 0);
             if(listing) library_open(content, launch_program);
             else {
                 ui.mounted_id = ui.active_id;
                 ui.mounted = apps_host(ui.active_id);
+                ui.content = content;
                 if(ui.mounted) ui.mounted->open(ui.active_id, content, launch_program);
             }
             break;
@@ -1441,6 +1499,8 @@ void ui_render(const view_t *view)
     programs_update(view);
 #endif
     ui.loaded = true;
+    /* A kept app gives its memory back when internal memory runs short. */
+    if(ui.kept.content && view->heap_kb > 0 && view->heap_kb < KEPT_NEEDS_KB) drop_kept();
     render_values();
     const power_state_t *power = &view->power;
     bool measured = power->present == BATTERY_PRESENT && power->battery_pct >= 0 && power->battery_pct <= 100;
@@ -1468,6 +1528,7 @@ bool ui_check_launch(unsigned id)
     if(ui.view.alarm_ringing || ui.view.memo_state!=MEMO_IDLE || !library_available(id)) return false;
     close_drawer();
     close_controls();
+    drop_kept();
     ui.qualifying = true;
     launch_program((uint8_t)id);
     ui.qualifying = false;
@@ -1506,8 +1567,17 @@ static bool check_editor(bool with_controls)
     return !ui.time_pad;
 }
 
+static int internal_free(void)
+{
+#ifdef ESP_PLATFORM
+    return (int)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#else
+    return 0;
+#endif
+}
 bool ui_check_core(char *summary, size_t cap)
 {
+    int kept_bytes = 0;
     if(!summary || !cap) return false;
     if(ui.page != HOME || ui.controls || ui.drawer || ui.alarm_overlay ||
        ui.view.alarm_ringing || ui.view.memo_state != MEMO_IDLE) {
@@ -1539,6 +1609,31 @@ bool ui_check_core(char *summary, size_t cap)
     lv_obj_update_layout(ui.screen);
     if(!ui_check_pointer_stroke(pointer, (lv_point_t){4, 130}, (lv_point_t){48, 132}) || ui.page != SETTINGS || ui.edge_mark) goto done;
     if(!ui_check_pointer_stroke(pointer, (lv_point_t){4, 130}, (lv_point_t){120, 133}) || ui.page == SETTINGS || ui.edge_mark) goto done;
+
+    /* An app left for Home waits out of sight and returns as it was. Back closes it. */
+    stage = "App resume";
+    {
+        unsigned app = apps_host(41) ? 41 : 21;
+        activate(NAV_HOME);
+        int before = internal_free();
+        resume_or_open(app);
+        lv_obj_t *page = ui.content;
+        if(ui.mounted_id != app || !page) goto done;
+        activate(NAV_HOME);
+        lv_obj_update_layout(ui.screen);
+        if(ui.page != HOME || ui_kept_app() != app || lv_obj_get_parent(page) != lv_layer_bottom()) goto done;
+        kept_bytes = before - internal_free();
+        resume_or_open(app);
+        if(ui.content != page || ui_kept_app() || lv_obj_get_parent(page) != ui.screen ||
+           lv_obj_has_flag(page, LV_OBJ_FLAG_HIDDEN)) goto done;
+        activate(NAV_BACK);
+        if(ui.page == PROGRAM || ui_kept_app() || ui.mounted) goto done;
+        resume_or_open(app);
+        activate(NAV_HOME);
+        if(ui_kept_app() != app) goto done;
+        ui_release_kept();
+        if(ui_kept_app()) goto done;
+    }
 
     stage = "Settings";
     if(!ui_check_launch(2) || lv_obj_has_state(ui.previous, LV_STATE_DISABLED) != (ui.view.brightness <= 20) ||
@@ -1586,8 +1681,9 @@ done:
     if(ui.time_pad) { lv_obj_delete(ui.time_pad); ui.time_pad = NULL; }
     activate(NAV_HOME);
     lv_obj_update_layout(ui.screen);
-    snprintf(summary, cap, "%s", stage ? stage :
-        "Home drawer, wake touch, edge stroke, display limits, clock/alarm typing, volume overlay, focus controls, memo selection passed");
+    if(stage) snprintf(summary, cap, "%s", stage);
+    else snprintf(summary, cap, "Home drawer, wake touch, edge stroke, app resume (waiting app holds %d bytes), display limits, "
+                  "clock/alarm typing, volume overlay, focus controls, memo selection passed", kept_bytes);
     return !stage;
 }
 #endif

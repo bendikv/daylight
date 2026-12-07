@@ -265,9 +265,12 @@ static void release(lv_obj_t *below, bool repaint)
     settle(lv_screen_active());
     settle(lv_layer_top());
     settle(lv_layer_sys());
+    /* An app kept out of sight is parked on the bottom layer, and may rebuild itself there. */
+    settle(lv_layer_bottom());
     /* Everything takes its place before anything is asked to be painted. */
     lv_obj_update_layout(lv_screen_active());
     lv_obj_update_layout(lv_layer_top());
+    lv_obj_update_layout(lv_layer_bottom());
     lv_display_enable_invalidation(lv_display_get_default(), true);
     if (repaint) {
         lv_obj_invalidate(lv_screen_active());
