@@ -1,0 +1,240 @@
+import base64
+from contextlib import redirect_stdout
+import io
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zlib
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import daylightctl as ctl
+
+
+class Port:
+    """Transcript delivered in short fragments, including partial lines."""
+    def __init__(self, reply):
+        self.reply = bytearray(reply)
+        self.command = None
+
+    @property
+    def in_waiting(self):
+        return min(37, len(self.reply))
+
+    def read(self, size):
+        data = bytes(self.reply[:size])
+        del self.reply[:size]
+        return data
+
+    def reset_input_buffer(self):
+        pass
+
+    def write(self, data):
+        self.command = data.decode().strip()
+
+    def __enter__(self):
+        assert self.dtr is True and self.rts is False
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+NAME = "N0000001.WAV"
+DATA = bytes(range(256)) * 3 + b"test"
+
+
+def transfer(trailer=None):
+    lines = [b"ESP boot\r\n", f"DL BEGIN {NAME}\r\n".encode()]
+    for start in range(0, len(DATA), 384):
+        lines += [b"DL DATA " + base64.b64encode(DATA[start:start + 384]) + b"\r\n"]
+    lines.append(trailer or f"DL END {len(DATA)} {zlib.crc32(DATA):08x}\n".encode())
+    return b"".join(lines)
+
+
+class CompanionTest(unittest.TestCase):
+    def run_cli(self, commands, transcript):
+        import serial
+        port = Port(transcript)
+        with patch.object(serial, "Serial", return_value=port), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(ctl.main(["--port", "mock", *commands]), 0)
+        return port.command, out.getvalue()
+
+    def test_status_clock_and_empty_list(self):
+        self.assertEqual(self.run_cli(["status"], b"log\nDL STATUS app=daylight\r\n"),
+                         ("status", "app=daylight\n"))
+        self.assertEqual(self.run_cli(["sync-clock", "--time", "09:23"], b"DL OK clock\n")[0],
+                         "clock 09:23")
+        self.assertEqual(self.run_cli(["list"], b"DL END files\r\n"), ("files", "No recordings.\n"))
+        self.assertEqual(ctl.recordings(Port(b"DL FILE N0000002.WAV\nDL FILE N0000001.WAV\nDL END files\n")),
+                         [NAME, "N0000002.WAV"])
+
+    def test_full_size_crc_and_no_overwrite(self):
+        with tempfile.TemporaryDirectory() as temp:
+            dest = Path(temp, "memo.wav")
+            self.assertEqual(ctl.export(Port(transfer()), NAME, dest), (len(DATA), zlib.crc32(DATA)))
+            self.assertEqual(dest.read_bytes(), DATA)
+            with self.assertRaises(FileExistsError):
+                ctl.export(Port(transfer()), NAME, dest)
+            self.assertEqual(list(dest.parent.iterdir()), [dest])
+
+    def test_acoustic_confirmation_and_on_device_memo_levels(self):
+        self.assertEqual(self.run_cli(["audio-test"], b"DL AUDIO mic=ok speaker=ok acoustic=ok\n")[0], "audio-test")
+        with self.assertRaises(SystemExit):
+            self.run_cli(["audio-test"], b"DL AUDIO mic=ok speaker=ok acoustic=failed\n")
+        self.assertEqual(self.run_cli(["memo-level", NAME], b"DL LEVEL duration_ms=3000 peak=1000 rms=200\n"),
+                         (f"level {NAME}", "duration_ms=3000 peak=1000 rms=200\n"))
+
+    def test_bluetooth_commands_and_radio_check(self):
+        self.assertEqual(self.run_cli(["ble", "connect", "2"], b"log\nDL BLE accepted connect\n"),
+                         ("ble connect 2", "BLE accepted connect\n"))
+        self.assertEqual(self.run_cli(["ble", "write", "0", "hello", "there"], b"DL BLE accepted write\n")[0],
+                         "ble write 0 hello there")
+        self.assertEqual(self.run_cli(["check", "ble"], b"DL CHECK ok cycles=2 off=1\n"),
+                         ("check ble", "CHECK ok cycles=2 off=1\n"))
+        for words, reply in ((["ble", "write", "0", "x" * 60], b"DL BLE accepted write\n"),
+                             (["ble", "status"], b"DL ERR unknown\n"),
+                             (["check", "ble"], b"DL CHECK failed radio in use\n")):
+            with self.subTest(words=words), self.assertRaises(SystemExit):
+                self.run_cli(words, reply)
+
+    def test_incomplete_and_corrupt_transfers_leave_no_file(self):
+        for trailer in (b"DL END 0 00000000\n", b"DL END 772 01010101\n",
+                        b"DL ERR transfer interrupted\n", b"DL DATA %%%\n"):
+            with self.subTest(trailer=trailer), tempfile.TemporaryDirectory() as temp:
+                with self.assertRaises(ctl.DeviceError):
+                    ctl.export(Port(transfer(trailer)), NAME, Path(temp, "bad.wav"))
+                self.assertFalse(list(Path(temp).iterdir()))
+
+    def test_idle_timeout_after_unrelated_logs(self):
+        with patch("daylightctl.time.monotonic", side_effect=[0, 0.01, 0.02, 0.03, 0.4]):
+            with self.assertRaisesRegex(ctl.DeviceError, "No complete reply"):
+                next(ctl.responses(Port(b"log\n"), idle_timeout=0.1))
+
+
+def screen_transfer(width, height, runs, crc=None, cut=False):
+    """A device screen dump: runs of (count, RGB565 colour), as main/diagnostics.c sends them."""
+    packed = b"".join(bytes((count, colour & 255, colour >> 8)) for count, colour in runs)
+    lines = [f"DL SCREEN {width} {height} rle565\r\n".encode()]
+    for start in range(0, len(packed), 384):
+        lines.append(b"DL DATA " + base64.b64encode(packed[start:start + 384]) + b"\r\n")
+    if not cut:
+        lines.append(f"DL END {len(packed)} {zlib.crc32(packed) if crc is None else crc:08x}\n".encode())
+    return b"".join(lines)
+
+
+WHITE, BLUE, RED = 0xFFFF, 0x001F, 0xF800
+# 4x2: three white, one blue / four red.
+TINY = [(3, WHITE), (1, BLUE), (4, RED)]
+TINY_RGB = bytes([255, 255, 255] * 3 + [0, 0, 255] + [255, 0, 0] * 4)
+
+
+class Replies(Port):
+    """Answers each command when it is written, as the device does."""
+    def __init__(self, *replies):
+        super().__init__(b"")
+        self.waiting = list(replies)
+
+    def write(self, data):
+        super().write(data)
+        if self.waiting:
+            self.reply += self.waiting.pop(0)
+
+
+class ScreenTest(unittest.TestCase):
+    def run_cli(self, commands, *replies):
+        import serial
+        port = Replies(*replies)
+        with patch.object(serial, "Serial", return_value=port), redirect_stdout(io.StringIO()) as out, \
+                patch("daylightctl.time.sleep"):
+            code = ctl.main(["--port", "mock", *commands])
+        return code, port.command, out.getvalue()
+
+    def test_screen_dump_is_unpacked_and_checked(self):
+        self.assertEqual(ctl.screen(Port(b"boot log\n" + screen_transfer(4, 2, TINY))), (4, 2, TINY_RGB))
+        for broken in (screen_transfer(4, 2, TINY, crc=1),            # damaged on the way
+                       screen_transfer(4, 2, TINY, cut=True) + b"DL ERR display busy\n",
+                       screen_transfer(4, 2, TINY[:2]),               # too few pixels for the display
+                       b"DL ERR display busy\n"):
+            with self.subTest(broken=broken[:40]), self.assertRaises(ctl.DeviceError):
+                ctl.screen(Port(broken))
+
+    def test_png_round_trip_and_panel_colour_comparison(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp, "shot.png")
+            ctl.write_png(path, 4, 2, TINY_RGB)
+            self.assertEqual(ctl.read_png(path), (4, 2, TINY_RGB))
+            Path(temp, "text.png").write_bytes(b"not a picture")
+            with self.assertRaises(ctl.DeviceError):
+                ctl.read_png(Path(temp, "text.png"))
+        # The panel shows 5-6-5 bits: 255 and 250 red are the same colour on it, 240 is not.
+        near = bytearray(TINY_RGB)
+        near[0] = 250
+        self.assertEqual(ctl.differing_pixels(4, 2, TINY_RGB, bytes(near), []), (0, None))
+        near[0] = 240
+        near[21] = 0  # the last pixel of the second row
+        self.assertEqual(ctl.differing_pixels(4, 2, TINY_RGB, bytes(near), []), (2, (0, 0)))
+        self.assertEqual(ctl.differing_pixels(4, 2, TINY_RGB, bytes(near), [(0, 0, 1, 1)]), (1, (3, 1)))
+        self.assertEqual(ctl.differing_pixels(4, 2, TINY_RGB, bytes(near), [(0, 0, 4, 2)]), (0, None))
+
+    def test_screenshot_command_saves_opens_and_compares(self):
+        with tempfile.TemporaryDirectory() as temp:
+            shot, same, other = Path(temp, "device.png"), Path(temp, "same.png"), Path(temp, "other.png")
+            ctl.write_png(same, 4, 2, TINY_RGB)
+            ctl.write_png(other, 4, 2, bytes(24))
+            code, command, out = self.run_cli(["screenshot", str(shot), "--open", "41", "--expect", str(same)],
+                                              b"DL OPEN ok 41\n", screen_transfer(4, 2, TINY))
+            self.assertEqual((code, command), (0, "screen"))
+            self.assertIn("SCREEN same pixels=0", out)
+            self.assertEqual(ctl.read_png(shot), (4, 2, TINY_RGB))
+            with self.assertRaises(SystemExit):
+                self.run_cli(["screenshot", str(shot), "--expect", str(other)], screen_transfer(4, 2, TINY))
+            # Everything but the first row may differ, and the first row does not.
+            ctl.write_png(other, 4, 2, TINY_RGB[:12] + bytes(12))
+            code, _, out = self.run_cli(["screenshot", str(shot), "--expect", str(other), "--ignore", "0,1,4,1"],
+                                        screen_transfer(4, 2, TINY))
+            self.assertEqual(code, 0)
+            with self.assertRaises(SystemExit):
+                self.run_cli(["screenshot", str(shot), "--open", "41"], b"DL ERR app 41 did not open\n")
+            with self.assertRaises(SystemExit):
+                self.run_cli(["screenshot", str(shot), "--ignore", "1,2,3"], screen_transfer(4, 2, TINY))
+
+    def test_screens_compares_every_app_picture_in_a_folder(self):
+        with tempfile.TemporaryDirectory() as temp:
+            expected, kept = Path(temp, "sim"), Path(temp, "device")
+            expected.mkdir()
+            ctl.write_png(expected / "app-006.png", 4, 2, TINY_RGB)
+            ctl.write_png(expected / "app-041.png", 4, 2, bytes(24))
+            ctl.write_png(expected / "home.png", 4, 2, bytes(24))  # not an app picture
+            replies = (b"DL OPEN ok 6\n", screen_transfer(4, 2, TINY), b"DL OPEN ok 41\n", screen_transfer(4, 2, TINY),
+                       b"DL OPEN ok 1\n")
+            code, command, out = self.run_cli(["screens", str(expected), "--save", str(kept), "--ignore", "3,1,1,1"], *replies)
+            self.assertEqual((code, command), (0, "open 1"))  # Home is left showing
+            self.assertIn("SCREEN app=6 same pixels=0", out)
+            self.assertIn("SCREEN app=41 differs pixels=", out)
+            self.assertIn("SCREENS same=1 of=2", out)
+            self.assertEqual(ctl.read_png(kept / "app-041.png"), (4, 2, TINY_RGB))
+            with self.assertRaises(SystemExit):
+                self.run_cli(["screens", str(expected), "--strict", "--ignore", "3,1,1,1"], *replies)
+            # An app that will not open is reported and the rest still run.
+            code, _, out = self.run_cli(["screens", str(expected), "--ignore", "3,1,1,1"], b"DL ERR app 6 did not open\n",
+                                        b"DL OPEN ok 41\n", screen_transfer(4, 2, TINY), b"DL OPEN ok 1\n")
+            self.assertIn("SCREEN app=6 did not open", out)
+            self.assertIn("SCREENS same=0 of=2", out)
+            with self.assertRaises(SystemExit):
+                self.run_cli(["screens", str(Path(temp, "device"), ), "--ignore", "9,9,9"])
+
+    def test_perf_commands(self):
+        self.assertEqual(self.run_cli(["perf"], b"DL PERF frames=3 mean_us=7000\n"),
+                         (0, "perf", "PERF frames=3 mean_us=7000\n"))
+        self.assertEqual(self.run_cli(["perf", "bench"], b"DL PERF full_frame_us mean=65824\n")[1], "perf bench")
+        self.assertEqual(self.run_cli(["perf", "open", "3"], b"DL PERF open=3 build_us=1 paint_us=2\n")[1], "perf open 3")
+        for words, reply in ((["perf", "open"], b""), (["perf", "open", "x"], b""), (["perf", "everything"], b""),
+                             (["perf"], b"DL ERR display busy\n")):
+            with self.subTest(words=words), self.assertRaises(SystemExit):
+                self.run_cli(words, reply)
+
+
+if __name__ == "__main__":
+    unittest.main()
