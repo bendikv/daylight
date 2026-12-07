@@ -93,6 +93,14 @@ static esp_err_t init_e_panel(esp_lcd_panel_io_handle_t io)
     return ESP_OK;
 }
 
+enum { STRIP_LINES = 48 };
+/* Asked while a strip is being sent: does the same frame have another? */
+static bool more_strips(void)
+{
+    lv_display_t *display = lv_display_get_default();
+    return display && !lv_display_flush_is_last(display);
+}
+
 esp_err_t board_init(void)
 {
     const char *tag = "board";
@@ -139,14 +147,14 @@ esp_err_t board_init(void)
     ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(panel, true), tag, "LCD enable");
     const lvgl_port_display_cfg_t display_cfg = {
         .panel_handle = panel, .io_handle = io, .hres = BSP_LCD_H_RES, .vres = BSP_LCD_V_RES,
-        /* One strip of 48 lines: the panel is written while the bus lock is
-           held, so a second buffer would only wait. Three times fewer strips
-           mean three times fewer passes over every object on the page. */
-        .buffer_size = BSP_LCD_H_RES * 48, .double_buffer = false,
+        /* Two strips of STRIP_LINES lines: one goes to the panel while the
+           next is drawn into the other. */
+        .buffer_size = BSP_LCD_H_RES * STRIP_LINES, .double_buffer = true,
         .flags = {.buff_dma = true, .swap_bytes = BSP_LCD_BIGENDIAN},
     };
     lv_display_t *display = lvgl_port_add_disp(&display_cfg);
     if (!display) return ESP_ERR_NO_MEM;
+    sd_card_lcd_pipeline(more_strips);
     if (!board_display_lock(0)) return ESP_ERR_TIMEOUT;
     lv_indev_t *pointer = daylight_add_touch(display, touch);
     board_display_unlock();

@@ -366,19 +366,39 @@ void sd_card_monitor_start(void)
         ESP_LOGE("sd", "Detection task unavailable; use explicit mount");
 }
 
+/* A frame of several strips keeps the bus from its first strip to its last.
+   A strip that is not the last is handed to the DMA and the call returns, so
+   the next strip is drawn while this one goes to the panel; the next command
+   waits for it. more() says whether another strip of the same frame follows.
+   The card waits for the frame, about one refresh. */
+static bool (*lcd_more)(void);
+static TaskHandle_t frame_owner;
+void sd_card_lcd_pipeline(bool (*more)(void)) { lcd_more = more; }
+
 static esp_err_t lcd_write(esp_lcd_panel_io_t *io, int command, const void *data, size_t n, bool pixels)
 {
     (void)io;
-    xSemaphoreTakeRecursive(bus_lock, portMAX_DELAY);
+    TaskHandle_t self = xTaskGetCurrentTaskHandle();
+    bool open = frame_owner == self;
+    if (!open) xSemaphoreTakeRecursive(bus_lock, portMAX_DELAY);
     // The SPI input matrix stays connected to GPIO35 even while the LCD uses
     // the pad as a D/C output. Pin direction is only changed with both CS high.
-    esp_err_t err = gpio_set_direction(BSP_LCD_DC, GPIO_MODE_INPUT_OUTPUT);
+    esp_err_t err = open ? ESP_OK : gpio_set_direction(BSP_LCD_DC, GPIO_MODE_INPUT_OUTPUT);
+    bool keep = open;
     if (err == ESP_OK && pixels) {
         err = esp_lcd_panel_io_tx_color(raw_lcd, command, data, n);
-        // IDF drains all queued DMA descriptors before its (empty) polling call.
-        esp_err_t drained = esp_lcd_panel_io_tx_param(raw_lcd, -1, NULL, 0);
-        if (err == ESP_OK) err = drained;
+        keep = err == ESP_OK && lcd_more && lcd_more();
+        if (!keep) {
+            // IDF drains all queued DMA descriptors before its (empty) polling call.
+            esp_err_t drained = esp_lcd_panel_io_tx_param(raw_lcd, -1, NULL, 0);
+            if (err == ESP_OK) err = drained;
+        }
     } else if (err == ESP_OK) err = esp_lcd_panel_io_tx_param(raw_lcd, command, data, n);
+    if (keep) {
+        frame_owner = self;
+        return err;
+    }
+    frame_owner = NULL;
     gpio_set_direction(BSP_LCD_DC, GPIO_MODE_INPUT);
     xSemaphoreGiveRecursive(bus_lock);
     return err;

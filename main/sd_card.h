@@ -25,4 +25,7 @@ void sd_card_release(void);
 // Board initialization only. This owner retains SPI3 throughout the device lifetime.
 esp_err_t sd_card_bus_init(void);
 esp_err_t sd_card_lcd_io(esp_lcd_panel_io_handle_t *out);
+/* Lets the display send a strip while the next one is drawn. more() is asked
+   after each strip whether another strip of the same frame follows. */
+void sd_card_lcd_pipeline(bool (*more)(void));
 void sd_card_monitor_start(void);
