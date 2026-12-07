@@ -17,6 +17,9 @@
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev_defaults.h"
 #include "driver/i2s_std.h"
+#include "driver/gpio.h"
+#include "esp_rom_gpio.h"
+#include "soc/i2s_periph.h"
 #include "driver/i2c_master.h"
 #include "driver/pulse_cnt.h"
 #include "esp_rom_sys.h"
@@ -375,6 +378,24 @@ static bool enable_audio_power(void)
     return ok;
 }
 
+/* Pin 0 carries the audio clock. The board's green light is taken to follow
+   the same line, lit while it is low: it lights in download mode, which is
+   that pin held low, and the power chip's own light is set off (register 69).
+   Left on the pin, the clock held it low until the first sound and after that
+   ran on, stopping and starting with every nap of the processor: a light
+   that is on, then flickers. So the clock has the pin only while audio is
+   open; otherwise the pin is as a reset leaves it, an input pulled high. */
+static void clock_pin(bool driven)
+{
+    if (driven) {
+        gpio_set_direction(BSP_I2S_MCLK, GPIO_MODE_OUTPUT);
+        esp_rom_gpio_connect_out_signal(BSP_I2S_MCLK, i2s_periph_signal[I2S_NUM_1].mck_out_sig, false, false);
+    } else {
+        gpio_set_pull_mode(BSP_I2S_MCLK, GPIO_PULLUP_ONLY);
+        gpio_set_direction(BSP_I2S_MCLK, GPIO_MODE_INPUT);
+    }
+}
+
 static bool setup_audio_bus(bool recording)
 {
     // CoreS3 drives WCK/BCK/DOUT from I²S1 TX. I²S0 only observes the pad
@@ -400,6 +421,7 @@ static bool setup_audio_bus(bool recording)
             *handle = NULL;
             return false;
         }
+        if (!dir) clock_pin(false);
     }
     return true;
 }
@@ -484,6 +506,7 @@ static bool close_path(bool recording)
     if (!mic_running && !speaker_running && tx_running) {
         if (i2s_channel_disable(tx_chan) != ESP_OK) ok = false;
         tx_running = false;
+        clock_pin(false);
     }
     return ok;
 }
@@ -492,7 +515,11 @@ static bool open_audio(bool recording)
 {
     if (!setup_audio_bus(recording)) return false;
     if (!tx_running) {
-        if (i2s_channel_enable(tx_chan) != ESP_OK) return false;
+        clock_pin(true);
+        if (i2s_channel_enable(tx_chan) != ESP_OK) {
+            clock_pin(false);
+            return false;
+        }
         tx_running = true; // TX owns BCLK, WCK and MCLK even for mic-only recording.
     }
     const audio_codec_if_t **slot = recording ? &mic : &speaker;
@@ -654,7 +681,7 @@ static void test_audio_paths(void)
     int chip_id = read_codec_reg(speaker, 0), amp_vol = read_codec_reg(speaker, 0x0c);
     int control = read_codec_reg(speaker, 0x04), format = read_codec_reg(speaker, 0x06);
     int vbat = -1, pvdd = -1;
-    unsigned edges[3] = {0};
+    unsigned edges[4] = {0};
     int solo = -1;
     if (output_open) {
         memset(stereo_out, 0, sizeof(stereo_out));
@@ -679,6 +706,7 @@ static void test_audio_paths(void)
                 edges[0] = pad_frequency(BSP_I2S_SCLK);
                 edges[1] = pad_frequency(BSP_I2S_LCLK);
                 edges[2] = pad_frequency(BSP_I2S_DOUT);
+                edges[3] = pad_frequency(BSP_I2S_MCLK); /* the clock has its pin while audio is open */
                 vbat = read_codec_reg(speaker, 0x12);
                 pvdd = read_codec_reg(speaker, 0x14);
             }
@@ -712,12 +740,12 @@ static void test_audio_paths(void)
     }
     printf("DL AUDIO mic=%s peak=%d speaker=%s acoustic=%s mic_lane=%d ambient=%.0f,%.0f tones=%.0f,%.0f "
            "off=%.0f,%.0f right=%.0f,%.0f chip=%04x ctrl=%04x fmt=%04x vol=%04x vbat=%x pvdd=%x "
-           "solo=%04x live=%04x,%04x,%04x pll=%04x,%d switch=%04x clock_hz=%u,%u,%u tx_bytes=%u rx_bytes=%u\n",
+           "solo=%04x live=%04x,%04x,%04x pll=%04x,%d switch=%04x clock_hz=%u,%u,%u tx_bytes=%u rx_bytes=%u mclk_hz=%u\n",
            rx?"ok":"failed", peak, tx && amp_ready?"ok":"failed", acoustic?"ok":"failed", lane+1,
            bins[lane][0][0], bins[lane][0][1], bins[lane][1][0], bins[lane][2][1],
            bins[lane][2][0], bins[lane][1][1], bins[1][1][0], bins[1][2][1], chip_id,
            control, format, amp_vol, vbat, pvdd, solo, status[0], status[1], status[2], pll_status, pll_source, class_d_status, edges[0], edges[1], edges[2],
-           sent_blocks*(unsigned)sizeof(stereo_out), captured_blocks*(unsigned)sizeof(stereo_in));
+           sent_blocks*(unsigned)sizeof(stereo_out), captured_blocks*(unsigned)sizeof(stereo_in), edges[3]);
     fflush(stdout);
 }
 

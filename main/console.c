@@ -202,6 +202,21 @@ static void interpret(const char *line)
         else puts("DL ERR wrong PIN");
         return;
     }
+    if (!strcmp(line, "pmu")) {
+        /* Read only, for when a light or the charger does something odd. The
+           power chip's registers that say what it is doing: status (00 01),
+           charger (18 62 64), the battery sensor pin (30 50), the battery
+           detector (68) and its own light (69: 05 is off). Then pin 0. */
+        static const uint8_t wanted[] = {0x00, 0x01, 0x18, 0x30, 0x50, 0x62, 0x64, 0x68, 0x69};
+        char msg[160];
+        size_t used = 0;
+        for (size_t i = 0; i < sizeof(wanted) && used < sizeof(msg); ++i)
+            used += (size_t)snprintf(msg + used, sizeof(msg) - used, "%02x=%02x ", wanted[i], (unsigned)board_pmic_register(wanted[i]) & 0xFF);
+        used += (size_t)snprintf(msg + used, sizeof(msg) - used, "pin0 ");
+        board_pin0_probe(msg + used, sizeof(msg) - used);
+        printf("DL PMU %s\n", msg);
+        return;
+    }
     if (!strncmp(line, "cat say ", 8)) {
         /* One of the cat's sounds now, to hear it: meow trill purr sneeze crunch
            scratch. played=1 when the speaker took it to the end. */

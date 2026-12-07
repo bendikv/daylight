@@ -320,6 +320,12 @@ class ScreenTest(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(SystemExit):
                 self.run_cli(["notice", text], b"")
 
+    def test_pmu_command(self):
+        self.assertEqual(self.run_cli(["pmu"], b"DL PMU 69=05 pin0 driven=0 low=0/10000 edges=0\n"),
+                         (0, "pmu", "PMU 69=05 pin0 driven=0 low=0/10000 edges=0\n"))
+        with self.assertRaises(SystemExit):
+            self.run_cli(["pmu"], b"DL ERR locked\n")
+
     def test_standby_commands(self):
         self.assertEqual(self.run_cli(["standby"], b"DL STANDBY screen=lit offs=0\n"), (0, "standby", "STANDBY screen=lit offs=0\n"))
         self.assertEqual(self.run_cli(["standby", "20", "sleep"], b"DL STANDBY screen=lit\n")[1], "standby 20 sleep")

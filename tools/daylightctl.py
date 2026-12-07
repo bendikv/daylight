@@ -302,6 +302,7 @@ def main(argv=None):
     pet.add_argument("words", nargs="*")
     news = actions.add_parser("notice", help="Show a line of news at the foot of the display; start it with ! for a warning")
     news.add_argument("text")
+    actions.add_parser("pmu", help="Read the power chip's status registers and what pin 0 (audio clock, green light) is doing")
     idle = actions.add_parser("standby", help="Report display and sleep counters, or turn the display off for N seconds ('N sleep' also lets the processor sleep, dropping USB meanwhile)")
     idle.add_argument("words", nargs="*")
     perf = actions.add_parser("perf", help="Report drawing times and memory: no words, 'bench', 'swipe', or 'open ID'")
@@ -456,6 +457,11 @@ def main(argv=None):
                 if not text or len(text.encode("utf-8")) > 60 or any(ord(c) < 32 or ord(c) == 127 for c in text):
                     raise DeviceError("A notice is one line of at most 60 bytes.")
                 print(next(request(port, "notice " + text)))
+            elif args.action == "pmu":
+                reply = next(request(port, "pmu"))
+                if not reply.startswith("PMU "):
+                    raise DeviceError("Unexpected pmu reply.")
+                print(reply)
             elif args.action == "standby":
                 command = " ".join(["standby"] + args.words)
                 if not re.fullmatch(r"standby( [0-9]{1,3}( sleep)?)?", command):

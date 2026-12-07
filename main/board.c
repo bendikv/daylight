@@ -1,4 +1,8 @@
 #include "board.h"
+#include "esp_rom_sys.h"
+#include "soc/io_mux_reg.h"
+#include "soc/gpio_periph.h"
+#include "soc/gpio_reg.h"
 #include "crashlog.h"
 #include "esp_timer.h"
 #include <time.h>
@@ -250,6 +254,26 @@ bool board_power_off(void)
     int control = pmic_read(AXP_COMMON_CONFIG);
     if (control < 0 || (control & AXP_SOFT_RESET)) return false;
     return write_reg(pmic, AXP_COMMON_CONFIG, control | AXP_SOFT_OFF);
+}
+
+int board_pmic_register(uint8_t address)
+{
+    return pmic_read(address);
+}
+
+void board_pin0_probe(char *out, size_t capacity)
+{
+    PIN_INPUT_ENABLE(GPIO_PIN_MUX_REG[GPIO_NUM_0]); /* reading it changes nothing it drives */
+    unsigned low = 0, edges = 0;
+    int last = gpio_get_level(GPIO_NUM_0);
+    for (int i = 0; i < 10000; ++i) { /* 50 ms */
+        int level = gpio_get_level(GPIO_NUM_0);
+        low += !level;
+        edges += level != last;
+        last = level;
+        esp_rom_delay_us(5);
+    }
+    snprintf(out, capacity, "driven=%u low=%u/10000 edges=%u", (unsigned)(REG_READ(GPIO_ENABLE_REG) & 1), low, edges);
 }
 
 power_state_t board_get_power(void)
