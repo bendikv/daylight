@@ -1,4 +1,5 @@
 #include "files_app.h"
+#include "toast.h"
 #include "worker.h"
 #include "events.h"
 #include "kit.h"
@@ -209,7 +210,10 @@ static void finished(void *job)
     work_t *w=job;
     if(active==w)active=NULL;
     if (!ui.parent || w->job.session != ui.session) {
-        
+        /* Files was left while it worked. Anything but a listing is news. */
+        files_op_t late=w->job.op;
+        if(late!=FS_LIST && late!=FS_TRASH_LIST && late!=FS_READ && *w->result.message)
+            toast_show(w->result.ok?TOAST_NOTE:TOAST_WARN,w->result.message);
         if(ui.parent && ui.page==WORKING) {ui.page=VOLUMES;draw();}
         return;
     }

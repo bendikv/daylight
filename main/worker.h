@@ -24,8 +24,17 @@ typedef void (*worker_routine_t)(void *job);
    identifies the page asking. False when memory ran out: job is still the
    caller's. Call from the UI thread. */
 bool worker_submit(void *owner, void *job, worker_routine_t work, worker_routine_t done);
+/* The same, for a job whose end is worth knowing about after its page was
+   left, such as a save. report then runs on the UI thread in place of done
+   and writes one line ("Saved", or what went wrong), returning true when the
+   news is bad; leaving text empty says nothing. */
+typedef bool (*worker_report_t)(const void *job, char *text, size_t capacity);
+bool worker_submit_told(void *owner, void *job, worker_routine_t work, worker_routine_t done, worker_report_t report);
+/* tell receives those lines; changed is called on the UI thread whenever a
+   job joins or leaves the line. Either may be NULL. */
+void worker_attend(void (*tell)(const char *text, bool trouble), void (*changed)(void));
 /* The owner's page is gone: its jobs still run to the end (a save must not be
-   lost) but done is not called. */
+   lost) but done is not called; what worker_submit_told was given is. */
 void worker_cancel(void *owner);
 /* Jobs waiting or running. */
 unsigned worker_backlog(void);

@@ -256,6 +256,8 @@ def main(argv=None):
     many.add_argument("--ignore", type=area_arg, action="append", default=None, metavar="X,Y,W,H",
                       help="An area left out; by default the right of the header with the status icons, 220,0,100,42")
     many.add_argument("--strict", action="store_true", help="Fail when any screen differs")
+    news = actions.add_parser("notice", help="Show a line of news at the foot of the display; start it with ! for a warning")
+    news.add_argument("text")
     idle = actions.add_parser("standby", help="Report display and sleep counters, or turn the display off for N seconds ('N sleep' also lets the processor sleep, dropping USB meanwhile)")
     idle.add_argument("words", nargs="*")
     perf = actions.add_parser("perf", help="Report drawing times and memory: no words, 'bench', 'swipe', or 'open ID'")
@@ -350,6 +352,11 @@ def main(argv=None):
                 print(f"SCREENS same={same} of={len(pictures)}")
                 if args.strict and same != len(pictures):
                     raise DeviceError("Some screens do not match the expected pictures.")
+            elif args.action == "notice":
+                text = args.text.strip()
+                if not text or len(text) > 60 or not all(32 <= ord(c) < 127 for c in text):
+                    raise DeviceError("A notice is 1 to 60 plain characters.")
+                print(next(request(port, "notice " + text)))
             elif args.action == "standby":
                 command = " ".join(["standby"] + args.words)
                 if not re.fullmatch(r"standby( [0-9]{1,3}( sleep)?)?", command):

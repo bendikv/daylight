@@ -72,6 +72,14 @@ static void io_run(void *ptr)
  files_access_end(0);
  if(!j->ok)snprintf(j->message,sizeof(j->message),"Could not %s records",j->op==LOAD?"load":j->op==SAVE?"save":"export");
 }
+/* The app was left while a list was being written: say how it ended. */
+static bool io_told(const void *ptr,char *text,size_t size)
+{
+ const job_t *j=ptr;const char *list=j->id==31?"Tasks":j->id==32?"Packing list":"Expenses";
+ if(j->ok)snprintf(text,size,"%s %s",list,j->op==EXPORT?"exported":"saved");
+ else snprintf(text,size,"%s not saved: %.36s",list,j->message);
+ return !j->ok;
+}
 static void io_done(void *ptr)
 {
  job_t *j=ptr;
@@ -90,7 +98,7 @@ static job_t *job(io_t op)
 static void submit(job_t *j)
 {
  if(!j)return;
- if(worker_submit(&o,j,io_run,io_done)){o.job_origin=o.state;o.state=BUSY;render();}
+ if(worker_submit_told(&o,j,io_run,io_done,j->op==LOAD?NULL:io_told)){o.job_origin=o.state;o.state=BUSY;render();}
  else{free(j);strcpy(o.status,"Cannot start write");o.state=MESSAGE;render();}
 }
 static void button(int x,int y,int w,int h,const char *s,int c){ft_button(o.p,x,y,w,h,s,c,command);}

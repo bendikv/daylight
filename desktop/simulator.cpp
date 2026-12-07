@@ -1,4 +1,5 @@
 #include "lvgl.h"
+#include "toast.h"
 extern "C" {
 #include "model.h"
 #include "library.h"
@@ -987,6 +988,57 @@ void test_gestures(const std::filesystem::path &directory)
     std::puts("Gestures passed: edge stroke goes Back, short or returned strokes do not, lists and keys keep theirs, hold edits Home.");
 }
 
+// News from outside the page: one line at the foot of the screen, and a line along the top while work runs.
+void test_notices(const std::filesystem::path &directory)
+{
+    auto on_top=[](const char *text){return find_label(lv_layer_top(),text)!=nullptr;};
+    expect_text("Daylight");
+    toast_dismiss();
+    toast_show(TOAST_NOTE,"Tasks saved");
+    step(40);
+    expect(on_top("Tasks saved") && !std::strcmp(toast_text(),"Tasks saved"),"A notice shows its line");
+    lv_area_t bar;lv_obj_get_coords(lv_obj_get_parent(find_label(lv_layer_top(),"Tasks saved")),&bar);
+    expect(bar.x1==8 && bar.x2==311 && bar.y1==206 && bar.y2==233,"The notice sits at the foot of the screen");
+    save_png(directory/"notice.png");
+    toast_show(TOAST_WARN,"Battery 15%: connect a charger");
+    step(40);
+    expect(!on_top("Tasks saved") && on_top("Battery 15%: connect a charger"),"A newer notice takes the place of the old one");
+    save_png(directory/"notice-warning.png");
+    step(1500);
+    expect(on_top("Battery 15%: connect a charger"),"A notice stays long enough to read");
+    step(1600);
+    expect(!on_top("Battery 15%: connect a charger") && !*toast_text(),"A notice leaves by itself");
+    // It takes no touch: the wordmark under the finger still opens the switcher, and the notice goes.
+    toast_show(TOAST_NOTE,"SD card ready");
+    step(40);
+    tap(65,20);
+    expect(!on_top("SD card ready") && has_text(lv_screen_active(),"Library"),"A press goes through the notice and dismisses it");
+    press_system_key();press_system_key();expect_text("Daylight");
+    // While the keyboard is open the notice waits.
+    from_home(3);tap_label("Search apps");
+    expect(keyboard_is_open(),"The keyboard opened");
+    toast_show(TOAST_NOTE,"Expenses saved");
+    step(900);
+    expect(!on_top("Expenses saved") && !std::strcmp(toast_text(),"Expenses saved"),"A notice waits while the keyboard is open");
+    fill_text("timer");
+    tap_label("Search");expect(!keyboard_is_open(),"The keyboard closed");
+    step(500);
+    expect(on_top("Expenses saved"),"The notice appears once the keyboard has closed");
+    toast_dismiss();
+    tap_label("Clear");
+    leave_program(3);
+    // Work that lasts shows a moving line at the top edge; quick work shows nothing.
+    toast_working(true);step(150);toast_working(false);step(400);
+    expect(!toast_working_shown(),"A short job shows no working line");
+    toast_working(true);step(450);
+    expect(toast_working_shown(),"A long job shows the working line");
+    step(330);
+    save_png(directory/"working-line.png");
+    toast_working(false);step(40);
+    expect(!toast_working_shown(),"The working line leaves with the work");
+    std::puts("Notices passed: shown, replaced, timed out, pressed through, held back by the keyboard; working line for long jobs only.");
+}
+
 void test_status_icons(const std::filesystem::path &directory)
 {
     enum { OFF = 0x5574A8, IDLE = 0x94B0FF, PAPER = 0xFCFFFF, YELLOW = 0xFFEB58, INK = 0x060810 };
@@ -1432,6 +1484,7 @@ void screenshots(const std::filesystem::path &directory)
     test_status_icons(directory);
     test_in_place();
     test_gestures(directory);
+    test_notices(directory);
     inspect_editors(directory);
     utility_workflows();
     bluetooth_workflow(directory);

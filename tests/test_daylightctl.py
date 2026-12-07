@@ -236,6 +236,12 @@ class ScreenTest(unittest.TestCase):
             with self.subTest(words=words), self.assertRaises(SystemExit):
                 self.run_cli(words, reply)
 
+    def test_notice_command(self):
+        self.assertEqual(self.run_cli(["notice", "!Battery 15%"], b"DL NOTICE shown\n"), (0, "notice !Battery 15%", "NOTICE shown\n"))
+        for text in ("", "x" * 61, "caf\u00e9"):
+            with self.subTest(text=text), self.assertRaises(SystemExit):
+                self.run_cli(["notice", text], b"")
+
     def test_standby_commands(self):
         self.assertEqual(self.run_cli(["standby"], b"DL STANDBY screen=lit offs=0\n"), (0, "standby", "STANDBY screen=lit offs=0\n"))
         self.assertEqual(self.run_cli(["standby", "20", "sleep"], b"DL STANDBY screen=lit\n")[1], "standby 20 sleep")

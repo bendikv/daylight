@@ -1,4 +1,6 @@
 #include "ui.h"
+#include "worker.h"
+#include "toast.h"
 #include "events.h"
 #include "header.h"
 
@@ -21,6 +23,9 @@
 #include "pixel_font.h"
 #include "touch_input.h"
 #include "keyboard.h"
+#ifdef ESP_PLATFORM
+#include "sd_card.h"
+#endif
 
 static const lv_font_t *const small_font = KIT_SMALL;
 static const lv_font_t *const body_font = &day_pixel_body;
@@ -1320,12 +1325,58 @@ static void refresh_duration(lv_event_t *event)
     else programs_frame(lv_tick_elaps(start));
 }
 #endif
-/* The status icons follow the radios the moment they change. */
+/* The status icons follow the radios the moment they change, and a link
+   made or lost is said in a line, unless the radio's own app is showing it. */
 static void radios_changed(unsigned which, void *user)
 {
     (void)which;
     (void)user;
+    static status_icons_t before;
+    status_icons_t now = status_icons_read();
     status_icons_refresh();
+    bool joined = now.wifi >= RADIO_WIFI_WEAK && now.wifi <= RADIO_WIFI_STRONG;
+    bool was_joined = before.wifi >= RADIO_WIFI_WEAK && before.wifi <= RADIO_WIFI_STRONG;
+    bool linked = now.bluetooth == RADIO_BT_LINKED, was_linked = before.bluetooth == RADIO_BT_LINKED;
+    before = now;
+    unsigned showing = ui.page == PROGRAM ? ui.active_id : 0;
+    if(joined != was_joined && showing != 71) toast_show(joined ? TOAST_NOTE : TOAST_WARN, joined ? "Wi-Fi connected" : "Wi-Fi disconnected");
+    if(linked != was_linked && showing != 73)
+        toast_show(linked ? TOAST_NOTE : TOAST_WARN, linked ? "Bluetooth connected" : "Bluetooth disconnected");
+}
+#ifdef ESP_PLATFORM
+/* A card put in, taken out or refused is said in a line, once the device is up. */
+static void card_changed(unsigned which, void *user)
+{
+    (void)which;
+    (void)user;
+    static sd_state_t before = SD_UNKNOWN;
+    sd_info_t card;
+    sd_card_status(&card);
+    sd_state_t was = before;
+    before = card.state;
+    if(card.state == was || was == SD_UNKNOWN || ui.view.uptime_seconds < 8) return;
+    if(card.state == SD_MOUNTED) toast_show(TOAST_NOTE, "SD card ready");
+    else if(card.state == SD_EJECTED) toast_show(TOAST_NOTE, "SD card can be taken out");
+    else if(card.state == SD_ABSENT && was == SD_MOUNTED) toast_show(TOAST_WARN, "SD card taken out");
+    else if(card.state == SD_UNSUPPORTED || card.state == SD_FAULT) toast_show(TOAST_WARN, card.detail[0] ? card.detail : "SD card cannot be read");
+}
+#endif
+static void job_told(const char *text, bool trouble) { toast_show(trouble ? TOAST_WARN : TOAST_NOTE, text); }
+static void jobs_moved(void) { toast_working(worker_backlog() > 0); }
+/* The battery says so once when it reaches 15% and again at 5%. */
+static void battery_news(int percent, bool charging)
+{
+    static int before = 101;
+    if(percent < 0) return;
+    static const int marks[] = {15, 5};
+    for(unsigned i = 0; i < 2 && !charging; ++i)
+        if(before > marks[i] && percent <= marks[i]) {
+            char line[40];
+            snprintf(line, sizeof(line), "Battery %d%%: connect a charger", percent);
+            toast_show(TOAST_WARN, line);
+            break;
+        }
+    before = charging ? 101 : percent;
 }
 
 /* ---- a stroke from the left edge goes Back ---- */
@@ -1366,6 +1417,10 @@ void ui_init(void (*dispatch)(action_t))
     ui_touch_edge(&edge);
     ui.dispatch = dispatch;
     events_watch(EVENT_WIFI | EVENT_BLUETOOTH, radios_changed, NULL);
+    worker_attend(job_told, jobs_moved);
+#ifdef ESP_PLATFORM
+    events_watch(EVENT_CARD, card_changed, NULL);
+#endif
 #if DAYLIGHT_STAGE >= 4
     lv_display_add_event_cb(lv_display_get_default(),refresh_duration,LV_EVENT_REFR_START,NULL);
     lv_display_add_event_cb(lv_display_get_default(),refresh_duration,LV_EVENT_REFR_READY,NULL);
@@ -1390,6 +1445,7 @@ void ui_render(const view_t *view)
     const power_state_t *power = &view->power;
     bool measured = power->present == BATTERY_PRESENT && power->battery_pct >= 0 && power->battery_pct <= 100;
     status_icons_power(measured ? power->battery_pct : -1, power->charge == CHARGE_CHARGING);
+    battery_news(measured ? power->battery_pct : -1, power->charge == CHARGE_CHARGING || power->source != POWER_BATTERY);
     status_icons_refresh();
     controls_values();
     alarm_alert();

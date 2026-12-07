@@ -190,11 +190,21 @@ static void complete(void *a)
     }
     t.state=PANEL;show();
 }
+/* The app was left while a file was being written: say how it ended. */
+static bool told(const void *arg,char *text,size_t size)
+{
+    const request_t *j=arg;
+    if(j->op!=WRITE&&j->op!=WRITE_MARK&&j->op!=WRITE_MANIFEST)return false;
+    const char *leaf=strrchr(j->path,'/');leaf=leaf?leaf+1:j->path;
+    if(j->ok)snprintf(text,size,"%s: %.40s",j->op==WRITE_MARK?"Bookmarks saved":"Saved",leaf);
+    else snprintf(text,size,"Not saved: %.48s",j->message);
+    return !j->ok;
+}
 static void submit(operation_t op, const request_t *src)
 {
     request_t *j=malloc(sizeof(*j));if(!j){note("Not enough memory",t.selected?PANEL:LAND);return;}
     *j=*src;j->op=op;j->message[0]=0;j->ok=false;atomic_init(&j->canceled,false);atomic_init(&j->percent,0);j->total=0;
-    if(!worker_submit(&t,j,work,complete)){free(j);note("Worker unavailable",t.selected?PANEL:LAND);return;}
+    if(!worker_submit_told(&t,j,work,complete,told)){free(j);note("Worker unavailable",t.selected?PANEL:LAND);return;}
     t.pending=j;t.state=WAIT;show();
     if(t.progress)t.progress_timer=lv_timer_create(update_progress,220,NULL);
 }

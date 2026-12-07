@@ -1,4 +1,5 @@
 #include "console.h"
+#include "toast.h"
 #include "standby.h"
 #include "settings.h"
 #include "worker.h"
@@ -243,6 +244,10 @@ static void interpret(const char *line)
         int given=sscanf(line+7,"%u %7s",&seconds,word);
         if(given>=1 && !standby_test(seconds,!strcmp(word,"sleep")))puts("DL ERR Use: standby, standby N or standby N sleep (1 to 120 s)");
         else{standby_report(msg,sizeof(msg));printf("DL STANDBY %s\n",msg);}
+    } else if (!strncmp(line,"notice ",7) && line[7]) {
+        /* Shows a line of news as the system would, to see how it looks. */
+        if(board_display_lock(2000)){toast_show(line[7]=='!'?TOAST_WARN:TOAST_NOTE,line+7+(line[7]=='!'));board_display_unlock();puts("DL NOTICE shown");}
+        else puts("DL ERR Display busy");
     } else if (!strcmp(line,"check system")) {
         /* The shared parts: UI kit, events, worker and settings store. The
            display lock keeps the UI thread out while their callbacks run. */

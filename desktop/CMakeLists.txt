@@ -14,7 +14,7 @@ add_subdirectory("${LVGL_DIR}" lvgl EXCLUDE_FROM_ALL)
 find_package(SDL2 CONFIG REQUIRED)
 find_package(PNG REQUIRED)
 
-add_executable(daylight-sim simulator.cpp ../main/ui.c ../main/kit.c ../main/settings.c ../main/worker.c ../main/events.c ../main/header.c ../main/apps.c ../main/model.c ../main/pixel_font.c
+add_executable(daylight-sim simulator.cpp ../main/ui.c ../main/kit.c ../main/settings.c ../main/worker.c ../main/toast.c ../main/events.c ../main/header.c ../main/apps.c ../main/model.c ../main/pixel_font.c
     ../main/app_icons.c ../main/home_launcher.c ../main/app_list.c ../main/touch_input.c ../main/library.c
     ../main/files_app.c ../main/files_store.c ../main/file_tools.c
     ../main/file_tools_data.c ../main/file_tools_ui.c ../main/keyboard.c ../main/status_icons.c ../main/organizer.c ../main/organizer_data.c

@@ -2,6 +2,7 @@
 #include "events.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #ifdef ESP_PLATFORM
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -18,12 +19,16 @@ typedef struct job {
     struct job *next;
     void *owner, *payload;
     worker_routine_t work, done;
+    worker_report_t report;
 } job_t;
 typedef struct { job_t *first, *last; } line_t;
 
 static line_t waiting, finished;
 static job_t *running;
 static bool alive, watching;
+static void (*tell)(const char *text, bool trouble);
+static void (*changed)(void);
+void worker_attend(void (*lines)(const char *text, bool trouble), void (*moved)(void)) { tell = lines; changed = moved; }
 
 #ifdef ESP_PLATFORM
 static portMUX_TYPE guard = portMUX_INITIALIZER_UNLOCKED;
@@ -129,13 +134,23 @@ static void complete(unsigned which, void *user)
         lock();
         job_t *job = leave(&finished);
         unlock();
-        if (!job) return;
+        if (!job) break;
         if (job->owner && job->done) job->done(job->payload);
+        else if (!job->owner && job->report && tell) {
+            char text[64] = "";
+            bool trouble = job->report(job->payload, text, sizeof(text));
+            if (text[0]) tell(text, trouble);
+        }
         free(job->payload);
         free(job);
     }
+    if (changed) changed();
 }
 bool worker_submit(void *owner, void *payload, worker_routine_t work, worker_routine_t done)
+{
+    return worker_submit_told(owner, payload, work, done, NULL);
+}
+bool worker_submit_told(void *owner, void *payload, worker_routine_t work, worker_routine_t done, worker_report_t report)
 {
     if (!watching) watching = events_watch(EVENT_JOB, complete, NULL);
     job_t *job = watching ? calloc(1, sizeof(*job)) : NULL;
@@ -144,6 +159,7 @@ bool worker_submit(void *owner, void *payload, worker_routine_t work, worker_rou
     job->payload = payload;
     job->work = work;
     job->done = done;
+    job->report = report;
     lock();
     join(&waiting, job);
     bool needed = !alive;
@@ -173,6 +189,7 @@ bool worker_submit(void *owner, void *payload, worker_routine_t work, worker_rou
     pthread_cond_signal(&bell);
     unlock();
 #endif
+    if (changed) changed();
     return true;
 }
 void worker_cancel(void *owner)
@@ -199,16 +216,34 @@ unsigned worker_backlog(void)
 static int order[4], ran, finishes;
 static void note_work(void *payload) { order[ran++] = *(int *)payload; }
 static void note_done(void *payload) { finishes += *(int *)payload; }
+static char told[24];
+static bool told_trouble;
+static unsigned moves;
+static bool note_report(const void *payload, char *text, size_t capacity)
+{
+    snprintf(text, capacity, "job %d", *(const int *)payload);
+    return true;
+}
+static void hear(const char *text, bool trouble) { snprintf(told, sizeof(told), "%s", text); told_trouble = trouble; }
+static void moved(void) { ++moves; }
 bool worker_selftest(char *message, size_t capacity)
 {
 #define NEED(condition, text) if (!(condition)) { snprintf(message, capacity, "Worker: %s", text); return false; }
     static int owner_a, owner_b;
     ran = finishes = 0;
+    void (*usual_tell)(const char *, bool) = tell;
+    void (*usual_changed)(void) = changed;
+    worker_attend(hear, moved);
+    told[0] = 0;
+    moves = 0;
     for (int i = 1; i <= 3; ++i) {
         int *payload = malloc(sizeof(*payload));
+        if (payload) *payload = i * 10;
+        bool taken = payload && worker_submit_told(i == 2 ? (void *)&owner_b : (void *)&owner_a, payload, note_work, note_done,
+                                                   i == 2 ? note_report : NULL);
+        if (!taken) worker_attend(usual_tell, usual_changed);
         NEED(payload, "memory");
-        *payload = i * 10;
-        NEED(worker_submit(i == 2 ? (void *)&owner_b : (void *)&owner_a, payload, note_work, note_done), "a job is accepted");
+        NEED(taken, "a job is accepted");
     }
     worker_cancel(&owner_b);
     for (int waited = 0; waited < 400 && (worker_backlog() || ran < 3); ++waited) {
@@ -220,9 +255,13 @@ bool worker_selftest(char *message, size_t capacity)
     }
     NEED(ran == 3 && order[0] == 10 && order[1] == 20 && order[2] == 30, "jobs run in the order asked, cancelled or not");
     NEED(finishes == 0, "nothing finishes behind the UI thread's back");
+    bool silent = !told[0];
     complete(EVENT_JOB, NULL);
+    worker_attend(usual_tell, usual_changed);
     NEED(finishes == 40, "a cancelled owner is not called; the others are, once");
-    snprintf(message, capacity, "Worker passed: one line, in order, finished on the UI thread, cancel respected.");
+    NEED(silent && !strcmp(told, "job 20") && told_trouble, "a job that outlived its page reports its end");
+    NEED(moves >= 4, "every job joining or leaving the line is announced");
+    snprintf(message, capacity, "Worker passed: one line, in order, finished on the UI thread, cancel respected, late ends reported.");
     return true;
 #undef NEED
 }
