@@ -670,6 +670,8 @@ static unsigned pad_frequency(int pin)
     return hz;
 }
 
+enum { TEST_TONE = 110 }; /* of 32767: 36 dB under the level it used to play at */
+
 static void test_audio_paths(void)
 {
     const float hz[2] = {900.0f, 1500.0f};
@@ -691,9 +693,11 @@ static void test_audio_paths(void)
     bool input_open = open_audio(true);
     bool tx = output_open, rx = input_open;
     for (int phase = 0; phase < 3 && (rx || tx); ++phase) {
-        // Both tones have an integral number of cycles per block.
+        // Both tones have an integral number of cycles per block. They are
+        // played quietly: at 7000 they were loud in a room and overdrove the
+        // microphones, and the microphones hear this level with room to spare.
         for (int i = 0; i < BUS_BLOCK; ++i) {
-            int16_t value = phase ? (int16_t)(7000*sinf(6.2831853f * hz[phase-1] * i/BUS_RATE)) : 0;
+            int16_t value = phase ? (int16_t)(TEST_TONE*sinf(6.2831853f * hz[phase-1] * i/BUS_RATE)) : 0;
             stereo_out[2*i] = stereo_out[2*i+1] = value;
         }
         for (int b = 0; b < 22 && (rx || tx); ++b) {
