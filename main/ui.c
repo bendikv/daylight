@@ -37,7 +37,7 @@ static const lv_font_t *const value_font = &day_pixel_clock;
 
 typedef enum { HOME, FOCUS, NOTES, CLOCK, ALARM, SETTINGS, LIBRARY, PROGRAM } page_t;
 typedef enum {
-    ART_HORIZON, ART_TIMER, ART_WAVE, ART_LOGO, ART_BELL, ART_GLINT
+    ART_HORIZON, ART_TIMER, ART_WAVE, ART_LOGO, ART_BELL, ART_GLINT, ART_CHEVRON
 } art_t;
 
 /* Navigation is a UI concern. All actions below NAV_HOME belong to model.h. */
@@ -507,6 +507,12 @@ static void draw_art(lv_event_t *event)
             sprite(layer,a,bell,11,0,0,4);
             break;
         }
+        case ART_CHEVRON: {
+            /* Five 2-pixel steps, 6 by 10, in the middle of an even-sized button. */
+            int x = (a.x2 - a.x1 + 1 - 6) / 2, y = (a.y2 - a.y1 + 1 - 10) / 2;
+            for(int step = 0; step < 5; ++step) pixels(layer, a, x + 2 * (step < 3 ? step : 4 - step), y + 2 * step, 2, 2, KIT_INK);
+            break;
+        }
         case ART_GLINT: {
             int ink = ui.artwork_state == 1 ? KIT_PAPER : KIT_YELLOW;
             pixels(layer,a,5,5,2,2,ink);
@@ -622,8 +628,10 @@ static void classic_home(lv_obj_t *page)
     clickable(suggestion, NAV_SUGGESTION);
     ui.caption = label(suggestion, 12, 8, "", small_font, KIT_MUTED);
     ui.secondary = label(suggestion, 12, 21, "", body_font, KIT_PAPER);
-    lv_obj_t *arrow = box(suggestion, 257, 7, 29, 27, KIT_YELLOW, 0);
-    centred(arrow, ">", body_font, KIT_INK);
+    /* Six pixels from the top, the right and the card's lower edge, with the
+       arrow drawn in its middle: a letter sits off-centre in its own box. */
+    lv_obj_t *arrow = box(suggestion, 262, 6, 28, 26, KIT_YELLOW, 0);
+    lv_obj_add_event_cb(arrow, draw_art, LV_EVENT_DRAW_MAIN, (void *)(intptr_t)ART_CHEVRON);
     button(page, 12, 134, 144, 36, KIT_DEEP, KIT_PAPER, "Focus timer", NAV_FOCUS, NULL);
     button(page, 164, 134, 144, 36, KIT_DEEP, KIT_PAPER, "Voice notes", NAV_NOTES, NULL);
     ui.artwork_state = -1;
