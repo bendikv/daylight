@@ -1,0 +1,8 @@
+dependencies:
+  espressif/m5stack_core_s3: "3.0.2"
+  espressif/esp_lvgl_port: "2.7.0"
+  espressif/esp_codec_dev: "1.5.4"
+  lvgl/lvgl: "9.4.0"
+  wasm-micro-runtime:
+    git: https://github.com/bytecodealliance/wasm-micro-runtime.git
+    version: 8c18e3f68b16c4bcaf05996b2636f6ed2b4cf629
