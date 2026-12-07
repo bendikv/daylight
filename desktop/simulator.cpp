@@ -922,6 +922,71 @@ void test_in_place()
     std::puts("In-place updates passed: same objects, scroll position kept, one repaint, held press survives, long list recycles its rows.");
 }
 
+// A stroke from the left edge goes Back; a finger resting on Home opens its editor.
+void test_gestures(const std::filesystem::path &directory)
+{
+    auto shows=[](const char *text){return has_text(lv_screen_active(),text);};
+    auto drag=[](int x0,int y0,int x1,int y1){
+        move_finger(x0,y0,3);
+        for(int i=1;i<=8;i++)move_finger(x0+(x1-x0)*i/8,y0+(y1-y0)*i/8,2);
+    };
+    expect_text("Daylight");
+    // On Home a stroke from the edge is the page's own: nothing comes out.
+    drag(4,120,110,122);
+    expect(lv_obj_get_child_count(lv_layer_sys())==0,"Home shows no Back tab");
+    lift_finger(110,122);step(400);
+    expect_text("Daylight");
+
+    from_home(41);
+    const char *app=library_name(41);
+    auto inside=[&]{return shows(app) && !shows("Library");};
+    expect(inside(),"The calculator opened");
+    // A short stroke shows the tab and, let go, changes nothing.
+    drag(5,130,44,132);
+    expect(lv_obj_get_child_count(lv_layer_sys())==1,"The Back tab comes out of the edge");
+    lv_area_t tab;lv_obj_get_coords(lv_obj_get_child(lv_layer_sys(),0),&tab);
+    expect(tab.x2>4 && tab.x2<23 && tab.y1<132 && tab.y2>132,"The tab follows the finger part of the way");
+    lift_finger(44,132);
+    expect(lv_obj_get_child_count(lv_layer_sys())==0 && inside(),"A short stroke goes nowhere");
+    // A long one lights the tab, presses nothing on its way and goes Back.
+    drag(5,130,96,134);
+    lv_obj_get_coords(lv_obj_get_child(lv_layer_sys(),0),&tab);
+    expect(tab.x1==0 && tab.x2==23,"The tab is fully out");
+    save_png(directory/"edge-back.png");
+    lift_finger(96,134);step(60);
+    expect(lv_obj_get_child_count(lv_layer_sys())==0 && shows("Library"),"A stroke from the edge went Back to the Library");
+    // Back out to the middle and in again: letting go near the edge cancels.
+    tap_label(app);expect(inside(),"The calculator opened again");
+    drag(5,130,96,134);move_finger(30,134,3);lift_finger(30,134);
+    expect(inside(),"A stroke taken back to the edge is cancelled");
+    leave_program(41);
+
+    // A list scrolled from the edge scrolls; the keyboard keeps its own strokes.
+    from_home(3);
+    auto *list=find_rows(lv_screen_active());
+    drag(6,186,9,100);lift_finger(9,100);step(200);
+    expect(list==find_rows(lv_screen_active()) && lv_obj_get_scroll_y(list)>40,"A vertical stroke at the edge scrolls the list");
+    tap_label("Search apps");
+    expect(keyboard_is_open(),"The keyboard opened");
+    drag(4,150,120,152);
+    expect(lv_obj_get_child_count(lv_layer_sys())==0,"The keyboard shows no Back tab");
+    lift_finger(120,152);
+    expect(keyboard_is_open(),"A stroke across the keys does not go Back");
+    fill_text("timer");
+    leave_program(3);
+
+    // A finger resting on a Home page opens that page for editing, and launches nothing.
+    expect_text("Daylight");
+    move_finger(160,120,30);
+    expect(!shows("Edit page 1 / 3"),"Under half a second is still a tap in the making");
+    move_finger(161,121,16);
+    expect(shows("Edit page 1 / 3"),"Holding a Home page opens its editor");
+    lift_finger(161,121);step(60);
+    expect(shows("Edit page 1 / 3"),"Lifting the finger presses nothing in the editor");
+    tap_label("Cancel");expect_text("Daylight");
+    std::puts("Gestures passed: edge stroke goes Back, short or returned strokes do not, lists and keys keep theirs, hold edits Home.");
+}
+
 void test_status_icons(const std::filesystem::path &directory)
 {
     enum { OFF = 0x5574A8, IDLE = 0x94B0FF, PAPER = 0xFCFFFF, YELLOW = 0xFFEB58, INK = 0x060810 };
@@ -1366,6 +1431,7 @@ void screenshots(const std::filesystem::path &directory)
     test_keyboard(directory);
     test_status_icons(directory);
     test_in_place();
+    test_gestures(directory);
     inspect_editors(directory);
     utility_workflows();
     bluetooth_workflow(directory);

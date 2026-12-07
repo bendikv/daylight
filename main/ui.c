@@ -20,6 +20,7 @@
 #endif
 #include "pixel_font.h"
 #include "touch_input.h"
+#include "keyboard.h"
 
 static const lv_font_t *const small_font = KIT_SMALL;
 static const lv_font_t *const body_font = &day_pixel_body;
@@ -62,7 +63,7 @@ static struct {
     const app_host_t *mounted;
     lv_obj_t *screen, *clock, *tag, *value, *secondary, *caption, *art, *extra;
     lv_obj_t *primary, *primary_text, *alternate, *alternate_text, *presets[3];
-    lv_obj_t *alarm_overlay, *delete_overlay, *previous, *next, *delete_button;
+    lv_obj_t *alarm_overlay, *delete_overlay, *previous, *next, *delete_button, *edge_mark;
     lv_obj_t *power_readout, *power_detail, *status, *radio_zone, *glint, *power_overlay;
     action_t pending_power;
     view_t view;
@@ -1327,8 +1328,42 @@ static void radios_changed(unsigned which, void *user)
     status_icons_refresh();
 }
 
+/* ---- a stroke from the left edge goes Back ---- */
+enum { EDGE_MARK_W = 24, EDGE_MARK_H = 46 };
+static bool edge_begin(void)
+{
+    if(ui.alarm_overlay || ui.view.alarm_ringing || ui.power_overlay || ui.discard_overlay || ui.delete_overlay) return false;
+    if(keyboard_is_open()) return false;
+    /* On Home there is nowhere to go back to, unless something lies over it. */
+    return ui.drawer || ui.controls || ui.page != HOME;
+}
+/* A tab comes out of the edge under the finger, and lights when letting go will go Back. */
+static void edge_track(int out, int y, bool far)
+{
+    if(!ui.edge_mark) {
+        ui.edge_mark = box(lv_layer_sys(), -EDGE_MARK_W, 0, EDGE_MARK_W, EDGE_MARK_H, KIT_RAISED, 1);
+        centred(ui.edge_mark, "<", body_font, KIT_PAPER);
+    }
+    int shown = out <= 0 ? 0 : out * EDGE_MARK_W / 60;
+    if(shown > EDGE_MARK_W) shown = EDGE_MARK_W;
+    int top = y - EDGE_MARK_H / 2;
+    if(top < 44) top = 44;
+    if(top > 240 - EDGE_MARK_H - 4) top = 240 - EDGE_MARK_H - 4;
+    lv_obj_set_pos(ui.edge_mark, shown - EDGE_MARK_W, top);
+    lv_obj_set_style_bg_color(ui.edge_mark, colour(far ? KIT_ROYAL : KIT_RAISED), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(ui.edge_mark, 0), colour(far ? KIT_YELLOW : KIT_PAPER), 0);
+}
+static void edge_end(bool far)
+{
+    if(ui.edge_mark) lv_obj_delete(ui.edge_mark);
+    ui.edge_mark = NULL;
+    if(far && edge_begin()) activate(NAV_BACK);
+}
+
 void ui_init(void (*dispatch)(action_t))
 {
+    static const ui_edge_t edge = {edge_begin, edge_track, edge_end};
+    ui_touch_edge(&edge);
     ui.dispatch = dispatch;
     events_watch(EVENT_WIFI | EVENT_BLUETOOTH, radios_changed, NULL);
 #if DAYLIGHT_STAGE >= 4
@@ -1442,6 +1477,13 @@ bool ui_check_core(char *summary, size_t cap)
     if(!opened) goto done;
     close_drawer();
 
+    /* A stroke from the left edge goes Back; half a stroke does not. */
+    stage = "Edge stroke";
+    if(!ui_check_launch(2) || ui.page != SETTINGS) goto done;
+    lv_obj_update_layout(ui.screen);
+    if(!ui_check_pointer_stroke(pointer, (lv_point_t){4, 130}, (lv_point_t){48, 132}) || ui.page != SETTINGS || ui.edge_mark) goto done;
+    if(!ui_check_pointer_stroke(pointer, (lv_point_t){4, 130}, (lv_point_t){120, 133}) || ui.page == SETTINGS || ui.edge_mark) goto done;
+
     stage = "Settings";
     if(!ui_check_launch(2) || lv_obj_has_state(ui.previous, LV_STATE_DISABLED) != (ui.view.brightness <= 20) ||
        lv_obj_has_state(ui.next, LV_STATE_DISABLED) != (ui.view.brightness >= 100)) goto done;
@@ -1489,7 +1531,7 @@ done:
     activate(NAV_HOME);
     lv_obj_update_layout(ui.screen);
     snprintf(summary, cap, "%s", stage ? stage :
-        "Home drawer, wake touch, display limits, clock/alarm typing, volume overlay, focus controls, memo selection passed");
+        "Home drawer, wake touch, edge stroke, display limits, clock/alarm typing, volume overlay, focus controls, memo selection passed");
     return !stage;
 }
 #endif

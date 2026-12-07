@@ -1,10 +1,13 @@
 #include "touch_input.h"
 #include "app_list.h"
+#include "lvgl_private.h"
 #include <stdatomic.h>
 
 // The CoreS3 has a single touch surface. Keep the first point for the entire
 // contact, even when the finger slowly crosses several samples or changes direction.
 enum { SLOP = 9, CONTACT_MS = 16, IDLE_MS = 32, DARK_MS = 150 };
+/* The edge stroke: where it may start, when it takes the touch, how far is far enough. */
+enum { EDGE_WIDTH = 16, EDGE_TAKE = 12, EDGE_FAR = 60 };
 static lv_indev_read_cb_t read_pointer;
 static lv_point_t origin;
 static bool down, canceled;
@@ -21,6 +24,25 @@ int ui_touch_set_asleep(int level) { return atomic_exchange(&asleep, level); }
 unsigned ui_touch_polls(bool reset) { return reset ? atomic_exchange(&polls, 0) : atomic_load(&polls); }
 void ui_touch_on_wake(void (*callback)(void)) { woken = callback; }
 unsigned ui_touch_wakes(void) { return wakes; }
+
+static const ui_edge_t *edge;
+static enum { EDGE_NONE, EDGE_MAYBE, EDGE_HELD } edging;
+static bool edge_far;
+void ui_touch_edge(const ui_edge_t *handlers) { edge = handlers; edging = EDGE_NONE; }
+/* True when obj or something it sits in moves with a dragging finger. */
+static bool follows_finger(lv_obj_t *obj)
+{
+    for (; obj; obj = lv_obj_get_parent(obj)) {
+        if (lv_obj_check_type(obj, &lv_slider_class)) return true;
+        if (lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLLABLE) && (lv_obj_get_scroll_dir(obj) & LV_DIR_HOR) &&
+            (lv_obj_get_scroll_left(obj) > 0 || lv_obj_get_scroll_right(obj) > 0)) return true;
+        for (uint32_t i = 0, n = lv_obj_get_event_count(obj); i < n; ++i) {
+            lv_event_code_t wanted = lv_obj_get_event_dsc(obj, i)->filter & ~LV_EVENT_PREPROCESS;
+            if (wanted == LV_EVENT_PRESSING || wanted == LV_EVENT_ALL) return true;
+        }
+    }
+    return false;
+}
 
 void ui_touch_watch(void (*watch)(lv_point_t point, bool pressed))
 {
@@ -40,6 +62,19 @@ static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
     atomic_fetch_add(&polls, 1);
     bool touched = data->state == LV_INDEV_STATE_PRESSED;
     bool pressed = touched;
+    if (edging == EDGE_HELD) {
+        /* The stroke has the touch. LVGL sees no finger until this one lifts. */
+        if (touched) {
+            int out = data->point.x - origin.x;
+            edge_far = out >= EDGE_FAR;
+            if (edge && edge->track) edge->track(out, data->point.y, edge_far);
+        } else {
+            edging = EDGE_NONE;
+            if (edge && edge->end) edge->end(edge_far);
+        }
+        data->state = LV_INDEV_STATE_RELEASED;
+        return;
+    }
     /* A touch on a dimmed or dark display brightens it and does nothing else.
        LVGL sees no press for as long as that finger stays down. */
     if (pressed && !down && !waking && atomic_exchange(&asleep, 0)) {
@@ -57,9 +92,28 @@ static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
         origin = data->point;
         canceled = false;
         target = NULL;
+        edging = edge && !watcher && origin.x <= EDGE_WIDTH && edge->begin && edge->begin() ? EDGE_MAYBE : EDGE_NONE;
     } else if (down) {
         int dx = data->point.x - origin.x, dy = data->point.y - origin.y;
         if (dx * dx + dy * dy > SLOP * SLOP) canceled = true;
+        if (!pressed) edging = EDGE_NONE;
+        if (edging == EDGE_MAYBE) {
+            int rise = dy < 0 ? -dy : dy;
+            if (rise > EDGE_TAKE && rise >= dx) edging = EDGE_NONE; /* a list being scrolled */
+            else if (dx >= EDGE_TAKE && dx >= 2 * rise) {
+                if (follows_finger(pointer->pointer.act_obj)) edging = EDGE_NONE;
+                else {
+                    edging = EDGE_HELD;
+                    edge_far = false;
+                    ui_cancel_touch();
+                    lv_indev_wait_release(pointer);
+                    data->state = LV_INDEV_STATE_RELEASED;
+                    if (edge->track) edge->track(dx, data->point.y, false);
+                    down = false;
+                    return;
+                }
+            }
+        }
     }
     /* Read often under a finger, less often without one, seldom in the dark. */
     uint32_t wanted = touched ? CONTACT_MS : atomic_load(&asleep) == 2 ? DARK_MS : IDLE_MS;

@@ -10,6 +10,20 @@ bool ui_touch_is_stationary(lv_obj_t *obj);
 void ui_cancel_touch(void);
 /* One observer receives each pointer sample before LVGL dispatches it. Pass NULL to stop. */
 void ui_touch_watch(void (*watch)(lv_point_t point, bool pressed));
+/* A stroke that starts at the left edge and runs right, as a way Back. begin
+   is asked when a finger lands there; false leaves the touch alone. Once the
+   stroke is under way nothing on the page is pressed any more, and track
+   hears how far the finger has come and at what height. end hears whether it
+   lifted far enough out. The stroke is left alone when what is under the
+   finger follows the finger itself: a slider, a canvas, the keyboard, a list
+   that scrolls sideways, or a page that slides (ui_touch_watch). */
+typedef struct {
+    bool (*begin)(void);
+    void (*track)(int out, int y, bool far);
+    void (*end)(bool far);
+} ui_edge_t;
+void ui_touch_edge(const ui_edge_t *edge);
+
 /* While asleep the next touch only wakes the device: the whole contact, until
    the finger lifts, reaches no object and turns no page. 0: awake. 1: the
    display is dimmed. 2: the display is off, and the panel is read 7 times a

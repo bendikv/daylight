@@ -43,7 +43,7 @@ typedef struct { unsigned count, marked; bool read; char next[ORG_LABEL]; } tall
 /* A slide is one Home page drawn inside the track. During a swipe the page
    being left and the page being revealed are both alive and move together. */
 enum { PAGE_TOP=42, PAGE_H=172, NAV_Y=214, SLIDE_W=320, TILE_BASE=512,
-       DRAG_START=10, COMMIT_PX=64, FLICK_MIN=12, FLICK_SPEED=30 };
+       DRAG_START=10, COMMIT_PX=64, FLICK_MIN=12, FLICK_SPEED=30, HOLD_MS=600 };
 typedef struct { lv_obj_t *obj, *values[TILES], *details[TILES]; uint8_t page; bool classic; } slide_t;
 typedef struct { tally_t task, packing; } tallies_t;
 static struct {
@@ -63,6 +63,7 @@ static struct {
     lv_indev_t *pointer;
     uint32_t child_count;
     lv_point_t start;
+    uint32_t held_from;
     char message[48];
     const view_t *view;
     void (*launch)(uint8_t);
@@ -677,6 +678,14 @@ static void follow(lv_point_t point,bool pressed)
         if(abs(dx)<DRAG_START || abs(dx)<=abs(dy)) {
             /* A vertical stroke is not a page turn. Leave the tap to LVGL. */
             if(abs(dy)>=2*DRAG_START && abs(dy)>abs(dx) && !home.offset)home.armed=false;
+            /* A finger that rests on the page opens it for editing. */
+            else if(abs(dx)<DRAG_START && abs(dy)<DRAG_START && !home.offset && lv_tick_elaps(home.held_from)>=HOLD_MS) {
+                home.armed=false;
+                ui_cancel_touch();
+                if(lv_indev_get_state(home.pointer)==LV_INDEV_STATE_PRESSED)lv_indev_wait_release(home.pointer);
+                if(home.pressed && lv_obj_is_valid(home.pressed))lv_obj_remove_state(home.pressed,LV_STATE_PRESSED);
+                home_launcher_edit();
+            }
             return;
         }
         home.dragging=true;
@@ -721,6 +730,7 @@ static void swipe(lv_event_t *e)
         if(event!=LV_EVENT_PRESSED || home.armed || !home.cur.obj)return;
         if(home.animating){lv_anim_delete(&home,slide_exec);home.animating=false;}
         home.armed=true;home.dragging=false;home.start=point;home.grab=home.offset;home.pressed=target;
+        home.held_from=lv_tick_get();
         return;
     }
     if(event==LV_EVENT_PRESSED){home.start=point;home.tracking=true;return;}
@@ -900,6 +910,19 @@ bool home_launcher_check(char *summary,size_t capacity)
         reversed=reversed && home.page==0 && !home.offset && !home.peek.obj;
     }
     right=right && followed && reversed;
+    /* A finger that rests on the page for long enough opens it for editing. */
+    bool held=false;
+    if(right && home.screen && home.mode==VIEW) {
+        home.armed=true;home.dragging=false;home.start=(lv_point_t){160,120};home.grab=0;home.pressed=NULL;
+        home.held_from=lv_tick_get()-HOLD_MS/2;
+        follow((lv_point_t){161,121},true);
+        held=home.armed && home.mode==VIEW;
+        home.held_from=lv_tick_get()-HOLD_MS;
+        follow((lv_point_t){161,121},true);
+        held=held && home.mode==EDIT && home.page==0 && tap_control(EDIT_CANCEL) && home.mode==VIEW;
+        if(home.screen)lv_obj_update_layout(home.screen);
+    }
+    right=right && held;
     /* One stroke to the right of the first page is the last page, with as many
        dots as pages; its Edit Home button opens the first page for editing. */
     bool last=right && home.screen && ui_check_pointer_stroke(home.pointer,(lv_point_t){42,65},(lv_point_t){220,67}) &&
@@ -939,7 +962,7 @@ bool home_launcher_check(char *summary,size_t capacity)
     if(!home.screen && home.launch)home.launch(1);
     home.saved=*restore;free(restore);home.mode=VIEW;home.page=previous;home.checking=false;home.message[0]=0;repaint();
     if(home.screen)lv_obj_update_layout(home.screen);
-    snprintf(summary,capacity,"%s / swipe L=%d R=%d follow=%d reverse=%d last=%d drag=%d / %u widgets / app move, hide, cancel, pages and layout",
-             ok?"passed":"failed",left,right,followed,reversed,last,swapped,rendered);
+    snprintf(summary,capacity,"%s / swipe L=%d R=%d follow=%d reverse=%d hold=%d last=%d drag=%d / %u widgets / app move, hide, cancel, pages and layout",
+             ok?"passed":"failed",left,right,followed,reversed,held,last,swapped,rendered);
     return ok;
 }
