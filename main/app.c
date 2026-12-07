@@ -204,6 +204,8 @@ void app_main(void)
         diagnostics_init();
         ui_init(on_touch);
         ui_render(&model.view);
+        /* With a PIN set, the device starts locked. */
+        ui_lock();
         if (crashlog_safe_start()) toast_show(TOAST_WARN, "Safe start: card, Wi-Fi and Home layout are off");
         else if (update_on_trial()) toast_show(TOAST_NOTE, "New firmware: on trial for half a minute");
         else if (crashlog_restarted_by_fault()) toast_show(TOAST_WARN, "Restarted after a fault");
@@ -294,7 +296,11 @@ void app_main(void)
             screen_state_t want = forced ? SCREEN_OFF :
                 standby_want(model.view.auto_dim, inactive, model.view.alarm_ringing, audio || timing);
             /* An app waiting out of sight is let go when the light goes out. */
-            if (want == SCREEN_OFF) ui_release_kept();
+            if (want == SCREEN_OFF) {
+                ui_release_kept();
+                /* With a PIN set, a display that went dark comes back locked. */
+                ui_lock();
+            }
             ui_render(&model.view);
             board_display_unlock();
             standby_show(want, model.view.brightness);

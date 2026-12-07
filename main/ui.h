@@ -7,6 +7,9 @@
 void ui_init(void (*dispatch)(action_t));
 void ui_render(const view_t *view);
 void ui_system_button(void);
+/* Shows the lock screen when a PIN is set (lock.h): at start, when the display
+   has turned itself off, from Quick controls. */
+void ui_lock(void);
 
 bool ui_check_launch(unsigned id);
 /* The Library number of what is showing; 0 for Home's own pages without one. */

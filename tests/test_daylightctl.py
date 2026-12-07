@@ -294,6 +294,16 @@ class ScreenTest(unittest.TestCase):
             with self.subTest(words=words), self.assertRaises(SystemExit):
                 self.run_cli(words, reply)
 
+    def test_lock_commands(self):
+        self.assertEqual(self.run_cli(["lock"], b"DL LOCK enabled=1 locked=0 wait_s=0\n"), (0, "lock", "LOCK enabled=1 locked=0 wait_s=0\n"))
+        self.assertEqual(self.run_cli(["lock", "now"], b"DL LOCK enabled=1 locked=1 wait_s=0\n")[:2], (0, "lock now"))
+        self.assertEqual(self.run_cli(["unlock", "2580"], b"DL LOCK open\n"), (0, "unlock 2580", "LOCK open\n"))
+        # A wrong PIN and a locked device are errors, said in the device's words.
+        for words, reply in ((["unlock", "2580"], b"DL ERR wrong PIN: wait 30 s\n"), (["screenshot", "x.png"], b"DL ERR locked: enter the PIN on the device, or send: unlock PIN\n"),
+                             (["unlock", "12"], b""), (["unlock", "12ab"], b""), (["lock", "later"], b"")):
+            with self.subTest(words=words), self.assertRaises(SystemExit):
+                self.run_cli(words, reply)
+
     def test_notice_command(self):
         self.assertEqual(self.run_cli(["notice", "!Battery 15%"], b"DL NOTICE shown\n"), (0, "notice !Battery 15%", "NOTICE shown\n"))
         self.assertEqual(self.run_cli(["notice", "\u041f\u0440\u0438\u0432\u0456\u0442"], b"DL NOTICE shown\n")[0], 0)

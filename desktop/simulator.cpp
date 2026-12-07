@@ -13,6 +13,7 @@ extern "C" {
 #include "home_launcher.h"
 #include "app_icons.h"
 #include "keyboard.h"
+#include "lock.h"
 #include "status_icons.h"
 #include "apps.h"
 #include "settings.h"
@@ -1186,6 +1187,134 @@ void test_letters(const std::filesystem::path &directory)
     std::puts("Letters passed: Latin-1 and Cyrillic are measured and drawn, unknown and broken text is marked.");
 }
 
+void tap_lock(char key)
+{
+    lv_point_t at;
+    expect(lock_key_point(key, &at), "The lock screen has that key");
+    touch(at.x, at.y, true);
+    step(30);
+    touch(at.x, at.y, false);
+    step(30);
+}
+
+void type_pad(const char *digits)
+{
+    for (const char *c = digits; *c; ++c) tap_key(uint8_t(*c));
+}
+
+// A PIN to open the device: set in Settings, asked by the lock screen.
+void test_lock(const std::filesystem::path &directory)
+{
+    char report[160] = "";
+    expect(lock_selftest(report, sizeof(report)), report);
+    expect(!lock_enabled() && !lock_locked(), "No PIN is set at first");
+    ui_lock();step(30);
+    expect(!lock_locked(), "Without a PIN nothing locks");
+    press_system_key();
+    expect(has_text(lv_screen_active(), "Restart") && !has_text(lv_screen_active(), "Lock"), "Quick controls offer no Lock without a PIN");
+    press_system_key();expect_text("Daylight");
+
+    // Settings > PIN lock: a new PIN, typed twice.
+    open_settings();expect_text("PIN lock");expect_text("Off");
+    tap_label("PIN lock");
+    expect(keyboard_is_open() && has_text(lv_screen_active(), "New PIN"), "PIN lock asks for a new PIN");
+    lv_point_t none;
+    expect(!keyboard_key_point('q', &none), "A PIN is typed on the number pad");
+    type_pad("258");tap_label("Next");
+    expect(keyboard_is_open() && has_text(lv_screen_active(), "Use 4 to 8 digits") && !lock_enabled(), "Three digits are not a PIN");
+    type_pad("0");
+    save_png(directory/"pin-new.png");
+    tap_label("Next");
+    expect(has_text(lv_screen_active(), "Repeat the PIN") && !std::strcmp(keyboard_text(), ""), "The PIN is asked a second time");
+    type_pad("2581");tap_label("Turn on");
+    expect(keyboard_is_open() && !lock_enabled(), "A different second PIN is refused");
+    tap_key(KEYBOARD_ERASE);type_pad("0");tap_label("Turn on");
+    expect(!keyboard_is_open() && lock_enabled() && !lock_locked(), "The PIN is set, and the device stays open");
+    expect(!std::strcmp(toast_text(), "PIN lock is on"), "Setting the PIN is said");
+    expect_text("PIN lock");expect_text("Settings");
+    save_png(directory/"settings-pin.png");
+
+    // Lock from Quick controls. Nothing gets past the lock screen.
+    press_system_key();
+    expect(has_text(lv_screen_active(), "Lock") && has_text(lv_screen_active(), "Power off"), "Quick controls offer Lock");
+    save_png(directory/"controls-lock.png");
+    tap_label("Lock");
+    expect(lock_locked() && has_text(lv_layer_top(), "Enter PIN"), "Lock shows the lock screen");
+    for (int i = 0; i < 4; ++i) step(500);
+    save_png(directory/"lock.png");
+    press_system_key();
+    expect(lock_locked() && !has_text(lv_screen_active(), "Quick controls"), "The power key does nothing behind the lock");
+    move_finger(4, 130, 3);
+    for (int x = 20; x <= 140; x += 20) move_finger(x, 130, 2);
+    lift_finger(140, 130);
+    for (int i = 0; i < 10; ++i) step(15);
+    expect(lock_locked() && has_text(lv_screen_active(), "Settings"), "A stroke from the edge does not go Back behind the lock");
+    tap(26, 20);tap(160, 20);
+    expect(has_text(lv_screen_active(), "Settings"), "Touches do not reach the page behind the lock");
+    tap_lock('x'); // the stroke ended on a key of the pad, which typed it
+
+    // A wrong PIN, a slide to the right key, Erase, then the right PIN.
+    tap_lock('1');tap_lock('1');tap_lock('1');
+    save_png(directory/"lock-typing.png");
+    tap_lock('1');
+    expect(lock_locked() && has_text(lv_layer_top(), "Wrong PIN") && !lock_wait_s(), "A wrong PIN keeps it locked");
+    {
+        lv_point_t one, two;
+        expect(lock_key_point('1', &one) && lock_key_point('2', &two), "Keys 1 and 2");
+        touch(one.x, one.y, true);step(30);
+        for (int x = one.x; x <= two.x; x += 10) {touch(x, one.y, true);step(15);}
+        touch(two.x, two.y, true);step(15);touch(two.x, two.y, false);step(30);
+    }
+    tap_lock('9');tap_lock('x');tap_lock('5');tap_lock('8');
+    expect(lock_locked(), "Three digits do not open it");
+    tap_lock('0');
+    for (int i = 0; i < 4; ++i) step(30);
+    expect(!lock_locked() && !has_text(lv_layer_top(), "Enter PIN"), "The right PIN opens the device");
+    expect(has_text(lv_screen_active(), "Settings"), "The page is as it was left");
+
+    // The display going dark locks (the device calls ui_lock then). Five wrong
+    // tries are free; after them comes a wait that a restart would not shorten.
+    ui_lock();step(30);
+    expect(lock_locked(), "A display that went dark comes back locked");
+    // An alarm rings over the lock screen and is dismissed without the PIN.
+    model.view.alarm_ringing = true;step(40);
+    expect(has_text(lv_layer_top(), "Dismiss alarm"), "An alarm shows over the lock screen");
+    save_png(directory/"lock-alarm.png");
+    tap(160, 177);step(1000);
+    expect(last_action == ACT_ALARM_DISMISS && !model.view.alarm_ringing && !has_text(lv_layer_top(), "Dismiss alarm"), "The alarm is dismissed without the PIN");
+    expect(lock_locked() && has_text(lv_layer_top(), "Enter PIN"), "Dismissing the alarm does not open the device");
+    for (int n = 0; n < 5; ++n) {
+        expect(!lock_wait_s(), "No wait within five tries");
+        for (int i = 0; i < 4; ++i) tap_lock('7');
+    }
+    expect(lock_locked() && lock_wait_s() >= 29 && lock_wait_s() <= 30, "The fifth wrong PIN starts a wait of 30 s");
+    step(600);
+    save_png(directory/"lock-wait.png");
+    tap_lock('2');tap_lock('5');tap_lock('8');tap_lock('0');
+    expect(lock_locked(), "The right PIN is not taken during the wait");
+    expect(lock_open("2580") == LOCK_WAIT && lock_locked(), "Nor over USB");
+    for (int i = 0; i < 62; ++i) step(500);
+    expect(!lock_wait_s() && has_text(lv_layer_top(), "Enter PIN"), "The wait ends by itself");
+    tap_lock('2');tap_lock('5');tap_lock('8');tap_lock('0');
+    for (int i = 0; i < 4; ++i) step(30);
+    expect(!lock_locked(), "After the wait the right PIN opens it");
+
+    // Turning it off takes the PIN.
+    tap_label("PIN lock");
+    expect(keyboard_is_open() && has_text(lv_screen_active(), "Current PIN"), "Turning the lock off asks for the PIN");
+    type_pad("1234");tap_label("Turn off");
+    expect(keyboard_is_open() && lock_enabled() && has_text(lv_screen_active(), "Wrong PIN"), "A wrong PIN does not turn it off");
+    for (int i = 0; i < 4; ++i) tap_key(KEYBOARD_ERASE);
+    type_pad("2580");tap_label("Turn off");
+    expect(!keyboard_is_open() && !lock_enabled() && !lock_locked(), "The PIN turns the lock off");
+    expect(!std::strcmp(toast_text(), "PIN lock is off"), "Turning it off is said");
+    ui_lock();step(30);
+    expect(!lock_locked(), "Nothing locks any more");
+    for (unsigned depth = 0; depth < 4 && !has_text(lv_screen_active(), "Daylight"); ++depth) press_system_key();
+    expect_text("Daylight");
+    std::puts("PIN lock passed: set twice, Lock, wrong tries and the wait, the right PIN, and turning it off.");
+}
+
 void test_status_icons(const std::filesystem::path &directory)
 {
     enum { OFF = 0x5574A8, IDLE = 0x94B0FF, PAPER = 0xFCFFFF, YELLOW = 0xFFEB58, INK = 0x060810 };
@@ -1634,6 +1763,7 @@ void screenshots(const std::filesystem::path &directory)
     test_resume();
     test_notices(directory);
     test_letters(directory);
+    test_lock(directory);
     inspect_editors(directory);
     utility_workflows();
     bluetooth_workflow(directory);

@@ -25,6 +25,7 @@
 #include "instruments.h"
 #include "organizer.h"
 #include "keyboard.h"
+#include "lock.h"
 #include "status_icons.h"
 #include "ui.h"
 #include "board.h"
@@ -165,8 +166,88 @@ static void receive_update(size_t size)
 static atomic_bool busy;
 bool console_busy(void) { return atomic_load(&busy); }
 
+/* What the USB port still answers while the device is locked: nothing that
+   shows what is on the device or acts on it. */
+static bool open_while_locked(const char *line)
+{
+    return !*line || !strcmp(line, "status") || !strncmp(line, "update", 6) || !strcmp(line, "crashes") ||
+           !strcmp(line, "lock") || !strncmp(line, "unlock ", 7);
+}
+
 static void interpret(const char *line)
 {
+    if (lock_locked() && !open_while_locked(line)) {
+        puts("DL ERR locked: enter the PIN on the device, or send: unlock PIN");
+        return;
+    }
+    if (!strcmp(line, "lock") || !strcmp(line, "lock now")) {
+        /* "lock": is a PIN set, is the device locked. "lock now": as Lock in Quick controls. */
+        if (line[4] && board_display_lock(2000)) {
+            ui_lock();
+            board_display_unlock();
+        }
+        printf("DL LOCK enabled=%d locked=%d wait_s=%u\n", lock_enabled(), lock_locked(), lock_wait_s());
+        return;
+    }
+    if (!strncmp(line, "unlock ", 7)) {
+        /* Counted like a try on the screen, and it waits like one. */
+        lock_answer_t answer = LOCK_WAIT;
+        if (!board_display_lock(2000)) { puts("DL ERR Display busy"); return; }
+        answer = lock_open(line + 7);
+        board_display_unlock();
+        if (answer == LOCK_RIGHT) puts("DL LOCK open");
+        else if (lock_wait_s()) printf("DL ERR wrong PIN: wait %u s\n", lock_wait_s());
+        else puts("DL ERR wrong PIN");
+        return;
+    }
+    if (!strcmp(line, "check lock hold")) {
+        /* For trying the port against a locked device: locks with the check's
+           PIN, 2580, kept in memory only, until "unlock 2580" or a restart.
+           Does nothing when the owner has set a PIN. */
+        char msg[160] = "Display busy";
+        bool held = false;
+        if (board_display_lock(2000)) {
+            held = lock_devicecheck_begin(msg, sizeof(msg));
+            if (held) ui_lock();
+            board_display_unlock();
+        }
+        if (held) snprintf(msg, sizeof(msg), "lock held with PIN 2580 until unlock or restart");
+        printf("DL CHECK %s %s\n", held && lock_locked() ? "ok" : "failed", msg);
+        return;
+    }
+    if (!strcmp(line, "check lock")) {
+        /* The rules, then on the device with a PIN that lives in memory only:
+           the display goes dark as it does after five minutes and must come
+           back locked; the port must refuse; a wrong PIN and the right one
+           are typed through the touch path. A PIN the owner has set is left
+           alone and nothing is tested on the screen. */
+        char msg[160] = "Display busy";
+        bool ok = lock_selftest(msg, sizeof(msg)), begun = false, dark = false, shut = false;
+        if (ok && board_display_lock(2000)) {
+            begun = lock_devicecheck_begin(msg, sizeof(msg));
+            board_display_unlock();
+            if (!begun) { printf("DL CHECK %s %s\n", lock_enabled() ? "ok" : "failed", msg); return; }
+            standby_test(3, false);
+            for (int i = 0; i < 40 && !dark; ++i) {
+                vTaskDelay(pdMS_TO_TICKS(100));
+                dark = standby_screen() == SCREEN_OFF && lock_locked();
+            }
+            for (int i = 0; i < 80 && standby_test_until(); ++i) vTaskDelay(pdMS_TO_TICKS(100));
+            vTaskDelay(pdMS_TO_TICKS(400));
+            shut = lock_locked() && !open_while_locked("screenshot") && !open_while_locked("get N0000002.WAV") &&
+                   !open_while_locked("check home") && open_while_locked("status");
+            ok = false;
+            for (int i = 0; i < 5 && !ok; ++i)
+                if (board_display_lock(2000)) {
+                    ok = lock_devicecheck_finish(msg, sizeof(msg));
+                    board_display_unlock();
+                    break;
+                }
+            if (lock_locked()) snprintf(msg, sizeof(msg), "The check could not finish: restart the device to remove its PIN");
+        } else ok = false;
+        printf("DL CHECK %s %s dark=%d port_shut=%d\n", ok && dark && shut ? "ok" : "failed", msg, dark, shut);
+        return;
+    }
     /* A check uses the apps directly: one waiting out of sight is closed first. */
     if (!strncmp(line, "check ", 6) && board_display_lock(2000)) {
         ui_release_kept();

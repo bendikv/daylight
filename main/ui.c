@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "lock.h"
 #include "worker.h"
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
@@ -47,7 +48,7 @@ enum {
     NAV_SYSTEM, NAV_SWITCHER, NAV_RESTART, NAV_POWER_OFF, NAV_CANCEL_POWER, NAV_CONFIRM_POWER, NAV_LIBRARY, NAV_ALARM_ALTERNATE, NAV_TYPE_TIME,
     NAV_TIME_CANCEL, NAV_TIME_APPLY, NAV_TIME_DELETE, NAV_KEEP_EDITS, NAV_DISCARD_EDITS,
     NAV_RECENT, NAV_RECENT_FIRST, NAV_RECENT_LAST = NAV_RECENT_FIRST + 3, NAV_DIGIT_0, NAV_CLOCK_SYNC = NAV_DIGIT_0 + 10, NAV_BRIGHT_LEVELS, NAV_BRIGHT_CANCEL, NAV_BRIGHT_20,
-    NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO
+    NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO, NAV_PIN, NAV_LOCK
 };
 
 /* The pages the shell draws itself, by Library number. Every other app
@@ -111,6 +112,7 @@ static void confirm_delete(void);
 static void brightness_levels(void);
 static void confirm_power(action_t action);
 static void confirm_discard(int route);
+static void ask_pin(void);
 
 static lv_color_t colour(int rgb)
 {
@@ -147,6 +149,8 @@ static void text_if_changed(lv_obj_t *obj, const char *text)
 static void activate(int id)
 {
     if(ui.view.alarm_ringing && id != ACT_ALARM_DISMISS) return;
+    /* Behind the lock screen only a ringing alarm can be answered. */
+    if(lock_locked() && id != ACT_ALARM_DISMISS) return;
     if(id == ACT_FOCUS_RESET && (ui.view.focus_state == FOCUS_RUNNING || ui.view.focus_state == FOCUS_PAUSED)) {
         if(!ui.reset_armed || lv_tick_elaps(ui.focus_reset_tick) >= 4000) {
             ui.reset_armed = true;
@@ -231,6 +235,11 @@ static void activate(int id)
             return;
         case NAV_TYPE_TIME: open_time_pad(); return;
         case NAV_BRIGHT_LEVELS: brightness_levels(); return;
+        case NAV_PIN: ask_pin(); return;
+        case NAV_LOCK:
+            close_controls();
+            ui_lock();
+            return;
         case NAV_BRIGHT_CANCEL:
             if (ui.brightness_panel) lv_obj_delete(ui.brightness_panel);
             ui.brightness_panel = NULL; return;
@@ -821,6 +830,54 @@ static void brightness_levels(void)
                level==ui.view.brightness ? KIT_ROYAL : KIT_PANEL, KIT_PAPER, levels[i], NAV_BRIGHT_20+i, NULL);
     }
 }
+/* Settings > PIN lock. Off: a new PIN is typed twice. On: the PIN turns it off. */
+static char new_pin[LOCK_PIN_MOST + 1];
+static void pin_typed(const char *text, void *context)
+{
+    const int step = (int)(intptr_t)context;
+    if(!text) {
+        memset(new_pin, 0, sizeof(new_pin));
+        paint_page();
+        return;
+    }
+    if(step == 0) { /* the PIN that is set, to turn the lock off */
+        lock_answer_t answer = lock_try(text);
+        if(answer == LOCK_RIGHT) {
+            lock_clear();
+            paint_page();
+            toast_show(TOAST_NOTE, "PIN lock is off");
+        } else if(answer == LOCK_WRONG && !lock_wait_s()) keyboard_message("Wrong PIN");
+        else {
+            char wait[48];
+            snprintf(wait, sizeof(wait), "Too many wrong tries: wait %u s", lock_wait_s());
+            keyboard_message(wait);
+        }
+    } else if(step == 1) { /* a new PIN */
+        if(!lock_pin_ok(text)) {
+            keyboard_message("Use 4 to 8 digits");
+            return;
+        }
+        snprintf(new_pin, sizeof(new_pin), "%s", text);
+        keyboard_open(ui.screen, &(keyboard_t){.title = "Repeat the PIN", .accept = "Turn on", .limit = LOCK_PIN_MOST,
+                      .kind = KEYS_DIGITS, .secret = true, .done = pin_typed, .context = (void *)(intptr_t)2});
+    } else { /* the same again */
+        if(strcmp(text, new_pin)) {
+            keyboard_message("Not the same PIN: type it again, or Cancel");
+            return;
+        }
+        bool set = lock_set(new_pin);
+        memset(new_pin, 0, sizeof(new_pin));
+        paint_page();
+        toast_show(set ? TOAST_NOTE : TOAST_WARN, set ? "PIN lock is on" : "The PIN could not be saved");
+    }
+}
+static void ask_pin(void)
+{
+    bool on = lock_enabled();
+    keyboard_open(ui.screen, &(keyboard_t){.title = on ? "Current PIN" : "New PIN", .hint = on ? NULL : "4 to 8 digits",
+                  .accept = on ? "Turn off" : "Next", .limit = LOCK_PIN_MOST, .kind = KEYS_DIGITS, .secret = true,
+                  .done = pin_typed, .context = (void *)(intptr_t)(on ? 0 : 1)});
+}
 static void settings_page(void)
 {
     page_header(ui.screen, (header_t){.title = "Settings", .action = {
@@ -835,20 +892,25 @@ static void settings_page(void)
     lv_obj_align(ui.value, LV_ALIGN_CENTER, 63, 0);
     ui.next = button(light, 247, 3, 45, 41, KIT_RAISED, KIT_PAPER, "+", ACT_BRIGHT_UP, NULL);
 
-    lv_obj_t *dimmer = box(ui.screen, 12, 100, 296, 41, KIT_PANEL, 10);
+    lv_obj_t *dimmer = box(ui.screen, 12, 98, 296, 41, KIT_PANEL, 10);
     clickable(dimmer, ACT_DIM_TOGGLE);
     label(dimmer, 11, 3, "Dim and turn off", body_font, KIT_PAPER);
     label(dimmer, 11, 24, "DIMS AFTER 1 MIN, OFF AFTER 5", small_font, KIT_MUTED);
     ui.secondary = label(dimmer, 0, 0, "", body_font, KIT_SKY);
     lv_obj_align(ui.secondary, LV_ALIGN_RIGHT_MID, -12, 0);
 
-    lv_obj_t *health = box(ui.screen, 12, 149, 296, 82, KIT_PANEL, 10);
-    label(health, 11, 8, "POWER SOURCE", small_font, KIT_MUTED);
-    label(health, 132, 8, "BATTERY", small_font, KIT_MUTED);
-    ui.power_detail = label(health, 11, 25, "", body_font, KIT_PAPER);
-    ui.power_readout = label(health, 132, 25, "", body_font, KIT_PAPER);
-    label(health, 11, 61, "SYSTEM", small_font, KIT_MUTED);
-    ui.caption = label(health, 67, 61, "", small_font, KIT_PAPER);
+    lv_obj_t *pin = box(ui.screen, 12, 145, 296, 41, KIT_PANEL, 10);
+    clickable(pin, NAV_PIN);
+    label(pin, 11, 3, "PIN lock", body_font, KIT_PAPER);
+    label(pin, 11, 24, "ASKED AT START AND AFTER DISPLAY OFF", small_font, KIT_MUTED);
+    lv_obj_align(label(pin, 0, 0, lock_enabled() ? "On" : "Off", body_font, KIT_SKY), LV_ALIGN_RIGHT_MID, -12, 0);
+
+    lv_obj_t *health = box(ui.screen, 12, 192, 296, 39, KIT_PANEL, 10);
+    label(health, 11, 6, "POWER", small_font, KIT_MUTED);
+    ui.power_detail = label(health, 67, 6, "", small_font, KIT_PAPER);
+    ui.power_readout = label(health, 132, 6, "", small_font, KIT_PAPER);
+    label(health, 11, 21, "SYSTEM", small_font, KIT_MUTED);
+    ui.caption = label(health, 67, 21, "", small_font, KIT_PAPER);
 }
 
 static void controls_values(void)
@@ -877,8 +939,14 @@ static void open_controls(void)
     ui.volume = label(volume, 11, 26, "", title_font, KIT_PAPER);
     ui.volume_down = button(volume, 164, 7, 56, 44, KIT_RAISED, KIT_PAPER, "-", ACT_VOLUME_DOWN, NULL);
     ui.volume_up = button(volume, 229, 7, 56, 44, KIT_RAISED, KIT_PAPER, "+", ACT_VOLUME_UP, NULL);
-    button(panel, 12, 166, 144, 43, KIT_PANEL, KIT_PAPER, "Restart", NAV_RESTART, NULL);
-    button(panel, 164, 166, 144, 43, KIT_PANEL, KIT_YELLOW, "Power off", NAV_POWER_OFF, NULL);
+    if(lock_enabled()) {
+        button(panel, 12, 166, 64, 43, KIT_DEEP, KIT_PAPER, "Lock", NAV_LOCK, NULL);
+        button(panel, 84, 166, 100, 43, KIT_PANEL, KIT_PAPER, "Restart", NAV_RESTART, NULL);
+        button(panel, 192, 166, 116, 43, KIT_PANEL, KIT_YELLOW, "Power off", NAV_POWER_OFF, NULL);
+    } else {
+        button(panel, 12, 166, 144, 43, KIT_PANEL, KIT_PAPER, "Restart", NAV_RESTART, NULL);
+        button(panel, 164, 166, 144, 43, KIT_PANEL, KIT_YELLOW, "Power off", NAV_POWER_OFF, NULL);
+    }
     ui.controls_caption = label(panel, 13, 218, "", small_font, KIT_MUTED);
     controls_values();
 }
@@ -1337,10 +1405,22 @@ static void confirm_power(action_t action)
            NAV_CONFIRM_POWER, NULL);
 }
 
+void ui_lock(void)
+{
+    if(!lock_enabled() || lock_locked()) return;
+    ui_cancel_touch();
+    if(ui.edge_mark) lv_obj_delete(ui.edge_mark);
+    ui.edge_mark = NULL;
+    lock_engage();
+    lock_refresh(ui.view.clock_valid, ui.view.hour, ui.view.minute, -1);
+}
+
 void ui_system_button(void)
 {
     lv_display_trigger_activity(NULL);
     if(ui.view.alarm_ringing || ui.alarm_overlay) return;
+    /* Locked, the key only brings the light back. */
+    if(lock_locked()) return;
     if(ui.discard_overlay) {
         lv_obj_delete(ui.discard_overlay);
         ui.discard_overlay = NULL;
@@ -1451,7 +1531,7 @@ enum { EDGE_MARK_W = 24, EDGE_MARK_H = 46 };
 static bool edge_begin(void)
 {
     if(ui.alarm_overlay || ui.view.alarm_ringing || ui.power_overlay || ui.discard_overlay || ui.delete_overlay) return false;
-    if(keyboard_is_open()) return false;
+    if(keyboard_is_open() || lock_locked()) return false;
     /* On Home there is nowhere to go back to, unless something lies over it. */
     return ui.drawer || ui.controls || ui.page != HOME;
 }
@@ -1518,6 +1598,7 @@ void ui_render(const view_t *view)
     status_icons_refresh();
     controls_values();
     alarm_alert();
+    lock_refresh(view->clock_valid, view->hour, view->minute, measured ? power->battery_pct : -1);
     if(ui.page != HOME || !ui.glint || ui.controls || ui.drawer || ui.alarm_overlay || ui.delete_overlay) return;
     uint32_t idle = lv_display_get_inactive_time(NULL);
     if(ui.view.auto_dim && idle >= 60000) return;
