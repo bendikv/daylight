@@ -1005,6 +1005,7 @@ static bool keep_mounted(void)
     return true;
 }
 unsigned ui_kept_app(void) { return ui.kept.content ? ui.kept.id : 0; }
+unsigned ui_showing_app(void) { return current_program(); }
 void ui_release_kept(void) { drop_kept(); }
 
 static void paint_page(void)

@@ -236,6 +236,17 @@ class ScreenTest(unittest.TestCase):
             with self.subTest(words=words), self.assertRaises(SystemExit):
                 self.run_cli(words, reply)
 
+    def test_crash_commands(self):
+        record = "CRASH boot=3 up=12s app=21 reset=panic core=0 build=1a2b3c4d pc=0x42001234 trace=0x42001234 reason=LoadProhibited"
+        code, command, out = self.run_cli(["crashes"], f"DL CRASHES boots=4 faults=1\nDL {record}\nDL END crashes\n".encode())
+        self.assertEqual((code, command), (0, "crashes"))
+        self.assertEqual(out, f"CRASHES boots=4 faults=1\n{record}\n")
+        self.assertEqual(self.run_cli(["crashes", "clear"], b"DL CRASHES boots=4 faults=0\nDL END crashes\n")[:2], (0, "crashes clear"))
+        self.assertEqual(self.run_cli(["crash-test", "assert"], b"DL CRASH test\n")[:2], (0, "crash test assert"))
+        for words, reply in ((["crashes", "all"], b""), (["crashes"], b"DL NOTICE shown\n")):
+            with self.subTest(words=words), self.assertRaises(SystemExit):
+                self.run_cli(words, reply)
+
     def test_notice_command(self):
         self.assertEqual(self.run_cli(["notice", "!Battery 15%"], b"DL NOTICE shown\n"), (0, "notice !Battery 15%", "NOTICE shown\n"))
         self.assertEqual(self.run_cli(["notice", "\u041f\u0440\u0438\u0432\u0456\u0442"], b"DL NOTICE shown\n")[0], 0)

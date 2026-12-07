@@ -17,6 +17,7 @@ extern "C" {
 #include "apps.h"
 #include "settings.h"
 #include "worker.h"
+#include "crashlog.h"
 #include "events.h"
 #include "wifi_app.h"
 #include "kit.h"
@@ -718,6 +719,7 @@ void test_keyboard(const std::filesystem::path &directory)
     expect(events_selftest(report, sizeof(report)), report);
     expect(settings_selftest(report, sizeof(report)), report);
     expect(worker_selftest(report, sizeof(report)), report);
+    expect(crashlog_selftest(report, sizeof(report)), report);
     expect(wifi_app_selftest(), "Wi-Fi returns to the previous network, or the strongest saved one");
 
     from_home(21);tap_label("Internal");tap_label("Menu");tap_label("New folder");

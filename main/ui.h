@@ -9,6 +9,8 @@ void ui_render(const view_t *view);
 void ui_system_button(void);
 
 bool ui_check_launch(unsigned id);
+/* The Library number of what is showing; 0 for Home's own pages without one. */
+unsigned ui_showing_app(void);
 /* The app that was left for Home and waits out of sight, or 0. */
 unsigned ui_kept_app(void);
 /* Closes it: the display is going dark, or a check is about to use the apps. */

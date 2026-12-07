@@ -99,3 +99,7 @@ CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=y
 CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
+# A task that keeps a processor to itself for ten seconds ends the start in a
+# recorded fault instead of leaving a frozen device (main/crashlog.c).
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10

@@ -256,6 +256,10 @@ def main(argv=None):
     many.add_argument("--ignore", type=area_arg, action="append", default=None, metavar="X,Y,W,H",
                       help="An area left out; by default the right of the header with the status icons, 220,0,100,42")
     many.add_argument("--strict", action="store_true", help="Fail when any screen differs")
+    faults = actions.add_parser("crashes", help="List the restarts that ended in a fault, newest first; 'clear' forgets them")
+    faults.add_argument("words", nargs="*")
+    fault = actions.add_parser("crash-test", help="End this start in a fault on purpose, to see it recorded: null, assert or hang")
+    fault.add_argument("kind", choices=["null", "assert", "hang"])
     news = actions.add_parser("notice", help="Show a line of news at the foot of the display; start it with ! for a warning")
     news.add_argument("text")
     idle = actions.add_parser("standby", help="Report display and sleep counters, or turn the display off for N seconds ('N sleep' also lets the processor sleep, dropping USB meanwhile)")
@@ -352,6 +356,19 @@ def main(argv=None):
                 print(f"SCREENS same={same} of={len(pictures)}")
                 if args.strict and same != len(pictures):
                     raise DeviceError("Some screens do not match the expected pictures.")
+            elif args.action == "crashes":
+                if args.words not in ([], ["clear"]):
+                    raise DeviceError("Use: crashes, or crashes clear.")
+                for line in request(port, " ".join(["crashes"] + args.words)):
+                    if line == "END crashes":
+                        break
+                    if not line.startswith(("CRASHES ", "CRASH ")):
+                        raise DeviceError(f"Unexpected crash list reply: {line[:100]}")
+                    print(line)
+            elif args.action == "crash-test":
+                if next(request(port, "crash test " + args.kind)) != "CRASH test":
+                    raise DeviceError("Unexpected crash test reply.")
+                print("The device is restarting. Read the record with: crashes")
             elif args.action == "notice":
                 text = args.text.strip()
                 if not text or len(text.encode("utf-8")) > 60 or any(ord(c) < 32 or ord(c) == 127 for c in text):

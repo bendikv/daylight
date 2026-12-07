@@ -1,4 +1,5 @@
 #include "home_launcher.h"
+#include "crashlog.h"
 #include "settings.h"
 #include "worker.h"
 #include "kit.h"
@@ -112,6 +113,8 @@ static void initialize(void)
 {
     if(home.initialized)return;
     home.saved=initial;
+    /* A start after three failed ones shows the first layout; the saved one stays in the store. */
+    if(crashlog_safe_start()){home.draft=initial;home.initialized=true;return;}
     if(layout_io("pages_v2",&home.draft,false))home.saved=home.draft;
     else {
         // v1 consists of the header and tile array only.

@@ -1,4 +1,6 @@
 #include "board.h"
+#include "toast.h"
+#include "crashlog.h"
 #include "settings.h"
 #include "events.h"
 #include "wifi_service.h"
@@ -179,6 +181,8 @@ void app_main(void)
     if (!inputs) { ESP_LOGE("daylight", "Cannot allocate input queue"); return; }
     model_init(&model);
     store_init();
+    /* What ended the last start, and whether this one should be a careful one. */
+    crashlog_start();
     ESP_ERROR_CHECK(board_init());
     uint64_t now = millis();
     update_clock(now, true);
@@ -199,6 +203,8 @@ void app_main(void)
         diagnostics_init();
         ui_init(on_touch);
         ui_render(&model.view);
+        if (crashlog_safe_start()) toast_show(TOAST_WARN, "Safe start: card, Wi-Fi and Home layout are off");
+        else if (crashlog_restarted_by_fault()) toast_show(TOAST_WARN, "Restarted after a fault");
         lv_refr_now(NULL);
         first_paint_ms = (uint32_t)millis();
         board_display_unlock();
@@ -212,11 +218,12 @@ void app_main(void)
     console_start(on_usb);
 #if DAYLIGHT_STAGE >= 2
     /* Back onto the Wi-Fi network the device was using, when there was one. */
-    wf_resume();
+    if (!crashlog_safe_start()) wf_resume();
 #endif
     ESP_LOGI("daylight", "Ready: display and touch initialized, UI active");
     bool pending_key = false;
-    uint64_t next_key = 0, next_refresh = 0;
+    uint64_t next_key = 0, next_refresh = 0, display_refused = 0;
+    enum { DISPLAY_STUCK_MS = 60000 };
     uint64_t stats_due = now + 5000;
     for (;;) {
         input_t input;
@@ -260,6 +267,7 @@ void app_main(void)
         if (dirty || finished || alarm) store_save(&model, now, wall_time(now));
         if (finished || alarm) memos_chime();
         model.view.uptime_seconds = (uint32_t)(now / 1000);
+        crashlog_beat(model.view.uptime_seconds, ui_showing_app());
         if (now >= stats_due) {
             model.view.heap_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)/1024);
             model.view.power = board_get_power();
@@ -299,9 +307,14 @@ void app_main(void)
                                                   model.view.clock_valid ? model.view.second : -1, finish);
             next_refresh = now + wait_ms;
             if (stats_due < next_refresh) next_refresh = stats_due;
+            display_refused = 0;
         } else {
             /* The display was busy: come back soon, the light may be waiting. */
             next_refresh = now + 100;
+            /* Busy for a whole minute, and no check is running: the UI thread
+               is stuck. The restart is recorded like any other fault. */
+            if (console_busy() || !display_refused) display_refused = now;
+            else if (now - display_refused > DISPLAY_STUCK_MS) esp_system_abort("Display stuck for a minute");
         }
     }
 }

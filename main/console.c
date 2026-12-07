@@ -1,4 +1,6 @@
 #include "console.h"
+#include "esp_system.h"
+#include "crashlog.h"
 #include "pixel_font.h"
 #include "toast.h"
 #include "standby.h"
@@ -45,6 +47,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <strings.h>
 
@@ -114,6 +117,9 @@ static void export_note(const char *name)
     if (failed) puts("DL ERR transfer interrupted");
     else printf("DL END %u %08lx\n", total, (unsigned long)crc);
 }
+
+static atomic_bool busy;
+bool console_busy(void) { return atomic_load(&busy); }
 
 static void interpret(const char *line)
 {
@@ -250,6 +256,19 @@ static void interpret(const char *line)
         int given=sscanf(line+7,"%u %7s",&seconds,word);
         if(given>=1 && !standby_test(seconds,!strcmp(word,"sleep")))puts("DL ERR Use: standby, standby N or standby N sleep (1 to 120 s)");
         else{standby_report(msg,sizeof(msg));printf("DL STANDBY %s\n",msg);}
+    } else if (!strcmp(line,"crashes") || !strcmp(line,"crashes clear")) {
+        /* What ended the last starts that ended in a fault, newest first. */
+        static char text[260];
+        if(line[7])crashlog_clear();
+        crashlog_report(text,sizeof(text));printf("DL CRASHES %s\n",text);
+        crash_t record;
+        for(unsigned n=0;crashlog_get(n,&record);n++){crashlog_line(&record,text,sizeof(text));printf("DL CRASH %s\n",text);}
+        puts("DL END crashes");
+    } else if (!strncmp(line,"crash test ",11)) {
+        /* Ends this start in a fault on purpose: null, assert or hang. */
+        const char *kind=line+11;
+        if(strcmp(kind,"null") && strcmp(kind,"assert") && strcmp(kind,"hang"))puts("DL ERR Use: crash test null, assert or hang");
+        else{puts("DL CRASH test");fflush(stdout);crashlog_test(kind);}
     } else if (!strncmp(line,"notice ",7) && line[7]) {
         /* Shows a line of news as the system would, to see how it looks. */
         char clean[64];const char *text=line+7+(line[7]=='!');
@@ -263,7 +282,8 @@ static void interpret(const char *line)
         bool ok=board_display_lock(3000);
         if(ok) {
             ok=ui_check_launch(6) && kit_selftest(part,sizeof(part)) && events_selftest(part,sizeof(part)) &&
-               worker_selftest(part,sizeof(part)) && settings_selftest(part,sizeof(part)) && apps_selftest(part,sizeof(part));
+               worker_selftest(part,sizeof(part)) && settings_selftest(part,sizeof(part)) && apps_selftest(part,sizeof(part)) &&
+               crashlog_selftest(part,sizeof(part));
             ui_check_launch(1);
             board_display_unlock();
             if(ok)ok=settings_devicecheck(part,sizeof(part));
@@ -323,7 +343,11 @@ static void run(void *unused)
         for (int i = 0; i < n; ++i) {
             if (bytes[i] == '\r' || bytes[i] == '\n') {
                 line[length] = 0;
-                if (!overflow) interpret(line);
+                if (!overflow) {
+                    atomic_store(&busy, true);
+                    interpret(line);
+                    atomic_store(&busy, false);
+                }
                 length = 0;
                 overflow = false;
             } else if (length < sizeof(line)-1) line[length++] = (char)bytes[i];

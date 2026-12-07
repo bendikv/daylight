@@ -1,4 +1,5 @@
 #include "board.h"
+#include "crashlog.h"
 #include "esp_timer.h"
 #include <time.h>
 #include "sd_card.h"
@@ -178,7 +179,8 @@ esp_err_t board_init(void)
         BSP_I2S_SCLK, BSP_I2S_MCLK, BSP_I2S_LCLK, BSP_I2S_DOUT, BSP_I2S_DSIN,
     };
     for (unsigned i = 0; i < sizeof(steady) / sizeof(steady[0]); ++i) gpio_sleep_sel_dis(steady[i]);
-    sd_card_monitor_start();
+    /* A start after three failed ones leaves the card alone. */
+    if (!crashlog_safe_start()) sd_card_monitor_start();
     return ESP_OK;
 }
 

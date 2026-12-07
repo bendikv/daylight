@@ -1,4 +1,5 @@
 #include "sd_card.h"
+#include "crashlog.h"
 #include "events.h"
 #include "board.h"
 #include "bsp/esp-bsp.h"
@@ -443,7 +444,12 @@ esp_err_t sd_card_bus_init(void)
     esp_err_t err = spi_bus_initialize(BSP_LCD_SPI_NUM, &bus, SPI_DMA_CH_AUTO);
     if (err != ESP_OK) return err;
     if (input && sdspi_host_init() == ESP_OK) {
-        (void)sd_card_mount(); // Read-only admission: never format on boot or insertion.
+        if (crashlog_safe_start()) {
+            /* A start after three failed ones leaves the card alone, as if it
+               had been ejected: Files can mount it when asked. */
+            slot_power(false);
+            publish(SD_EJECTED, "Left alone by the safe start", true);
+        } else (void)sd_card_mount(); // Read-only admission: never format on boot or insertion.
     } else {
         slot_power(false);
         publish(SD_UNKNOWN, "Card driver unavailable", true);
