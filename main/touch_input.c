@@ -4,18 +4,21 @@
 
 // The CoreS3 has a single touch surface. Keep the first point for the entire
 // contact, even when the finger slowly crosses several samples or changes direction.
-enum { SLOP = 9, CONTACT_MS = 16, IDLE_MS = 32 };
+enum { SLOP = 9, CONTACT_MS = 16, IDLE_MS = 32, DARK_MS = 150 };
 static lv_indev_read_cb_t read_pointer;
 static lv_point_t origin;
 static bool down, canceled;
 static lv_obj_t *target;
 static void (*watcher)(lv_point_t point, bool pressed);
-static atomic_bool asleep;
+static atomic_int asleep;
 static bool waking;
 static unsigned wakes;
+static atomic_uint polls;
+static uint32_t period = IDLE_MS;
 static void (*woken)(void);
 
-bool ui_touch_set_asleep(bool on) { return atomic_exchange(&asleep, on); }
+int ui_touch_set_asleep(int level) { return atomic_exchange(&asleep, level); }
+unsigned ui_touch_polls(bool reset) { return reset ? atomic_exchange(&polls, 0) : atomic_load(&polls); }
 void ui_touch_on_wake(void (*callback)(void)) { woken = callback; }
 unsigned ui_touch_wakes(void) { return wakes; }
 
@@ -34,10 +37,12 @@ void ui_cancel_touch(void)
 static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
 {
     read_pointer(pointer, data);
-    bool pressed = data->state == LV_INDEV_STATE_PRESSED;
-    /* A touch on a dimmed display brightens it and does nothing else. LVGL
-       sees no press for as long as that finger stays down. */
-    if (pressed && !down && !waking && atomic_exchange(&asleep, false)) {
+    atomic_fetch_add(&polls, 1);
+    bool touched = data->state == LV_INDEV_STATE_PRESSED;
+    bool pressed = touched;
+    /* A touch on a dimmed or dark display brightens it and does nothing else.
+       LVGL sees no press for as long as that finger stays down. */
+    if (pressed && !down && !waking && atomic_exchange(&asleep, 0)) {
         waking = true;
         ++wakes;
         lv_display_trigger_activity(NULL);
@@ -56,8 +61,11 @@ static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
         int dx = data->point.x - origin.x, dy = data->point.y - origin.y;
         if (dx * dx + dy * dy > SLOP * SLOP) canceled = true;
     }
-    if (pressed != down && lv_indev_get_mode(pointer) == LV_INDEV_MODE_TIMER) {
-        lv_timer_set_period(lv_indev_get_read_timer(pointer), pressed ? CONTACT_MS : IDLE_MS);
+    /* Read often under a finger, less often without one, seldom in the dark. */
+    uint32_t wanted = touched ? CONTACT_MS : atomic_load(&asleep) == 2 ? DARK_MS : IDLE_MS;
+    if (wanted != period && lv_indev_get_mode(pointer) == LV_INDEV_MODE_TIMER) {
+        lv_timer_set_period(lv_indev_get_read_timer(pointer), wanted);
+        period = wanted;
     }
     down = pressed;
     // A page that follows the finger needs every sample; LVGL only reports
@@ -74,7 +82,7 @@ void ui_configure_touch(lv_indev_t *pointer)
     lv_indev_set_scroll_throw(pointer, 14);
     lv_indev_set_long_press_time(pointer, 550);
     if (lv_indev_get_mode(pointer) == LV_INDEV_MODE_TIMER)
-        lv_timer_set_period(lv_indev_get_read_timer(pointer), IDLE_MS);
+        lv_timer_set_period(lv_indev_get_read_timer(pointer), period = IDLE_MS);
     lv_indev_set_read_cb(pointer, sample);
 }
 
@@ -108,7 +116,7 @@ bool ui_check_pointer_idle(lv_indev_t *pointer)
 static bool check_stroke(lv_indev_t *pointer, lv_point_t from, lv_point_t to, bool dimmed)
 {
     if(!ui_check_pointer_idle(pointer))return false;
-    bool really=atomic_exchange(&asleep,dimmed);
+    int really=atomic_exchange(&asleep,dimmed);
     lv_indev_read_cb_t original=read_pointer;
     lv_point_t previous;
     lv_indev_get_point(pointer,&previous);

@@ -1,4 +1,5 @@
 #include "board.h"
+#include "esp_timer.h"
 #include <time.h>
 #include "sd_card.h"
 #include "esp_lcd_ili9341.h"
@@ -94,6 +95,8 @@ static esp_err_t init_e_panel(esp_lcd_panel_io_handle_t io)
 }
 
 enum { STRIP_LINES = 48 };
+static uint32_t milliseconds(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+static esp_lcd_panel_handle_t lcd_panel;
 /* Asked while a strip is being sent: does the same frame have another? */
 static bool more_strips(void)
 {
@@ -106,7 +109,14 @@ esp_err_t board_init(void)
     const char *tag = "board";
     lvgl_port_cfg_t cfg = ESP_LVGL_PORT_INIT_CONFIG();
     cfg.task_affinity = 1;
+    /* LVGL reads the time itself (below). The port's own tick, a timer every
+       5 ms, would wake the processor 200 times a second and never let it
+       sleep, so it is set to once an hour. */
+    cfg.timer_period_ms = 3600000;
     ESP_RETURN_ON_ERROR(lvgl_port_init(&cfg), tag, "LVGL task");
+    if (!board_display_lock(0)) return ESP_ERR_TIMEOUT;
+    lv_tick_set_cb(milliseconds);
+    board_display_unlock();
     pin_mutex = xSemaphoreCreateMutex();
     if (!pin_mutex) return ESP_ERR_NO_MEM;
     // Set both chip-select output latches high before switching on socket power.
@@ -145,6 +155,7 @@ esp_err_t board_init(void)
     ESP_LOGI(tag, "Touch firmware 0x%02x, LCD %s", panel_id,
              panel_id == 0x12 ? "ILI9342E" : panel_id == 0x10 ? "ILI9342C" : "unidentified (default sequence)");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(panel, true), tag, "LCD enable");
+    lcd_panel = panel;
     const lvgl_port_display_cfg_t display_cfg = {
         .panel_handle = panel, .io_handle = io, .hres = BSP_LCD_H_RES, .vres = BSP_LCD_V_RES,
         /* Two strips of STRIP_LINES lines: one goes to the panel while the
@@ -159,8 +170,28 @@ esp_err_t board_init(void)
     lv_indev_t *pointer = daylight_add_touch(display, touch);
     board_display_unlock();
     if (!pointer) return ESP_FAIL;
+    /* In light sleep the SDK lets every pin go, which is right for unused
+       inputs. These keep what they drive: both chip selects stay high, the
+       panel and the audio parts see steady lines, and the I2C bus stays released. */
+    static const gpio_num_t steady[] = {
+        BSP_LCD_CS, BSP_SD_SPI_CS, BSP_LCD_PCLK, BSP_LCD_MOSI, BSP_LCD_DC, BSP_I2C_SCL, BSP_I2C_SDA,
+        BSP_I2S_SCLK, BSP_I2S_MCLK, BSP_I2S_LCLK, BSP_I2S_DOUT, BSP_I2S_DSIN,
+    };
+    for (unsigned i = 0; i < sizeof(steady) / sizeof(steady[0]); ++i) gpio_sleep_sel_dis(steady[i]);
     sd_card_monitor_start();
     return ESP_OK;
+}
+
+void board_display_power(bool on)
+{
+    if (!lcd_panel) return;
+    if (on) {
+        esp_lcd_panel_disp_sleep(lcd_panel, false);
+        esp_lcd_panel_disp_on_off(lcd_panel, true);
+    } else {
+        esp_lcd_panel_disp_on_off(lcd_panel, false);
+        esp_lcd_panel_disp_sleep(lcd_panel, true);
+    }
 }
 
 bool board_display_lock(uint32_t timeout_ms) { return bsp_display_lock(timeout_ms); }

@@ -14,6 +14,7 @@
 #include "store.h"
 #include "ui.h"
 #include "touch_input.h"
+#include "standby.h"
 #if DAYLIGHT_STAGE >= 4
 #include "ble_service.h"
 #endif
@@ -186,7 +187,8 @@ void app_main(void)
     power_key_ready = board_power_key_init();
     model.view.power = board_get_power();
     model.view.heap_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024);
-    board_set_brightness(model.view.brightness);
+    standby_init();
+    standby_show(SCREEN_LIT, model.view.brightness);
     if (board_display_lock(0)) {
         lv_indev_t *touch = lv_indev_get_next(NULL);
         if (touch) {
@@ -213,18 +215,24 @@ void app_main(void)
     wf_resume();
 #endif
     ESP_LOGI("daylight", "Ready: display and touch initialized, UI active");
-    int last_light = model.view.brightness;
     bool pending_key = false;
     uint64_t next_key = 0, next_refresh = 0;
     uint64_t stats_due = now + 5000;
     for (;;) {
         input_t input;
         bool dirty = false;
-        unsigned poll_ms = model.view.memo_state != MEMO_IDLE || (power_key_ready && last_light > 8) ? 180 : 750;
         /* Sleep until a touch, a USB command or a service event arrives, or
-           until the power key or the clock is due. */
-        if (events_pending()) poll_ms = 15;
-        bool have_input = xQueueReceive(inputs, &input, pdMS_TO_TICKS(poll_ms)) == pdTRUE;
+           until the next thing is due: the power key (asked less often the
+           darker the display), a setting waiting to be written, the next pass. */
+        now = millis();
+        uint64_t due = next_refresh;
+        if (power_key_ready && next_key < due) due = next_key;
+        if (settings_waiting() && now + 400 < due) due = now + 400;
+        uint64_t test = standby_test_until();
+        if (test && test < due) due = test;
+        if (events_pending() && now + 15 < due) due = now + 15;
+        uint32_t wait = due > now ? (uint32_t)(due - now) : 0;
+        bool have_input = xQueueReceive(inputs, &input, wait ? pdMS_TO_TICKS(wait < 10 ? 10 : wait) : 0) == pdTRUE;
         now = millis();
         if (have_input && input.wake) {
             atomic_store(&wake_queued, false);
@@ -237,10 +245,13 @@ void app_main(void)
         }
         if (power_key_ready && now >= next_key) {
             if (board_take_power_click()) { pending_key = true; ++power_clicks; }
-            next_key = now + 100;
+            screen_state_t lit = standby_screen();
+            next_key = now + (lit == SCREEN_OFF ? 500 : lit == SCREEN_DIM ? 300 : 180);
+            standby_count_pass(true);
         }
-        if (!have_input && !pending_key && !atomic_exchange(&brighten, false) && now < next_refresh) continue;
-        next_refresh = now + (model.view.memo_state == MEMO_IDLE ? 1000 : 250);
+        bool tested = test && now >= test;
+        if (!have_input && !pending_key && !tested && !atomic_exchange(&brighten, false) && now < next_refresh) continue;
+        standby_count_pass(false);
         update_clock(now, false);
         // Account for an expiration before applying any simultaneous input.
         bool finished = model_tick(&model, now);
@@ -259,17 +270,36 @@ void app_main(void)
             stats_due = now + 5000;
         }
         memos_status(&model.view);
+        bool audio = model.view.memo_state != MEMO_IDLE, timing = model.view.focus_state == FOCUS_RUNNING;
         if (board_display_lock(50)) {
-            if (finished || alarm || pending_key) lv_display_trigger_activity(NULL);
-            if (pending_key) { ui_system_button(); pending_key = false; }
+            if (finished || alarm || pending_key || tested) lv_display_trigger_activity(NULL);
+            /* From a dark display the key only brings the light back. */
+            if (pending_key && standby_screen() != SCREEN_OFF) ui_system_button();
+            pending_key = false;
             uint32_t inactive = lv_display_get_inactive_time(NULL);
             ui_render(&model.view);
             board_display_unlock();
-            bool dim = model.view.auto_dim && inactive >= 60000 && !model.view.alarm_ringing;
-            int light = dim ? 8 : model.view.brightness;
-            if (light != last_light) { board_set_brightness(light); last_light = light; }
-            /* While dimmed, the first touch only brings the light back. */
-            ui_touch_set_asleep(dim);
+            bool forced = standby_test_until() != 0;
+            screen_state_t want = forced ? SCREEN_OFF :
+                standby_want(model.view.auto_dim, inactive, model.view.alarm_ringing, audio || timing);
+            standby_show(want, model.view.brightness);
+            /* Between passes the processor may sleep: display off, no charger. */
+            bool quiet = !audio;
+#if DAYLIGHT_STAGE >= 4
+            quiet = quiet && dl_radio_owner() == DL_RADIO_FREE;
+#else
+            quiet = false;
+#endif
+            standby_allow_sleep(want == SCREEN_OFF && quiet &&
+                                (model.view.power.source == POWER_BATTERY || (forced && standby_test_sleeps())));
+            uint32_t finish = timing && model.deadline_ms > now ? (uint32_t)(model.deadline_ms - now) : 0;
+            uint32_t wait_ms = standby_refresh_ms(want, audio, model.view.alarm_ringing, timing,
+                                                  model.view.clock_valid ? model.view.second : -1, finish);
+            next_refresh = now + wait_ms;
+            if (stats_due < next_refresh) next_refresh = stats_due;
+        } else {
+            /* The display was busy: come back soon, the light may be waiting. */
+            next_refresh = now + 100;
         }
     }
 }

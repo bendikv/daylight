@@ -1,4 +1,5 @@
 #include "console.h"
+#include "standby.h"
 #include "settings.h"
 #include "worker.h"
 #include "events.h"
@@ -233,6 +234,15 @@ static void interpret(const char *line)
             board_display_unlock();
         }
         printf("DL CHECK %s %s\n",ok?"ok":"failed",msg);
+    } else if (!strncmp(line,"standby",7) && (!line[7] || line[7]==' ')) {
+        /* "standby": what the display and the processor have been doing.
+           "standby N": display off for N seconds. "standby N sleep": and let
+           the processor sleep although USB is connected, which drops the
+           connection until the test is over. */
+        char msg[220];unsigned seconds=0;char word[8]="";
+        int given=sscanf(line+7,"%u %7s",&seconds,word);
+        if(given>=1 && !standby_test(seconds,!strcmp(word,"sleep")))puts("DL ERR Use: standby, standby N or standby N sleep (1 to 120 s)");
+        else{standby_report(msg,sizeof(msg));printf("DL STANDBY %s\n",msg);}
     } else if (!strcmp(line,"check system")) {
         /* The shared parts: UI kit, events, worker and settings store. The
            display lock keeps the UI thread out while their callbacks run. */

@@ -1,4 +1,5 @@
 #include "model.h"
+#include "standby.h"
 
 #include <assert.h>
 #include <limits.h>
@@ -208,8 +209,36 @@ static void reorder_apps(void)
     }
 }
 
+static void display_standby(void)
+{
+    /* Lit for a minute, dim until five, then off. */
+    assert(standby_want(true, 0, false, false) == SCREEN_LIT);
+    assert(standby_want(true, 59999, false, false) == SCREEN_LIT);
+    assert(standby_want(true, 60000, false, false) == SCREEN_DIM);
+    assert(standby_want(true, 299999, false, false) == SCREEN_DIM);
+    assert(standby_want(true, 300000, false, false) == SCREEN_OFF);
+    /* A running timer or a recording keeps the display at dim. */
+    assert(standby_want(true, 3600000, false, true) == SCREEN_DIM);
+    /* An alarm lights it; with Auto-dim off it never changes. */
+    assert(standby_want(true, 3600000, true, false) == SCREEN_LIT);
+    assert(standby_want(false, 3600000, false, false) == SCREEN_LIT);
+    /* A lit display is brought up to date every second, audio four times a second. */
+    assert(standby_refresh_ms(SCREEN_LIT, false, false, false, 10, 0) == 1000);
+    assert(standby_refresh_ms(SCREEN_OFF, true, false, false, 10, 0) == 250);
+    assert(standby_refresh_ms(SCREEN_DIM, false, true, false, 10, 0) == 1000);
+    /* A dimmed countdown still ticks; in the dark only its end matters. */
+    assert(standby_refresh_ms(SCREEN_DIM, false, false, true, 10, 90000) == 1000);
+    assert(standby_refresh_ms(SCREEN_OFF, false, false, true, 10, 20000) == 20010);
+    /* Otherwise the next pass is when the minute changes. */
+    assert(standby_refresh_ms(SCREEN_DIM, false, false, false, 10, 0) == 50030);
+    assert(standby_refresh_ms(SCREEN_OFF, false, false, false, 59, 0) == 1030);
+    assert(standby_refresh_ms(SCREEN_OFF, false, false, false, -1, 0) == 5000);
+    assert(standby_refresh_ms(SCREEN_OFF, false, false, true, 30, 5) == 50);
+}
+
 int main(void)
 {
+    display_standby();
     countdown();
     recommendation_and_overdue_completion();
     clock_and_preferences();
@@ -217,6 +246,6 @@ int main(void)
     local_habit_learning();
     power_telemetry();
     reorder_apps();
-    puts("Timer, clock, preferences, alarms, app reordering, local learning and power decoding passed.");
+    puts("Timer, clock, preferences, alarms, app reordering, local learning, power decoding and display standby passed.");
     return 0;
 }

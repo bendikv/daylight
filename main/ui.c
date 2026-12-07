@@ -813,8 +813,8 @@ static void settings_page(void)
 
     lv_obj_t *dimmer = box(ui.screen, 12, 100, 296, 41, KIT_PANEL, 10);
     clickable(dimmer, ACT_DIM_TOGGLE);
-    label(dimmer, 11, 3, "Auto-dim display", body_font, KIT_PAPER);
-    label(dimmer, 11, 24, "AFTER 1 MINUTE IDLE", small_font, KIT_MUTED);
+    label(dimmer, 11, 3, "Dim and turn off", body_font, KIT_PAPER);
+    label(dimmer, 11, 24, "DIMS AFTER 1 MIN, OFF AFTER 5", small_font, KIT_MUTED);
     ui.secondary = label(dimmer, 0, 0, "", body_font, KIT_SKY);
     lv_obj_align(ui.secondary, LV_ALIGN_RIGHT_MID, -12, 0);
 

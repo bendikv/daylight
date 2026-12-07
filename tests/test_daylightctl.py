@@ -236,6 +236,14 @@ class ScreenTest(unittest.TestCase):
             with self.subTest(words=words), self.assertRaises(SystemExit):
                 self.run_cli(words, reply)
 
+    def test_standby_commands(self):
+        self.assertEqual(self.run_cli(["standby"], b"DL STANDBY screen=lit offs=0\n"), (0, "standby", "STANDBY screen=lit offs=0\n"))
+        self.assertEqual(self.run_cli(["standby", "20", "sleep"], b"DL STANDBY screen=lit\n")[1], "standby 20 sleep")
+        for words, reply in ((["standby", "soon"], b""), (["standby", "5", "nap"], b""), (["standby", "500"], b"DL ERR Use: standby\n")):
+            with self.subTest(words=words), self.assertRaises(SystemExit):
+                self.run_cli(words, reply)
+
+
 
 if __name__ == "__main__":
     unittest.main()

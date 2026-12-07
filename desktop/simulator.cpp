@@ -1287,7 +1287,7 @@ void screenshots(const std::filesystem::path &directory)
     expect_text("Set time");
     tap(27, 21);
     open_settings();
-    expect_text("Auto-dim display");
+    expect_text("Dim and turn off");
     check_power_readings(true);
     int initial_brightness = model.view.brightness;
     tap_label("Brightness");tap_label("20%");

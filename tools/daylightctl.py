@@ -256,6 +256,8 @@ def main(argv=None):
     many.add_argument("--ignore", type=area_arg, action="append", default=None, metavar="X,Y,W,H",
                       help="An area left out; by default the right of the header with the status icons, 220,0,100,42")
     many.add_argument("--strict", action="store_true", help="Fail when any screen differs")
+    idle = actions.add_parser("standby", help="Report display and sleep counters, or turn the display off for N seconds ('N sleep' also lets the processor sleep, dropping USB meanwhile)")
+    idle.add_argument("words", nargs="*")
     perf = actions.add_parser("perf", help="Report drawing times and memory: no words, 'bench', 'swipe', or 'open ID'")
     perf.add_argument("words", nargs="*")
     actions.add_parser("list", help="List saved recordings")
@@ -348,6 +350,14 @@ def main(argv=None):
                 print(f"SCREENS same={same} of={len(pictures)}")
                 if args.strict and same != len(pictures):
                     raise DeviceError("Some screens do not match the expected pictures.")
+            elif args.action == "standby":
+                command = " ".join(["standby"] + args.words)
+                if not re.fullmatch(r"standby( [0-9]{1,3}( sleep)?)?", command):
+                    raise DeviceError("Use: standby, standby N, or standby N sleep.")
+                reply = next(request(port, command))
+                if not reply.startswith("STANDBY "):
+                    raise DeviceError("Unexpected standby reply.")
+                print(reply)
             elif args.action == "perf":
                 command = " ".join(["perf"] + args.words)
                 if not re.fullmatch(r"perf( bench| swipe| open [0-9]{1,3})?", command):

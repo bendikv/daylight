@@ -1,0 +1,112 @@
+#include "standby.h"
+#include "board.h"
+#include "touch_input.h"
+#include "esp_pm.h"
+#include "esp_timer.h"
+#include <stdatomic.h>
+#include <stdio.h>
+
+static screen_state_t screen = SCREEN_LIT;
+static int shown_light = -1;
+static esp_pm_lock_handle_t awake;
+static bool sleeping_allowed;
+static atomic_uint_fast32_t sleeps, passes, key_polls, offs;
+static atomic_uint_fast64_t slept_us, test_until;
+static atomic_bool test_sleeps;
+static uint64_t counted_from;
+
+static uint64_t millis(void) { return (uint64_t)esp_timer_get_time() / 1000; }
+
+#if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
+static esp_err_t left_sleep(int64_t slept, void *arg)
+{
+    (void)arg;
+    atomic_fetch_add(&sleeps, 1);
+    if (slept > 0) atomic_fetch_add(&slept_us, (uint64_t)slept);
+    return ESP_OK;
+}
+#endif
+
+void standby_init(void)
+{
+    /* Full speed while a task runs, 40 MHz while idle, and light sleep when
+       nothing holds the lock below. The lock is held from the start. */
+    esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "display", &awake);
+    if (awake) esp_pm_lock_acquire(awake);
+    const esp_pm_config_t plan = {.max_freq_mhz = 240, .min_freq_mhz = 40, .light_sleep_enable = awake != NULL};
+    esp_pm_configure(&plan);
+#if CONFIG_PM_LIGHT_SLEEP_CALLBACKS
+    esp_pm_sleep_cbs_register_config_t callbacks = {.exit_cb = left_sleep};
+    esp_pm_light_sleep_register_cbs(&callbacks);
+#endif
+    counted_from = millis();
+}
+
+screen_state_t standby_screen(void) { return screen; }
+
+void standby_show(screen_state_t state, int brightness)
+{
+    int light = state == SCREEN_OFF ? 0 : state == SCREEN_DIM ? 8 : brightness;
+    if (state == screen && light == shown_light) return;
+    if (state == SCREEN_OFF) {
+        board_set_brightness(0);
+        board_display_power(false);
+        atomic_fetch_add(&offs, 1);
+    } else {
+        if (screen == SCREEN_OFF) board_display_power(true);
+        board_set_brightness(light);
+    }
+    shown_light = light;
+    screen = state;
+    /* While not lit, the first touch only brings the light back. */
+    ui_touch_set_asleep(state == SCREEN_LIT ? 0 : state == SCREEN_DIM ? 1 : 2);
+}
+
+void standby_allow_sleep(bool allow)
+{
+    if (!awake || allow == sleeping_allowed) return;
+    sleeping_allowed = allow;
+    if (allow) esp_pm_lock_release(awake);
+    else esp_pm_lock_acquire(awake);
+}
+
+void standby_count_pass(bool key_poll)
+{
+    atomic_fetch_add(key_poll ? &key_polls : &passes, 1);
+}
+
+bool standby_test(unsigned seconds, bool sleep)
+{
+    if (seconds < 1 || seconds > 120) return false;
+    atomic_store(&sleeps, 0);
+    atomic_store(&slept_us, 0);
+    atomic_store(&passes, 0);
+    atomic_store(&key_polls, 0);
+    ui_touch_polls(true);
+    counted_from = millis();
+    atomic_store(&test_sleeps, sleep);
+    atomic_store(&test_until, millis() + (uint64_t)seconds * 1000);
+    return true;
+}
+
+uint64_t standby_test_until(void)
+{
+    uint64_t until = atomic_load(&test_until);
+    if (until && millis() >= until) {
+        atomic_store(&test_until, 0);
+        atomic_store(&test_sleeps, false);
+        until = 0;
+    }
+    return until;
+}
+
+bool standby_test_sleeps(void) { return atomic_load(&test_sleeps); }
+
+void standby_report(char *out, size_t capacity)
+{
+    static const char *const names[] = {"lit", "dim", "off"};
+    snprintf(out, capacity, "screen=%s offs=%lu sleep_allowed=%d over_ms=%llu passes=%lu key_polls=%lu touch_polls=%u sleeps=%lu slept_ms=%llu",
+             names[screen], (unsigned long)atomic_load(&offs), sleeping_allowed, (unsigned long long)(millis() - counted_from),
+             (unsigned long)atomic_load(&passes), (unsigned long)atomic_load(&key_polls), ui_touch_polls(false),
+             (unsigned long)atomic_load(&sleeps), (unsigned long long)(atomic_load(&slept_us) / 1000));
+}

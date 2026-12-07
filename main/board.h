@@ -11,6 +11,9 @@ void board_pin_unlock(void);
 bool board_display_lock(uint32_t timeout_ms);
 void board_display_unlock(void);
 void board_set_brightness(int percent);
+/* Puts the panel to sleep or wakes it. Its picture is kept, and drawing goes
+   on into its memory while it sleeps. Waking takes 120 ms. */
+void board_display_power(bool on);
 power_state_t board_get_power(void);
 // Initialize once after board_init. Poll from one task for completed PWR clicks.
 bool board_power_key_init(void);
