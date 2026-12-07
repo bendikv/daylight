@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "abi": 1,
+  "id": "org.example.counter",
+  "title": "Pocket Counter",
+  "version": "1.0.0",
+  "entry": "main.wasm",
+  "sha256": "5294c7434f777f14b640cd9e9eea0cdee7e588de2acfc0e5c7f9a4c653015144",
+  "max_pages": 1,
+  "permissions": []
+}
