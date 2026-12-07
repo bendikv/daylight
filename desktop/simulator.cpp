@@ -1039,6 +1039,48 @@ void test_notices(const std::filesystem::path &directory)
     std::puts("Notices passed: shown, replaced, timed out, pressed through, held back by the keyboard; working line for long jobs only.");
 }
 
+// The fonts draw Western European and Cyrillic text, and say what they cannot draw.
+void test_letters(const std::filesystem::path &directory)
+{
+    expect(pixel_font_has('A') && pixel_font_has(0xE9) && pixel_font_has(0x416) && pixel_font_has(0x457) &&
+           pixel_font_has(0x491) && pixel_font_has(0x20AC) && pixel_font_has(0x2026),"The fonts have Latin-1, Cyrillic and common punctuation");
+    expect(!pixel_font_has(0x65E5) && !pixel_font_has(0x1F600) && !pixel_font_has(0x402) && !pixel_font_has(7),
+           "The fonts say what they do not have");
+    // A word is as wide as its letters: each glyph's columns and one of space, at the font's scale.
+    lv_point_t size;
+    lv_text_get_size(&size,"\xD0\x96\xD1\x83\xD0\xBA",&day_pixel_small,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+    expect(size.x==8+5+5,"Cyrillic letters are measured: 7, 4 and 4 columns");
+    lv_text_get_size(&size,"caf\xC3\xA9",&day_pixel_body,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+    lv_point_t plain;
+    lv_text_get_size(&plain,"cafe",&day_pixel_body,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+    expect(size.x==plain.x && size.x==38,"An accented letter is as wide as the plain one");
+    char cleaned[32];
+    const uint8_t mixed[]="\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD1\x96\xD1\x82 \xE6\x97\xA5\xC3\x28\x80\x80";
+    size_t wrote=pixel_font_clean(mixed,sizeof(mixed)-1,cleaned,sizeof(cleaned));
+    expect(!std::strcmp(cleaned,"\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD1\x96\xD1\x82 ??(?") && wrote==17,
+           "Unknown characters and broken bytes become one mark each");
+    uint32_t code=0;
+    expect(pixel_font_next((const uint8_t *)"\xC0\xAF",2,&code)==0 && pixel_font_next((const uint8_t *)"\xED\xA0\x80",3,&code)==0 &&
+           pixel_font_next((const uint8_t *)"\xE2\x82\xAC",3,&code)==3 && code==0x20AC && pixel_font_next((const uint8_t *)"\xE2\x82",2,&code)==0,
+           "Only well-formed UTF-8 is read");
+    // A page of it, to look at.
+    lv_obj_t *page=kit_box(lv_layer_top(),0,0,320,240,KIT_INK);
+    kit_label(page,8,6,"Привіт, світе!",&day_pixel_title,KIT_PAPER);
+    kit_label(page,8,38,"АБВГҐДЕЄЁЖЗИІЇЙКЛМН",&day_pixel_body,KIT_PAPER);
+    kit_label(page,8,58,"ОПРСТУЎФХЦЧШЩЪЫЬЭЮЯ",&day_pixel_body,KIT_PAPER);
+    kit_label(page,8,80,"абвгґдеєёжзиіїйклмнопрс",&day_pixel_body,KIT_PAPER);
+    kit_label(page,8,100,"туўфхцчшщъыьэюя  № 5 — 20 €",&day_pixel_body,KIT_PAPER);
+    kit_label(page,8,124,"Заметки за июнь.txt   Домашній Wi-Fi   Навушники Олі",&day_pixel_small,KIT_MUTED);
+    kit_label(page,8,144,"À la carte: crème brûlée, naïve",&day_pixel_body,KIT_PAPER);
+    kit_label(page,8,164,"Größe Äpfel, señor, år, ça, São",&day_pixel_body,KIT_PAPER);
+    kit_label(page,8,186,"ÉÈÊË ÖÜÅÆØ æøþð ¿¡ £¥§©® ±×÷ ½",&day_pixel_body,KIT_PAPER);
+    kit_label(page,8,212,"àáâãäå èéêë ìíîï òóôõö ùúûü ýÿ 23°C «ok» “ok” …",&day_pixel_small,KIT_MUTED);
+    lv_obj_update_layout(page);step(40);
+    save_png(directory/"letters.png");
+    lv_obj_delete(page);step(40);
+    std::puts("Letters passed: Latin-1 and Cyrillic are measured and drawn, unknown and broken text is marked.");
+}
+
 void test_status_icons(const std::filesystem::path &directory)
 {
     enum { OFF = 0x5574A8, IDLE = 0x94B0FF, PAPER = 0xFCFFFF, YELLOW = 0xFFEB58, INK = 0x060810 };
@@ -1485,6 +1527,7 @@ void screenshots(const std::filesystem::path &directory)
     test_in_place();
     test_gestures(directory);
     test_notices(directory);
+    test_letters(directory);
     inspect_editors(directory);
     utility_workflows();
     bluetooth_workflow(directory);

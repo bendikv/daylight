@@ -3,11 +3,14 @@
 #include <string.h>
 
 /* Each row is a right-aligned bit mask. The width column also supplies the
- * proportional advance. Figures deliberately share their width for stable clocks. */
+ * proportional advance. Figures deliberately share their width for stable clocks.
+ * In the tables beyond ASCII, DROP in the width marks a glyph drawn one row
+ * lower, for a tail below the line. */
 typedef struct {
     uint8_t width;
     uint8_t rows[7];
 } glyph_t;
+enum { DROP = 0x80, WIDTH = 0x0f };
 
 static const glyph_t glyphs[95] = {
     [' ' - ' '] = {3, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
@@ -107,6 +110,78 @@ static const glyph_t glyphs[95] = {
     ['~' - ' '] = {5, {0x00, 0x00, 0x00, 0x09, 0x16, 0x00, 0x00}},
 };
 
+#include "pixel_glyphs.inc"
+
+/* Every glyph has a number: ASCII first, then the tables in pixel_glyphs.inc. */
+enum {
+    ASCII_COUNT = 95, LATIN1_FIRST = 0xA0, LATIN1_COUNT = 96, CYRILLIC_FIRST = 0x400, CYRILLIC_COUNT = 96,
+    EXTRA_COUNT = sizeof(extras) / sizeof(extras[0])
+};
+static const glyph_t *glyph_at(unsigned index)
+{
+    if (index < ASCII_COUNT) return &glyphs[index];
+    index -= ASCII_COUNT;
+    if (index < LATIN1_COUNT) return &latin1[index];
+    index -= LATIN1_COUNT;
+    if (index < CYRILLIC_COUNT) return &cyrillic[index];
+    index -= CYRILLIC_COUNT;
+    return index < EXTRA_COUNT ? &extras[index].glyph : &glyphs['?' - ' '];
+}
+/* The glyph's number, or -1 when the fonts have none for this character. */
+static int number_of(uint32_t code)
+{
+    if (code >= 32 && code <= 126) return (int)(code - 32);
+    int index = -1;
+    if (code >= LATIN1_FIRST && code < LATIN1_FIRST + LATIN1_COUNT) index = ASCII_COUNT + (int)(code - LATIN1_FIRST);
+    else if (code >= CYRILLIC_FIRST && code < CYRILLIC_FIRST + CYRILLIC_COUNT)
+        index = ASCII_COUNT + LATIN1_COUNT + (int)(code - CYRILLIC_FIRST);
+    else for (unsigned i = 0; i < EXTRA_COUNT; ++i)
+        if (extras[i].code == code) index = ASCII_COUNT + LATIN1_COUNT + CYRILLIC_COUNT + (int)i;
+    return index >= 0 && (glyph_at((unsigned)index)->width & WIDTH) ? index : -1;
+}
+bool pixel_font_has(uint32_t code) { return number_of(code) >= 0; }
+
+size_t pixel_font_next(const uint8_t *raw, size_t length, uint32_t *code)
+{
+    if (!length) return 0;
+    uint8_t lead = raw[0];
+    size_t more = lead < 0x80 ? 0 : lead >= 0xC2 && lead < 0xE0 ? 1 : lead >= 0xE0 && lead < 0xF0 ? 2 : lead >= 0xF0 && lead < 0xF5 ? 3 : 4;
+    if (more == 4 || more >= length) return 0;
+    uint32_t value = more == 0 ? lead : more == 1 ? lead & 0x1fu : more == 2 ? lead & 0x0fu : lead & 0x07u;
+    for (size_t k = 1; k <= more; ++k) {
+        if ((raw[k] & 0xC0) != 0x80) return 0;
+        value = value << 6 | (raw[k] & 0x3fu);
+    }
+    /* The shortest form only, and no halves of a UTF-16 pair. */
+    static const uint32_t least[] = {0, 0x80, 0x800, 0x10000};
+    if (value < least[more] || value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) return 0;
+    if (code) *code = value;
+    return more + 1;
+}
+size_t pixel_font_clean(const uint8_t *raw, size_t length, char *out, size_t capacity)
+{
+    size_t used = 0;
+    if (!capacity) return 0;
+    for (size_t i = 0; i < length && raw[i];) {
+        uint32_t code = 0;
+        size_t size = pixel_font_next(raw + i, length - i, &code);
+        bool known = size && pixel_font_has(code);
+        size_t need = known ? size : 1;
+        if (used + need >= capacity) break;
+        if (known) memcpy(out + used, raw + i, size);
+        else out[used] = '?';
+        used += need;
+        if (size) i += size;
+        else {
+            /* A stray byte: one mark for it and for any continuation bytes after it. */
+            ++i;
+            while (i < length && (raw[i] & 0xC0) == 0x80) ++i;
+        }
+    }
+    out[used] = 0;
+    return used;
+}
+
 typedef struct {
     uint8_t scale_x, scale_y;
 } pixel_size_t;
@@ -116,15 +191,19 @@ static const pixel_size_t small = {1, 1}, body = {2, 2}, title = {2, 3}, clock_s
 static bool describe(const lv_font_t *font, lv_font_glyph_dsc_t *out, uint32_t code, uint32_t next)
 {
     (void)next;
-    if (code < 32 || code > 126) return false;
-    const glyph_t *glyph = &glyphs[code - 32];
+    int index = number_of(code);
+    if (index < 0) return false;
+    const glyph_t *glyph = glyph_at((unsigned)index);
     const pixel_size_t *size = font->dsc;
-    out->gid.index = code - 32;
-    out->adv_w = (glyph->width + 1) * size->scale_x;
-    out->box_w = code == ' ' ? 0 : glyph->width * size->scale_x;
-    out->box_h = code == ' ' ? 0 : 7 * size->scale_y;
+    unsigned width = glyph->width & WIDTH;
+    bool blank = code == ' ' || code == 0xA0;
+    bool drop = glyph->width & DROP || (code < 127 && strchr("gjpqy", (int)code));
+    out->gid.index = (uint32_t)index;
+    out->adv_w = (width + 1) * size->scale_x;
+    out->box_w = blank ? 0 : width * size->scale_x;
+    out->box_h = blank ? 0 : 7 * size->scale_y;
     out->ofs_x = 0;
-    out->ofs_y = strchr("gjpqy", (int)code) ? -(int)size->scale_y : 0;
+    out->ofs_y = drop ? -(int)size->scale_y : 0;
     out->stride = 0;
     out->format = LV_FONT_GLYPH_FORMAT_A8;
     out->is_placeholder = 0;
@@ -135,13 +214,14 @@ static const void *rasterize(lv_font_glyph_dsc_t *dsc, lv_draw_buf_t *draw_buf)
 {
     if (!draw_buf || !dsc->box_w || !dsc->box_h) return NULL;
     const pixel_size_t *size = dsc->resolved_font->dsc;
-    const glyph_t *glyph = &glyphs[dsc->gid.index];
+    const glyph_t *glyph = glyph_at(dsc->gid.index);
+    const unsigned width = glyph->width & WIDTH;
     uint8_t *dest = draw_buf->data;
     const unsigned stride = draw_buf->header.stride;
     for (unsigned row = 0; row < 7; ++row) {
         /* Stamp each horizontal pixel run, then reuse the row for vertical scaling. */
-        for (unsigned col = 0; col < glyph->width; ++col) {
-            int ink = glyph->rows[row] & (1u << (glyph->width - col - 1));
+        for (unsigned col = 0; col < width; ++col) {
+            int ink = glyph->rows[row] & (1u << (width - col - 1));
             memset(dest + col * size->scale_x, ink ? 255 : 0, size->scale_x);
         }
         for (unsigned repeat = 1; repeat < size->scale_y; ++repeat) {

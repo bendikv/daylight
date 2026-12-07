@@ -238,7 +238,8 @@ class ScreenTest(unittest.TestCase):
 
     def test_notice_command(self):
         self.assertEqual(self.run_cli(["notice", "!Battery 15%"], b"DL NOTICE shown\n"), (0, "notice !Battery 15%", "NOTICE shown\n"))
-        for text in ("", "x" * 61, "caf\u00e9"):
+        self.assertEqual(self.run_cli(["notice", "\u041f\u0440\u0438\u0432\u0456\u0442"], b"DL NOTICE shown\n")[0], 0)
+        for text in ("", "x" * 61, "\u0416" * 31, "two\nlines"):
             with self.subTest(text=text), self.assertRaises(SystemExit):
                 self.run_cli(["notice", text], b"")
 

@@ -106,17 +106,23 @@ static void footer(int y)
 {
     text(ui.parent, 9, y, ui.feedback[0] ? ui.feedback : ui.view.notice, true, KIT_YELLOW);
 }
+/* A network's name is 32 bytes of anything. What the fonts can draw is shown
+   as it is; any other byte is shown as its number, so two networks never look alike. */
 static void display_name(char *out, size_t cap, const char *ssid)
 {
-    size_t end = 0;
-    for (size_t i = 0; ssid[i] && end + 1 < cap; ++i) {
-        unsigned c = (unsigned char)ssid[i];
-        if (c >= 32 && c <= 126 && c != '\\')
-            out[end++] = (char)c;
-        else {
-            if (end + 4 >= cap)
-                break;
-            end += (size_t)snprintf(out + end, cap - end, "\\x%02X", c);
+    size_t end = 0, length = strlen(ssid);
+    for (size_t i = 0; i < length;) {
+        uint32_t code = 0;
+        size_t size = pixel_font_next((const uint8_t *)ssid + i, length - i, &code);
+        if (size && code >= 32 && code != '\\' && pixel_font_has(code)) {
+            if (end + size >= cap) break;
+            memcpy(out + end, ssid + i, size);
+            end += size;
+            i += size;
+        } else {
+            if (end + 4 >= cap) break;
+            end += (size_t)snprintf(out + end, cap - end, "\\x%02X", (unsigned char)ssid[i]);
+            ++i;
         }
     }
     out[end] = 0;

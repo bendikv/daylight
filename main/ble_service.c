@@ -1,4 +1,5 @@
 #include "ble_service.h"
+#include "pixel_font.h"
 #include "events.h"
 
 #include <ctype.h>
@@ -118,18 +119,8 @@ int dl_ble_parse_value(const char *text, uint8_t *out, size_t capacity)
 }
 void dl_ble_clean_name(const uint8_t *raw, size_t length, char *out, size_t capacity)
 {
-    size_t used = 0;
-    for (size_t i = 0; i < length && raw[i] && used + 1 < capacity; ++i) {
-        uint8_t c = raw[i];
-        if (c >= 32 && c <= 126) out[used++] = (char)c;
-        else if (c >= 0xC0) {
-            // One mark for a whole UTF-8 character; its other bytes are skipped below.
-            bool quote = c == 0xE2 && i + 2 < length && raw[i + 1] == 0x80 && (raw[i + 2] == 0x98 || raw[i + 2] == 0x99);
-            out[used++] = quote ? '\'' : '?';
-        }
-    }
-    while (used && out[used - 1] == ' ') --used;
-    if (capacity) out[used] = 0;
+    size_t used = pixel_font_clean(raw, length, out, capacity);
+    while (used && out[used - 1] == ' ') out[--used] = 0;
 }
 bool ble_selftest(char *message, size_t capacity)
 {
@@ -151,7 +142,13 @@ bool ble_selftest(char *message, size_t capacity)
     dl_ble_clean_name((const uint8_t *)"Band 9\0\0", 8, text, sizeof(text));
     ok = ok && !strcmp(text, "Band 9");
     dl_ble_clean_name((const uint8_t *)"Ana\xE2\x80\x99s caf\xC3\xA9 ", 14, text, sizeof(text));
-    ok = ok && !strcmp(text, "Ana's caf?");
+    ok = ok && !strcmp(text, "Ana\xE2\x80\x99s caf\xC3\xA9");
+    /* Cyrillic is kept, what the fonts cannot draw becomes one mark, and a
+       character is never cut in half. */
+    dl_ble_clean_name((const uint8_t *)"\xD0\x9C\xD1\x96\xD0\xB9 \xE6\x97\xA5\xF0\x9F\x98\x80\xFF", 15, text, sizeof(text));
+    ok = ok && !strcmp(text, "\xD0\x9C\xD1\x96\xD0\xB9 ???");
+    dl_ble_clean_name((const uint8_t *)"\xD0\x9C\xD1\x96\xD0\xB9", 6, text, 6);
+    ok = ok && !strcmp(text, "\xD0\x9C\xD1\x96");
     dl_ble_clean_name((const uint8_t *)"Long name", 9, text, 5);
     ok = ok && !strcmp(text, "Long");
     snprintf(message, capacity, "%s", ok ? "Bluetooth formats, value entry and names passed"

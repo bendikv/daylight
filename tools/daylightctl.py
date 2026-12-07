@@ -50,7 +50,7 @@ def responses(port, idle_timeout=5.0):
 
 def request(port, command):
     port.reset_input_buffer()
-    port.write((command + "\n").encode("ascii"))
+    port.write((command + "\n").encode("utf-8"))
     return responses(port)
 
 
@@ -354,8 +354,8 @@ def main(argv=None):
                     raise DeviceError("Some screens do not match the expected pictures.")
             elif args.action == "notice":
                 text = args.text.strip()
-                if not text or len(text) > 60 or not all(32 <= ord(c) < 127 for c in text):
-                    raise DeviceError("A notice is 1 to 60 plain characters.")
+                if not text or len(text.encode("utf-8")) > 60 or any(ord(c) < 32 or ord(c) == 127 for c in text):
+                    raise DeviceError("A notice is one line of at most 60 bytes.")
                 print(next(request(port, "notice " + text)))
             elif args.action == "standby":
                 command = " ".join(["standby"] + args.words)

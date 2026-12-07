@@ -93,8 +93,8 @@ const char *dl_ble_uuid_name(const char *uuid);
 const char *dl_ble_maker_name(uint16_t maker);
 /* Printable text when every byte is printable, otherwise spaced hex. */
 void dl_ble_format_value(const uint8_t *value, size_t length, char *out, size_t capacity);
-/* An advertised name as the pixel font can show it: it ends at the first zero
-   byte, curly quotes become straight and other non-ASCII characters '?'. */
+/* An advertised name as the pixel fonts can show it: it ends at the first zero
+   byte, and a character the fonts cannot draw becomes '?' (pixel_font.h). */
 void dl_ble_clean_name(const uint8_t *raw, size_t length, char *out, size_t capacity);
 /* "0x2A" style hex or plain text to bytes. Returns the length, or -1. */
 int dl_ble_parse_value(const char *text, uint8_t *out, size_t capacity);

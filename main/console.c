@@ -1,4 +1,5 @@
 #include "console.h"
+#include "pixel_font.h"
 #include "toast.h"
 #include "standby.h"
 #include "settings.h"
@@ -246,7 +247,9 @@ static void interpret(const char *line)
         else{standby_report(msg,sizeof(msg));printf("DL STANDBY %s\n",msg);}
     } else if (!strncmp(line,"notice ",7) && line[7]) {
         /* Shows a line of news as the system would, to see how it looks. */
-        if(board_display_lock(2000)){toast_show(line[7]=='!'?TOAST_WARN:TOAST_NOTE,line+7+(line[7]=='!'));board_display_unlock();puts("DL NOTICE shown");}
+        char clean[64];const char *text=line+7+(line[7]=='!');
+        pixel_font_clean((const uint8_t *)text,strlen(text),clean,sizeof(clean));
+        if(board_display_lock(2000)){toast_show(line[7]=='!'?TOAST_WARN:TOAST_NOTE,clean);board_display_unlock();puts("DL NOTICE shown");}
         else puts("DL ERR Display busy");
     } else if (!strcmp(line,"check system")) {
         /* The shared parts: UI kit, events, worker and settings store. The
@@ -306,7 +309,7 @@ static void interpret(const char *line)
 
 static void run(void *unused)
 {
-    char line[48];
+    static char line[80]; /* the longest command: "notice " and 60 bytes of text */
     size_t length = 0;
     bool overflow = false;
     for (;;) {
