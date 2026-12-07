@@ -1,0 +1,923 @@
+#include "home_launcher.h"
+#include "settings.h"
+#include "worker.h"
+#include "kit.h"
+#include "app_icons.h"
+#include "file_tools_ui.h"
+#include "files_app.h"
+#include "guest_app.h"
+#include "guest_identity.h"
+#include "library.h"
+#include "organizer_data.h"
+#include "pixel_font.h"
+#include "touch_input.h"
+#include "wifi_service.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef ESP_PLATFORM
+#include "sd_card.h"
+#endif
+
+enum { MAX_PAGES=12, TILES=4, W_CLOCK=128, W_ALARM, W_FOCUS, W_MEMOS, W_POWER, W_WIFI,
+       W_CARD, W_TASKS, W_PACKING, W_SOUND, W_END, GUEST_BASE=160, GUEST_LIMIT=8 };
+typedef struct { const char *name; uint8_t app; } widget_t;
+static const widget_t widgets[] = {
+    {"Local clock",11}, {"Next alarm",12}, {"Focus session",13}, {"Voice memos",51},
+    {"Battery",5}, {"Wi-Fi link",71}, {"SD card",22}, {"Open tasks",31},
+    {"Packing",32}, {"Speaker volume",2}
+};
+typedef struct { char id[64], title[49]; uint8_t digest[32]; } guest_ref_t;
+typedef struct {
+    uint8_t version, pages, classic, tiles[MAX_PAGES][TILES];
+    guest_ref_t refs[GUEST_LIMIT];
+} layout_t;
+static const layout_t initial = {.version=2,.pages=3,.classic=1,.tiles={
+    {W_CLOCK,W_FOCUS,W_ALARM,W_MEMOS},
+    {W_TASKS,W_PACKING,W_ALARM,W_MEMOS},
+    {W_POWER,W_WIFI,W_CARD,W_SOUND}
+}};
+typedef enum { VIEW, EDIT, ITEM, PICK_WIDGET, PICK_CATEGORY, PICK_APP, DESTINATION, PIN_DESTINATION, PIN_REPLACE, PAGES } screen_t;
+typedef struct { unsigned count, marked; bool read; char next[ORG_LABEL]; } tally_t;
+/* A slide is one Home page drawn inside the track. During a swipe the page
+   being left and the page being revealed are both alive and move together. */
+enum { PAGE_TOP=42, PAGE_H=172, NAV_Y=214, SLIDE_W=320, TILE_BASE=512,
+       DRAG_START=10, COMMIT_PX=64, FLICK_MIN=12, FLICK_SPEED=30 };
+typedef struct { lv_obj_t *obj, *values[TILES], *details[TILES]; uint8_t page; bool classic; } slide_t;
+typedef struct { tally_t task, packing; } tallies_t;
+static struct {
+    layout_t saved, draft;
+    guest_ref_t pending;
+    bool browsing_sd;
+    bool initialized, checking, tracking, org_requested, org_finished;
+    uint8_t page, origin, target, group, near; /* near: the last page of tiles shown */
+    int selected;
+    screen_t mode;
+    lv_obj_t *screen, *track, *pressed, *dots[MAX_PAGES+1];
+    slide_t cur, peek;
+    int offset, grab, side;
+    bool armed, dragging, animating;
+    struct { int x; uint32_t tick; } trail[4];
+    void (*classic)(lv_obj_t *);
+    lv_indev_t *pointer;
+    uint32_t child_count;
+    lv_point_t start;
+    char message[48];
+    const view_t *view;
+    void (*launch)(uint8_t);
+    void (*repaint)(void);
+    tallies_t tallies;
+} home;
+
+static bool is_widget(unsigned id) { return id>=W_CLOCK && id<W_END; }
+static bool is_guest(unsigned id) { return id>=GUEST_BASE && id<GUEST_BASE+GUEST_LIMIT; }
+static bool valid(const layout_t *layout)
+{
+    if(layout->version!=2 || !layout->pages || layout->pages>MAX_PAGES || layout->classic>1) return false;
+    for(unsigned p=0;p<layout->pages;p++) {
+        for(unsigned i=0;i<TILES;i++) {
+            uint8_t id=layout->tiles[p][i];
+            if(is_guest(id)) {
+                const guest_ref_t *ref=&layout->refs[id-GUEST_BASE];
+                if(!guest_id_valid(ref->id) || !guest_title_valid(ref->title))return false;
+            } else if(id && !is_widget(id) && !library_available(id))return false;
+        }
+    }
+    return true;
+}
+typedef struct { uint8_t version,pages,classic,tiles[8][6]; } legacy_layout_t;
+static bool migrate(const legacy_layout_t *old,layout_t *out)
+{
+    if(old->version!=1 || old->pages<1 || old->pages>8 || old->classic>1)return false;
+    memset(out,0,sizeof(*out));out->version=2;out->pages=old->pages;out->classic=old->classic;
+    unsigned overflow=0;
+    for(unsigned p=0;p<old->pages;p++) {
+        memcpy(out->tiles[p],old->tiles[p],TILES);
+        for(unsigned i=TILES;i<6;i++) {
+            uint8_t id=old->tiles[p][i];if(!id)continue;
+            out->tiles[old->pages+overflow/TILES][overflow%TILES]=id;++overflow;
+        }
+    }
+    out->pages+=(overflow+TILES-1)/TILES;
+    return valid(out);
+}
+static bool layout_io(const char *key,layout_t *layout,bool write)
+{
+    if(write)return settings_write("dl_home",key,layout,sizeof(*layout));
+    return settings_read("dl_home",key,layout,sizeof(*layout)) && valid(layout);
+}
+static void initialize(void)
+{
+    if(home.initialized)return;
+    home.saved=initial;
+    if(layout_io("pages_v2",&home.draft,false))home.saved=home.draft;
+    else {
+        // v1 consists of the header and tile array only.
+        legacy_layout_t old;
+        if(settings_read("dl_home","pages_v1",&old,sizeof(old)) && migrate(&old,&home.draft))home.saved=home.draft;
+    }
+    home.initialized=true;
+}
+static bool used(unsigned id,int omit_page,int omit_slot)
+{
+    for(int p=0;p<home.draft.pages;p++)for(int i=0;i<TILES;i++)
+        if((p!=omit_page || i!=omit_slot) && home.draft.tiles[p][i]==id)return true;
+    return false;
+}
+static bool save(void)
+{
+    for(unsigned i=0;i<GUEST_LIMIT;i++)if(!used(GUEST_BASE+i,-1,-1))memset(&home.draft.refs[i],0,sizeof(guest_ref_t));
+    if(!valid(&home.draft))return false;
+#ifdef ESP_PLATFORM
+    if(!home.checking && !layout_io("pages_v2",&home.draft,true))return false;
+#endif
+    home.saved=home.draft;
+    return true;
+}
+static const layout_t *current(void) { return home.mode==VIEW?&home.saved:&home.draft; }
+static const char *title(unsigned id) { return is_guest(id)?current()->refs[id-GUEST_BASE].title:is_widget(id)?widgets[id-W_CLOCK].name:library_name(id); }
+static unsigned app_for(unsigned id) { return is_guest(id)?23:is_widget(id)?widgets[id-W_CLOCK].app:id; }
+static void tile_icon(lv_obj_t *o,unsigned id,int x,int y,int scale)
+{
+    if(is_guest(id))app_icon_guest(o,current()->refs[id-GUEST_BASE].id,x,y,scale);
+    else app_icon_create(o,app_for(id),x,y,scale);
+}
+bool home_launcher_classic(void) { initialize(); return home.mode==VIEW && home.page==0 && home.saved.classic; }
+static void changed_text(lv_obj_t *label,const char *s)
+{
+    if(label && strcmp(lv_label_get_text(label),s))lv_label_set_text(label,s);
+}
+
+static void read_tallies(void *arg)
+{
+    tallies_t *result=arg;
+    const char *root;
+    org_db_t *db=malloc(sizeof(*db));
+    if(!db)return;
+    if(files_access_begin(0,0,&root)) {
+        for(unsigned id=31;id<=32;id++) {
+            tally_t *t=id==31?&result->task:&result->packing;
+            t->read=org_load(root,id,db);
+            if(!t->read)continue;
+            t->count=db->count;
+            for(unsigned i=0;i<db->count;i++) {
+                if(db->rows[i].flags)++t->marked;
+                else if(!t->next[0])snprintf(t->next,sizeof(t->next),"%s",db->rows[i].name);
+            }
+        }
+        files_access_end(0);
+    }
+    free(db);
+}
+static void tallies_ready(void *arg)
+{
+    home.org_finished=true;home.tallies=*(tallies_t *)arg;
+    if(home.screen && home.view)home_launcher_update(home.view);
+}
+static void request_tallies(void)
+{
+    if(home.org_requested || home.checking)return;
+    home.org_requested=true;
+    tallies_t *result=calloc(1,sizeof(*result));
+    if(!result || !worker_submit(&home.tallies,result,read_tallies,tallies_ready)) {
+        free(result);home.org_finished=true;
+    }
+}
+static void card_reading(char *value,size_t n,char *detail,size_t d)
+{
+#ifdef ESP_PLATFORM
+    sd_info_t sd; sd_card_status(&sd);
+    if(sd.state==SD_MOUNTED) {
+        snprintf(value,n,"%llu GB",(unsigned long long)((sd.capacity_bytes+500000000)/1000000000));
+        snprintf(detail,d,"%s",sd.detail);
+    } else {
+        snprintf(value,n,"%s",sd.state==SD_ABSENT?"No card":sd.state==SD_EJECTED?"Ejected":"Unavailable");
+        snprintf(detail,d,"%s",sd.detail);
+    }
+#else
+    uint32_t serial=0; files_app_card_generation(&serial);
+    snprintf(value,n,"%s",serial?"Mounted":"No card");snprintf(detail,d,"Simulator card");
+#endif
+}
+static void widget_read(unsigned id,const view_t *v,char *value,size_t n,char *detail,size_t d)
+{
+    value[0]=detail[0]=0;
+    switch(id) {
+    case W_CLOCK:
+        if(v->clock_valid)snprintf(value,n,"%02d:%02d",v->hour,v->minute);
+        else snprintf(value,n,"Set time");
+        snprintf(detail,d,"Local time"); break;
+    case W_ALARM:
+        if(v->alarm_enabled) {
+            snprintf(value,n,"%02d:%02d",v->alarm_hour,v->alarm_minute);
+            if(v->clock_valid){int minutes=(v->alarm_hour-v->hour)*60+v->alarm_minute-v->minute;
+                snprintf(detail,d,"%s",v->alarm_ringing?"Ringing":minutes>0?"Today":"Tomorrow");}
+        } else {snprintf(value,n,"Off");snprintf(detail,d,"Set a daily alarm");} break;
+    case W_FOCUS:
+        if(v->focus_state==FOCUS_RUNNING || v->focus_state==FOCUS_PAUSED) {
+            snprintf(value,n,"%02d:%02d",v->focus_seconds/60,v->focus_seconds%60);
+            snprintf(detail,d,"%s",v->focus_state==FOCUS_PAUSED?"Paused":"In focus");
+        } else {snprintf(value,n,"%d min",v->focus_preset);snprintf(detail,d,"%s",v->focus_state==FOCUS_DONE?"Session complete":"Ready to focus");} break;
+    case W_MEMOS: snprintf(value,n,"%d memo%s",v->memo_count,v->memo_count==1?"":"s");
+        snprintf(detail,d,"%s",v->memo_state==MEMO_RECORDING?"Recording":v->memo_state==MEMO_PLAYING?"Playing":"Voice Notes"); break;
+    case W_POWER:
+        if(v->power.present==BATTERY_PRESENT && v->power.battery_pct>=0 && v->power.battery_pct<=100)snprintf(value,n,"%d%%",v->power.battery_pct);
+        else snprintf(value,n,"%s",v->power.present==BATTERY_ABSENT?"No battery":"Unknown");
+        snprintf(detail,d,"%s / %s",power_source_name(v->power.source),charge_state_name(v->power.charge));break;
+    case W_WIFI: {
+        wf_view_t w;wf_read(&w);snprintf(value,n,"%s",wf_state_name(w.state));
+        snprintf(detail,d,"%s",w.state==WF_READY?w.connected.ssid:w.state==WF_AP?w.ap_name:"Wi-Fi Manager");wf_wipe(&w,sizeof(w));break; }
+    case W_CARD: card_reading(value,n,detail,d);break;
+    case W_TASKS: case W_PACKING: {
+        tally_t *t=id==W_TASKS?&home.tallies.task:&home.tallies.packing;
+        if(!t->read){snprintf(value,n,"%s",home.org_finished?"Open to retry":home.org_requested?"Loading...":"Open to view");break;}
+        if(id==W_TASKS)snprintf(value,n,"%u open",t->count-t->marked);
+        else snprintf(value,n,"%u/%u packed",t->marked,t->count);
+        snprintf(detail,d,"%s",t->next[0]?t->next:t->count?"All done":id==W_TASKS?"No tasks yet":"No items yet");break; }
+    case W_SOUND:snprintf(value,n,"%d%%",v->volume);snprintf(detail,d,"%s",v->volume?"Speaker volume":"Muted");break;
+    }
+}
+static void slide_values(slide_t *s,const view_t *view)
+{
+    if(!s->obj || s->classic)return;
+    for(unsigned i=0;i<TILES;i++) {
+        unsigned id=home.saved.tiles[s->page][i];
+        if(!is_widget(id) || !s->values[i])continue;
+        char value[56],detail[72];widget_read(id,view,value,sizeof(value),detail,sizeof(detail));
+        if(strcmp(lv_label_get_text(s->values[i]),value)) {
+            lv_point_t width;lv_text_get_size(&width,value,&day_pixel_title,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+            const lv_font_t *font=&day_pixel_title;
+            if(width.x>131){font=&day_pixel_body;lv_text_get_size(&width,value,font,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);}
+            if(width.x>131)font=&day_pixel_small;
+            lv_obj_set_style_text_font(s->values[i],font,0);lv_label_set_text(s->values[i],value);
+        }
+        changed_text(s->details[i],detail);
+    }
+}
+void home_launcher_update(const view_t *view)
+{
+    home.view=view;
+    if(!home.screen || !view || home.mode!=VIEW)return;
+    slide_values(&home.cur,view);slide_values(&home.peek,view);
+}
+
+enum { PREV=1,NEXT,EDIT_HOME,OPEN_SETTINGS,EDIT_CANCEL,EDIT_SAVE,SHOW_PAGES,ADD_PAGE,REMOVE_PAGE,
+       CLASSIC,SHOW_WIDGETS,SHOW_APPS,MOVE,HIDE,BACK,ADD_FIRST,SLOT_BASE=24,
+       OPEN_SD_LIBRARY=40,PIN_CONFIRM,
+       GROUP_BASE=64, CHOOSE_BASE=256 };
+static void command(int code);
+static void tap(lv_event_t *e) {command((int)(intptr_t)lv_event_get_user_data(e));}
+static lv_obj_t *box(lv_obj_t *p,int x,int y,int w,int h,unsigned bg)
+{
+    return kit_box(p,x,y,w,h,(int)bg);
+}
+static lv_obj_t *label(lv_obj_t *p,int x,int y,int w,const char *s,const lv_font_t *font,unsigned ink)
+{
+    return kit_fitted(p,x,y,w,s,font,(int)ink);
+}
+static void bind(lv_obj_t *o,int code)
+{
+    kit_on_tap(o,tap,(void *)(intptr_t)code);
+}
+static lv_obj_t *button(lv_obj_t *parent,int x,int y,int w,int h,const char *name,int code,unsigned bg)
+{
+    return kit_button(parent,x,y,w,h,name,(int)bg,KIT_PAPER,tap,(void *)(intptr_t)code);
+}
+static void button_enabled(lv_obj_t *o,bool enabled)
+{
+    if(!enabled){lv_obj_add_state(o,LV_STATE_DISABLED);lv_obj_set_style_opa(o,LV_OPA_40,0);}
+}
+static void navigation(lv_obj_t *p,int y,bool editing)
+{
+    char text[32];unsigned pages=current()->pages;
+    if(editing) {
+        snprintf(text,sizeof(text),home.mode==PIN_DESTINATION?"Pin on page %u / %u":home.mode==DESTINATION?"Move to page %u / %u":"Edit page %u / %u",home.page+1,pages);
+        lv_obj_t *name=label(p,47,y+5,226,text,&day_pixel_body,KIT_PAPER);
+        lv_obj_set_style_text_align(name,LV_TEXT_ALIGN_CENTER,0);
+        button(p,8,y,38,31,"<",PREV,KIT_PANEL);button(p,274,y,38,31,">",NEXT,KIT_PANEL);
+    } else {
+        /* Only the dots: one for each page of tiles and one for the last page. */
+        int height=240-y,count=(int)pages+1,x=160-(count*8-3)/2;
+        for(int i=0;i<count;i++)home.dots[i]=box(p,x+i*8,y+(height-5)/2,5,5,i==home.page?KIT_YELLOW:KIT_LINE);
+    }
+}
+/* Two rows of two tiles. Coordinates are relative to the slide, which starts
+   below the status line. Each piece keeps a clear gap from its neighbours:
+   icon 16px, title beside it, the reading on its own line and a caption. */
+static void grid(slide_t *s)
+{
+    lv_obj_t *p=s->obj;
+    const uint8_t *tiles=home.saved.tiles[s->page];bool any=false;
+    for(unsigned i=0;i<TILES;i++) {
+        unsigned id=tiles[i];if(!id)continue;
+        any=true;int x=8+(i%2)*155,y=2+(i/2)*85;
+        lv_obj_t *o=box(p,x,y,149,79,is_widget(id)?KIT_PANEL:KIT_DEEP);
+        bind(o,TILE_BASE+s->page*TILES+i);
+        if(is_widget(id)) {
+            tile_icon(o,id,9,7,1);
+            label(o,32,11,108,title(id),&day_pixel_small,KIT_MUTED);
+            s->values[i]=label(o,9,30,131,"",&day_pixel_title,KIT_PAPER);
+            s->details[i]=label(o,9,62,131,"",&day_pixel_small,KIT_MUTED);
+            if(id==W_TASKS || id==W_PACKING)request_tallies();
+        } else {
+            tile_icon(o,id,9,8,2);
+            const char *name=title(id);
+            lv_point_t size;lv_text_get_size(&size,name,&day_pixel_body,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+            label(o,9,52,131,name,size.x<=131?&day_pixel_body:&day_pixel_small,KIT_PAPER);
+        }
+    }
+    if(!any)button(p,52,55,216,49,"Add widget or app",ADD_FIRST,KIT_ROYAL);
+}
+/* The page after the last page of tiles is not part of the layout. Editing
+   Home and Settings live there, so the pages themselves carry no controls. */
+static unsigned shown(void) { return home.saved.pages+1u; }
+static void row(lv_obj_t *p,int y,unsigned bg,unsigned app,const char *name,const char *about,int code)
+{
+    lv_obj_t *o=box(p,8,y,304,79,bg);bind(o,code);
+    tile_icon(o,app,14,23,2);
+    label(o,60,17,232,name,&day_pixel_title,KIT_PAPER);
+    label(o,60,50,232,about,&day_pixel_small,bg==KIT_ROYAL?KIT_PAPER:KIT_MUTED);
+}
+static void last_page(slide_t *s)
+{
+    row(s->obj,2,KIT_ROYAL,1,"Edit Home","WIDGETS, APPS AND PAGES",EDIT_HOME);
+    row(s->obj,87,KIT_PANEL,2,"Settings","BRIGHTNESS, DIMMING AND POWER",OPEN_SETTINGS);
+}
+static void make_slide(slide_t *s,uint8_t page)
+{
+    memset(s,0,sizeof(*s));s->page=page;s->classic=page==0 && home.saved.classic;
+    s->obj=box(home.track,0,0,SLIDE_W,PAGE_H,KIT_INK);
+    if(page>=home.saved.pages)last_page(s);
+    else if(!s->classic)grid(s);
+    else if(home.classic)home.classic(s->obj);
+    if(home.view)slide_values(s,home.view);
+}
+static void drop_slide(slide_t *s)
+{
+    if(!s->obj)return;
+    if(s->classic && home.classic)home.classic(NULL);
+    lv_obj_delete(s->obj);memset(s,0,sizeof(*s));
+}
+static void slide_exec(void *var,int32_t value);
+static void place(int offset)
+{
+    unsigned n=shown();
+    if(offset>SLIDE_W)offset=SLIDE_W;
+    if(offset<-SLIDE_W)offset=-SLIDE_W;
+    home.offset=offset;
+    int side=offset<0?1:offset>0?-1:0;
+    if(side) {
+        uint8_t want=(uint8_t)((home.cur.page+n+side)%n);
+        if(home.peek.obj && home.peek.page!=want)drop_slide(&home.peek);
+        if(!home.peek.obj)make_slide(&home.peek,want);
+        home.side=side;
+    }
+    lv_obj_set_x(home.cur.obj,offset);
+    if(home.peek.obj)lv_obj_set_x(home.peek.obj,offset+home.side*SLIDE_W);
+}
+static void rest(void)
+{
+    if(home.animating)lv_anim_delete(&home,slide_exec);
+    home.animating=false;
+    if(!home.cur.obj)return;
+    place(0);drop_slide(&home.peek);
+}
+static void slide_exec(void *var,int32_t value) { (void)var;place(value); }
+static void slide_done(lv_anim_t *a) { (void)a;home.animating=false;drop_slide(&home.peek); }
+static void glide(void)
+{
+    if(home.animating)lv_anim_delete(&home,slide_exec);
+    home.animating=false;
+    if(!home.offset || home.checking){rest();return;}
+    lv_anim_t a;lv_anim_init(&a);lv_anim_set_var(&a,&home);lv_anim_set_exec_cb(&a,slide_exec);
+    lv_anim_set_values(&a,home.offset,0);lv_anim_set_duration(&a,90+(uint32_t)abs(home.offset)*150/SLIDE_W);
+    lv_anim_set_path_cb(&a,lv_anim_path_ease_out);lv_anim_set_completed_cb(&a,slide_done);
+    home.animating=true;lv_anim_start(&a);
+}
+/* The revealed page becomes current as soon as the turn is decided. The page
+   being left stays on screen as the peek until the glide finishes. */
+static void commit(void)
+{
+    if(!home.peek.obj)return;
+    slide_t leaving=home.cur;home.cur=home.peek;home.peek=leaving;
+    home.offset+=home.side*SLIDE_W;home.side=-home.side;
+    for(unsigned i=0;i<shown();i++)
+        if(home.dots[i])lv_obj_set_style_bg_color(home.dots[i],lv_color_hex(i==home.cur.page?KIT_YELLOW:KIT_LINE),0);
+    home.page=home.cur.page;
+    if(home.page<home.saved.pages)home.near=home.page;
+}
+static void turn(int delta)
+{
+    if(!home.cur.obj)return;
+    rest();place(delta>0?-1:1);commit();glide();
+}
+static void edit_grid(lv_obj_t *p)
+{
+    bool pin=home.mode==PIN_DESTINATION, move=home.mode==DESTINATION;
+    navigation(p,42,true);
+    if(home.page==0 && home.draft.classic) {
+        label(p,12,83,296,"Classic Home",&day_pixel_body,KIT_PAPER);
+        label(p,12,107,296,"Clock, focus and voice notes",&day_pixel_small,KIT_MUTED);
+        button(p,12,132,296,41,"Customize the tiles",CLASSIC,KIT_ROYAL);
+    } else {
+        lv_obj_t *hint=label(p,48,65,224,pin?home.pending.title:move?"Tap the destination tile":"Tap to edit / drag to swap",&day_pixel_small,KIT_MUTED);
+        lv_obj_set_style_text_align(hint,LV_TEXT_ALIGN_CENTER,0);
+        for(unsigned i=0;i<TILES;i++) {
+            unsigned id=home.draft.tiles[home.page][i];
+            int x=8+(i%2)*155,y=78+(i/2)*57;
+            lv_obj_t *o=box(p,x,y,149,52,id?KIT_PANEL:KIT_DEEP);
+            if(id)tile_icon(o,id,8,7,1);
+            label(o,8,id?32:20,133,id?title(id):pin?"Pin here":move?"Move here":"+ Add tile",&day_pixel_small,id?KIT_PAPER:KIT_YELLOW);
+            bind(o,SLOT_BASE+i);
+        }
+    }
+    if(pin || move)button(p,8,195,304,41,pin?"Cancel pin":"Cancel move",BACK,KIT_PANEL);
+    else {
+        button(p,8,195,88,41,"Cancel",EDIT_CANCEL,KIT_PANEL);
+        button(p,100,195,102,41,"Pages",SHOW_PAGES,KIT_DEEP);
+        button(p,206,195,106,41,"Save",EDIT_SAVE,KIT_ROYAL);
+    }
+}
+static void item_menu(lv_obj_t *p)
+{
+    uint8_t id=home.draft.tiles[home.page][home.selected];
+    label(p,10,51,298,id?title(id):"Add a tile",&day_pixel_body,KIT_PAPER);
+    button(p,8,82,149,44,"Add widget",SHOW_WIDGETS,KIT_ROYAL);
+    button(p,163,82,149,44,"Add app",SHOW_APPS,KIT_DEEP);
+    if(id) {
+        button(p,8,134,149,44,"Move",MOVE,KIT_PANEL);
+        button(p,163,134,149,44,"Hide",HIDE,KIT_PANEL);
+    }
+    button(p,8,195,304,41,"Back",BACK,KIT_PANEL);
+}
+static void palette(lv_obj_t *p)
+{
+    bool list_widgets=home.mode==PICK_WIDGET;
+    button(p,8,42,73,32,"Back",BACK,KIT_PANEL);
+    label(p,90,49,219,list_widgets?"Choose a widget":"Choose an app",&day_pixel_body,KIT_PAPER);
+    lv_obj_t *list=box(p,8,80,304,155,KIT_INK);
+    lv_obj_add_flag(list,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_MOMENTUM);
+    lv_obj_set_scroll_dir(list,LV_DIR_VER);lv_obj_set_scrollbar_mode(list,LV_SCROLLBAR_MODE_AUTO);
+    unsigned row=0;
+    if(home.mode==PICK_CATEGORY) {
+        lv_obj_t *o=box(list,0,row++*40,298,37,KIT_DEEP);
+        app_icon_create(o,23,7,10,1);label(o,34,9,255,"Choose from SD card",&day_pixel_body,KIT_PAPER);
+        bind(o,OPEN_SD_LIBRARY);
+    }
+    for(unsigned id=list_widgets?W_CLOCK:1;id<(list_widgets?W_END:101);id++) {
+        if(!list_widgets && !library_available(id))continue;
+        if(home.mode==PICK_CATEGORY) {
+            unsigned group=(id-1)/10;
+            lv_obj_t *o=box(list,0,row++*40,298,37,KIT_PANEL);
+            app_icon_create(o,id,7,10,1);label(o,34,9,255,library_group(id),&day_pixel_body,KIT_PAPER);
+            bind(o,GROUP_BASE+group);id=(group+1)*10;continue;
+        }
+        if(home.mode==PICK_APP && (id-1)/10!=home.group)continue;
+        lv_obj_t *o=box(list,0,row++*40,298,37,KIT_PANEL);
+        app_icon_create(o,app_for(id),7,10,1);label(o,34,9,253,title(id),&day_pixel_body,KIT_PAPER);
+        bind(o,CHOOSE_BASE+id);
+    }
+}
+static void pages(lv_obj_t *p)
+{
+    char heading[48];snprintf(heading,sizeof(heading),"Page %u of %u",home.page+1,home.draft.pages);
+    label(p,9,48,300,heading,&day_pixel_body,KIT_PAPER);
+    lv_obj_t *add=button(p,8,78,149,43,"New page",ADD_PAGE,KIT_ROYAL);
+    button_enabled(add,home.draft.pages<MAX_PAGES);
+    bool empty=true;
+    for(unsigned i=0;i<TILES;i++)if(home.draft.tiles[home.page][i])empty=false;
+    lv_obj_t *remove=button(p,163,78,149,43,"Remove page",REMOVE_PAGE,KIT_PANEL);
+    button_enabled(remove,empty && home.page>0 && home.draft.pages>1);
+    if(home.page==0)button(p,8,132,304,40,home.draft.classic?"Use tile layout":"Use classic Home",CLASSIC,KIT_DEEP);
+    else if(!empty)label(p,10,140,302,"Hide or move tiles to remove this page.",&day_pixel_small,KIT_MUTED);
+    button(p,8,195,304,41,"Back",BACK,KIT_PANEL);
+}
+static void repaint(void)
+{
+    if(home.repaint)home.repaint();
+}
+static void step(int delta)
+{
+    if(home.mode==VIEW){turn(delta);return;}
+    int n=current()->pages;
+    home.page=(uint8_t)(((int)home.page+n+delta)%n);
+    repaint();
+}
+void home_launcher_edit(void)
+{
+    initialize();if(home.mode!=VIEW)return;
+    /* From the last page, the page of tiles seen before it is the one to edit. */
+    if(home.page>=home.saved.pages)home.page=home.near<home.saved.pages?home.near:0;
+    home.draft=home.saved;home.origin=home.page;home.mode=EDIT;home.selected=-1;home.message[0]=0;repaint();
+}
+bool home_launcher_back(void)
+{
+    switch(home.mode) {
+    case VIEW:return false;
+    case PICK_APP:home.mode=PICK_CATEGORY;break;
+    case PICK_CATEGORY:case PICK_WIDGET:home.mode=ITEM;break;
+    case PIN_DESTINATION:home.mode=EDIT;break;
+    case PIN_REPLACE:home.mode=PIN_DESTINATION;break;
+    case DESTINATION:home.page=home.target;home.mode=ITEM;break;
+    case PAGES: case ITEM:home.mode=EDIT;break;
+    default:home.mode=VIEW;home.page=home.origin;break;
+    }
+    home.message[0]=0;repaint();return true;
+}
+static void hex_digest(const guest_ref_t *ref,char out[65])
+{
+    static const char alphabet[]="0123456789abcdef";
+    for(unsigned i=0;i<32;i++) {out[2*i]=alphabet[ref->digest[i]>>4];out[2*i+1]=alphabet[ref->digest[i]&15];}
+    out[64]=0;
+}
+static void place_pin(void)
+{
+    int spare=-1;
+    for(int i=0;i<GUEST_LIMIT;i++) {
+        guest_ref_t *ref=&home.draft.refs[i];
+        if(!strcmp(ref->id,home.pending.id) && !memcmp(ref->digest,home.pending.digest,32)){spare=i;break;}
+        if(spare<0 && !used(GUEST_BASE+i,home.page,home.selected))spare=i;
+    }
+    home.mode=EDIT;
+    if(spare<0)snprintf(home.message,sizeof(home.message),"Eight SD apps pinned. Hide one first.");
+    else {
+        home.draft.refs[spare]=home.pending;
+        home.draft.tiles[home.page][home.selected]=(uint8_t)(GUEST_BASE+spare);
+        home.message[0]=0;
+    }
+}
+static void pick_pin_slot(void)
+{
+    if(home.draft.tiles[home.page][home.selected])home.mode=PIN_REPLACE;
+    else place_pin();
+}
+bool home_launcher_pin_guest(const char *id,const char *name,const char *hash)
+{
+    if(!home.screen || !guest_id_valid(id) || !guest_title_valid(name) || !guest_hash_valid(hash))return false;
+    snprintf(home.pending.id,sizeof(home.pending.id),"%s",id);snprintf(home.pending.title,sizeof(home.pending.title),"%s",name);
+    for(unsigned i=0;i<32;i++) {
+        unsigned a=hash[i*2],b=hash[i*2+1];
+        home.pending.digest[i]=(uint8_t)(((a<='9'?a-'0':a-'a'+10)<<4) | (b<='9'?b-'0':b-'a'+10));
+    }
+    if(home.mode==ITEM && home.selected>=0){pick_pin_slot();repaint();return true;}
+    if(home.mode==VIEW)home_launcher_edit();
+    if(home.mode!=EDIT)return false;
+    home.mode=PIN_DESTINATION;
+    // Offer the closest editable page containing a free slot first.
+    for(unsigned n=0;n<home.draft.pages;n++) {
+        unsigned page=(home.page+n)%home.draft.pages;
+        if(page==0 && home.draft.classic)continue;
+        if(memchr(home.draft.tiles[page],0,TILES)){home.page=page;repaint();return true;}
+    }
+    if(home.draft.pages<MAX_PAGES){home.page=home.draft.pages++;memset(home.draft.tiles[home.page],0,TILES);}
+    else if(home.page==0 && home.draft.classic)home.page=1;
+    repaint();return true;
+}
+static void command(int code)
+{
+    if(code>=TILE_BASE) {
+        unsigned page=(code-TILE_BASE)/TILES,slot=(code-TILE_BASE)%TILES;
+        if(home.mode!=VIEW || page>=home.saved.pages)return;
+        unsigned id=home.saved.tiles[page][slot];
+        if(id && home.launch) {
+            if(is_guest(id)) {
+                const guest_ref_t *ref=&home.saved.refs[id-GUEST_BASE];char hash[65];hex_digest(ref,hash);
+                guest_select_pinned(ref->id,hash);
+            }
+            home.launch(id==W_SOUND?0:app_for(id));
+        }
+        return;
+    }
+    if(code>=CHOOSE_BASE) {
+        unsigned id=code-CHOOSE_BASE;
+        if(home.mode!=PICK_WIDGET && home.mode!=PICK_APP)return;
+        if(home.mode==PICK_WIDGET ? !is_widget(id) : !library_available(id))return;
+        home.draft.tiles[home.page][home.selected]=id;home.mode=EDIT;repaint();return;
+    }
+    if(code>=GROUP_BASE && code<GROUP_BASE+10 && home.mode==PICK_CATEGORY) {
+        home.group=code-GROUP_BASE;home.mode=PICK_APP;repaint();return;
+    }
+    if(code>=SLOT_BASE && code<SLOT_BASE+TILES) {
+        unsigned slot=code-SLOT_BASE;
+        if(home.mode==EDIT) {
+            home.selected=(int)slot;home.mode=ITEM;repaint();
+        } else if(home.mode==PIN_DESTINATION) {
+            home.selected=(int)slot;pick_pin_slot();repaint();
+        } else if(home.mode==DESTINATION) {
+            uint8_t *src=&home.draft.tiles[home.target][home.selected],*dst=&home.draft.tiles[home.page][slot];
+            uint8_t swap=*src;*src=*dst;*dst=swap;home.mode=EDIT;repaint();
+        }
+        return;
+    }
+    switch(code) {
+    case PREV:step(-1);return;
+    case NEXT:step(1);return;
+    case EDIT_HOME:home_launcher_edit();return;
+    case OPEN_SETTINGS:if(home.mode==VIEW && home.launch)home.launch(2);return;
+    case OPEN_SD_LIBRARY:
+        home.browsing_sd=true;if(home.launch)home.launch(23);return;
+    case PIN_CONFIRM:place_pin();break;
+    case ADD_FIRST:home_launcher_edit();command(SLOT_BASE);return;
+    case EDIT_CANCEL:home.page=home.origin;home.mode=VIEW;break;
+    case EDIT_SAVE:
+        if(!save()){snprintf(home.message,sizeof(home.message),"Couldn't save. Retry or Cancel.");break;}
+        home.mode=VIEW;break;
+    case SHOW_PAGES:home.mode=PAGES;break;
+    case ADD_PAGE:
+        if(home.draft.pages>=MAX_PAGES)return;
+        home.page=home.draft.pages++;memset(home.draft.tiles[home.page],0,TILES);home.mode=EDIT;break;
+    case REMOVE_PAGE:
+        if(home.page==0 || home.draft.pages<=1 || memcmp(home.draft.tiles[home.page],(uint8_t[TILES]){0},TILES)) return;
+        memmove(&home.draft.tiles[home.page],&home.draft.tiles[home.page+1],(home.draft.pages-home.page-1)*TILES);
+        --home.draft.pages;if(home.page>=home.draft.pages)--home.page;home.mode=EDIT;break;
+    case CLASSIC:if(home.page==0){home.draft.classic=!home.draft.classic;if(home.mode!=DESTINATION && home.mode!=PIN_DESTINATION)home.mode=EDIT;}break;
+    case SHOW_WIDGETS:home.mode=PICK_WIDGET;break;
+    case SHOW_APPS:home.mode=PICK_CATEGORY;break;
+    case MOVE:home.target=home.page;home.mode=DESTINATION;break;
+    case HIDE:home.draft.tiles[home.page][home.selected]=0;home.mode=EDIT;break;
+    case BACK:home_launcher_back();return;
+    default:return;
+    }
+    repaint();
+}
+
+/* Home pages follow the finger. A mostly horizontal stroke takes hold of the
+   page after DRAG_START pixels, including one that begins on a tile. The
+   neighbouring page is revealed on the side being uncovered, so the stroke
+   can be reversed at any point. Lifting the finger finishes the turn when the
+   page was moved far enough or flicked, and otherwise lets it glide back. */
+static bool covered(void)
+{
+    return !home.screen || home.mode!=VIEW || lv_obj_get_child_count(home.screen)!=home.child_count;
+}
+static int speed(uint32_t now)
+{
+    /* Signed pixels per 100 ms over the most recent samples. */
+    int newest=home.trail[0].x;
+    for(unsigned i=1;i<4;i++) {
+        uint32_t age=now-home.trail[i].tick;
+        if(!home.trail[i].tick || age<40)continue;
+        if(age>160)break;
+        return (newest-home.trail[i].x)*100/(int)age;
+    }
+    return 0;
+}
+static void follow(lv_point_t point,bool pressed)
+{
+    if(!home.armed)return;
+    if(covered() || !home.cur.obj) {
+        home.armed=home.dragging=false;
+        if(home.cur.obj && home.mode==VIEW)rest();
+        return;
+    }
+    int dx=point.x-home.start.x,dy=point.y-home.start.y;
+    uint32_t now=lv_tick_get();
+    if(pressed && !home.dragging) {
+        if(abs(dx)<DRAG_START || abs(dx)<=abs(dy)) {
+            /* A vertical stroke is not a page turn. Leave the tap to LVGL. */
+            if(abs(dy)>=2*DRAG_START && abs(dy)>abs(dx) && !home.offset)home.armed=false;
+            return;
+        }
+        home.dragging=true;
+        ui_cancel_touch();
+        /* Stop LVGL pressing whatever passes under the finger during the drag. */
+        if(lv_indev_get_state(home.pointer)==LV_INDEV_STATE_PRESSED)lv_indev_wait_release(home.pointer);
+        if(home.pressed && lv_obj_is_valid(home.pressed))lv_obj_remove_state(home.pressed,LV_STATE_PRESSED);
+        memset(home.trail,0,sizeof(home.trail));
+    }
+    if(pressed) {
+        if(home.trail[0].tick!=now || !now)memmove(home.trail+1,home.trail,3*sizeof(home.trail[0]));
+        home.trail[0].x=point.x;home.trail[0].tick=now?now:1;
+        place(home.grab+dx);
+        return;
+    }
+    bool dragged=home.dragging;
+    home.armed=home.dragging=false;
+    if(dragged && home.offset && home.peek.obj) {
+        /* Judge the stroke itself, so a swipe that catches a page still
+           gliding from the previous turn counts like any other. */
+        int toward=home.offset<0?-1:1,moved=dx*toward,v=speed(now)*toward;
+        bool go=v>=FLICK_SPEED?moved>=FLICK_MIN:v>-FLICK_SPEED && moved>=COMMIT_PX;
+        if(go)commit();
+    }
+    glide();
+}
+static int edit_slot(lv_point_t point)
+{
+    int x=point.x-8,y=point.y-78;
+    if(x<0 || x>=304 || x%155>=149 || y<0 || y>=109 || y%57>=52)return -1;
+    return y/57*2+x/155;
+}
+static void swipe(lv_event_t *e)
+{
+    lv_event_code_t event=lv_event_get_code(e);
+    if(!home.screen || (home.mode!=VIEW && home.mode!=EDIT) || lv_obj_get_child_count(home.screen)!=home.child_count)return;
+    lv_obj_t *target=lv_event_get_param(e);
+    if(!target || lv_obj_get_screen(target)!=home.screen)return;
+    lv_indev_t *in=lv_event_get_current_target(e);lv_point_t point;lv_indev_get_point(in,&point);
+    if(home.mode==VIEW) {
+        /* LVGL reports a press again when the finger crosses onto another tile. */
+        if(event!=LV_EVENT_PRESSED || home.armed || !home.cur.obj)return;
+        if(home.animating){lv_anim_delete(&home,slide_exec);home.animating=false;}
+        home.armed=true;home.dragging=false;home.start=point;home.grab=home.offset;home.pressed=target;
+        return;
+    }
+    if(event==LV_EVENT_PRESSED){home.start=point;home.tracking=true;return;}
+    if(event!=LV_EVENT_RELEASED || !home.tracking)return;
+    home.tracking=false;
+    int dx=point.x-home.start.x,dy=point.y-home.start.y;
+    if(home.mode==EDIT){
+        if(home.page==0 && home.draft.classic)return;
+        int from=edit_slot(home.start),to=edit_slot(point);
+        if(from<0 || to<0 || from==to || abs(dx)+abs(dy)<16)return;
+        uint8_t *tiles=home.draft.tiles[home.page];if(!tiles[from])return;
+        uint8_t id=tiles[from];tiles[from]=tiles[to];tiles[to]=id;
+        ui_cancel_touch();lv_indev_stop_processing(in);repaint();return;
+    }
+}
+void home_launcher_open(lv_obj_t *screen,void (*launch)(uint8_t),void (*redraw)(void),const view_t *view,
+                        void (*classic)(lv_obj_t *))
+{
+    initialize();home.screen=screen;home.launch=launch;home.repaint=redraw;home.view=view;home.classic=classic;
+    if(home.browsing_sd){home.browsing_sd=false;home.mode=ITEM;}
+    if(home.page>=current()->pages+(home.mode==VIEW))home.page=0;
+    if(home.mode==VIEW && home.page<home.saved.pages)home.near=home.page;
+    switch(home.mode) {
+    case VIEW:
+        home.track=box(screen,0,PAGE_TOP,SLIDE_W,PAGE_H,KIT_INK);
+        make_slide(&home.cur,home.page);
+        navigation(screen,NAV_Y,false);break;
+    case EDIT:case DESTINATION:case PIN_DESTINATION:edit_grid(screen);break;
+    case PIN_REPLACE:
+        label(screen,10,55,298,"Replace this tile?",&day_pixel_body,KIT_PAPER);
+        label(screen,10,96,296,title(home.draft.tiles[home.page][home.selected]),&day_pixel_small,KIT_MUTED);
+        label(screen,10,122,296,home.pending.title,&day_pixel_body,KIT_PAPER);
+        button(screen,8,193,149,41,"Keep",BACK,KIT_PANEL);button(screen,163,193,149,41,"Replace",PIN_CONFIRM,KIT_ROYAL);break;
+    case PAGES:pages(screen);break;
+    case ITEM:item_menu(screen);break;
+    case PICK_APP:case PICK_CATEGORY:case PICK_WIDGET:palette(screen);break;
+    }
+    if(home.message[0]) {
+        lv_obj_t *warning=box(screen,8,174,304,19,KIT_PANEL);
+        label(warning,4,4,296,home.message,&day_pixel_small,KIT_YELLOW);
+    }
+    home.child_count=lv_obj_get_child_count(screen);
+    if(home.mode==VIEW || home.mode==EDIT){
+        for(lv_indev_t *in=lv_indev_get_next(NULL);in;in=lv_indev_get_next(in)) {
+            if(lv_indev_get_type(in)!=LV_INDEV_TYPE_POINTER)continue;
+            home.pointer=in;lv_indev_add_event_cb(in,swipe,LV_EVENT_PRESSED,&home);
+            lv_indev_add_event_cb(in,swipe,LV_EVENT_RELEASED,&home);break;
+        }
+        if(home.mode==VIEW && home.pointer)ui_touch_watch(follow);
+    }
+    home_launcher_update(view);
+}
+/* The caller clears the screen afterwards, which deletes the slides. */
+void home_launcher_close(void)
+{
+    if(home.pointer){lv_indev_remove_event_cb_with_user_data(home.pointer,swipe,&home);ui_touch_watch(NULL);}
+    if(home.animating)lv_anim_delete(&home,slide_exec);
+    home.pointer=NULL;home.tracking=home.armed=home.dragging=home.animating=false;
+    home.screen=home.track=home.pressed=NULL;home.offset=home.grab=home.side=0;
+    memset(&home.cur,0,sizeof(home.cur));memset(&home.peek,0,sizeof(home.peek));
+    memset(home.dots,0,sizeof(home.dots));
+}
+void home_launcher_leave(void)
+{
+    if(!home.browsing_sd && home.mode!=VIEW)home.page=home.origin;
+    if(!home.browsing_sd){home.mode=VIEW;home.selected=-1;home.message[0]=0;}
+    home.org_finished=false;
+    if(home.org_requested){worker_cancel(&home.tallies);home.org_requested=false;}
+    memset(&home.tallies,0,sizeof(home.tallies));
+}
+void home_launcher_first(void) { home_launcher_leave();if(!home.browsing_sd)home.page=0; }
+
+static lv_obj_t *control(lv_obj_t *root,int code)
+{
+    for(uint32_t i=0;i<lv_obj_get_event_count(root);i++) {
+        lv_event_dsc_t *desc=lv_obj_get_event_dsc(root,i);
+        if(lv_event_dsc_get_cb(desc)==tap && (intptr_t)lv_event_dsc_get_user_data(desc)==code)return root;
+    }
+    for(uint32_t i=0;i<lv_obj_get_child_count(root);i++) {
+        lv_obj_t *found=control(lv_obj_get_child(root,i),code);
+        if(found)return found;
+    }
+    return NULL;
+}
+static bool tap_control(int code)
+{
+    lv_obj_t *o=control(home.screen,code);
+    if(!o || lv_obj_has_state(o,LV_STATE_DISABLED))return false;
+    lv_obj_send_event(o,LV_EVENT_SHORT_CLICKED,NULL);return true;
+}
+/* The check reaches the editor as a finger does: on to the last page, then
+   Edit Home, which opens the page of tiles it came from. */
+static bool check_edit(void)
+{
+    uint8_t at=home.page<home.saved.pages?home.page:home.near;
+    for(unsigned i=0;i<=MAX_PAGES && home.page!=home.saved.pages;i++)turn(1);
+    if(home.page!=home.saved.pages || control(home.screen,PREV) || control(home.screen,NEXT))return false;
+    home.near=at;
+    return tap_control(EDIT_HOME) && home.mode==EDIT && home.page==at;
+}
+/* The page of tiles before this one, passing over the last page. */
+static bool check_previous(void)
+{
+    if(home.mode!=VIEW)return false;
+    turn(-1);if(home.page==home.saved.pages)turn(-1);
+    return home.page<home.saved.pages;
+}
+#ifdef ESP_PLATFORM
+/* Exercise persistence under an unused key. The owner's live key is never written. */
+static bool storage_check(void)
+{
+    char key[15];bool available=false;
+    for(unsigned i=0;i<16;i++) {
+        snprintf(key,sizeof(key),"verify_%u",i);
+        if(!settings_has("dl_home",key)){available=true;break;}
+    }
+    layout_t *readback=malloc(sizeof(*readback));
+    /* Written out and read back from the flash, not from the store's memory. */
+    bool ok=available && readback && layout_io(key,&home.saved,true) && settings_flush() &&
+            layout_io(key,readback,false) && memcmp(readback,&home.saved,sizeof(*readback))==0;
+    free(readback);
+    if(available && (!settings_erase("dl_home",key) || !settings_flush() || settings_has("dl_home",key)))ok=false;
+    return ok;
+}
+#endif
+bool home_launcher_check(char *summary,size_t capacity)
+{
+    if(!home.screen || home.mode!=VIEW || lv_obj_get_child_count(home.screen)!=home.child_count){
+        snprintf(summary,capacity,"Open Home and close its overlays first");return false;
+    }
+    if(!ui_check_pointer_idle(home.pointer)){snprintf(summary,capacity,"Release the touchscreen before the check");return false;}
+    layout_t *restore=malloc(sizeof(*restore));
+    if(!restore){snprintf(summary,capacity,"Not enough memory for the test layout");return false;}
+    *restore=home.saved;uint8_t previous=home.page;home.checking=true;
+    home.saved=initial;home.page=0;repaint();
+    lv_obj_update_layout(home.screen);
+    /* A turn needs the neighbour visible mid-stroke, a reversed stroke must
+       return to the page it started on, and a completed one must land. */
+    bool left=ui_check_pointer_stroke(home.pointer,(lv_point_t){216,86},(lv_point_t){42,86}) && home.page==1 && home.mode==VIEW;
+    if(home.screen)lv_obj_update_layout(home.screen);
+    bool right=left && home.screen && ui_check_pointer_stroke(home.pointer,(lv_point_t){42,65},(lv_point_t){220,67}) &&
+               home.page==0 && home_launcher_classic();
+    if(home.screen && home.mode==VIEW)rest();
+    bool followed=false,reversed=false;
+    if(right && home.screen) {
+        home.armed=true;home.dragging=false;home.start=(lv_point_t){230,100};home.grab=0;home.pressed=NULL;
+        follow((lv_point_t){150,101},true);
+        followed=home.dragging && home.offset==-80 && home.peek.obj && home.peek.page==1 &&
+                 lv_obj_get_style_x(home.peek.obj,LV_PART_MAIN)==SLIDE_W-80 &&
+                 lv_obj_get_style_x(home.cur.obj,LV_PART_MAIN)==-80;
+        follow((lv_point_t){262,99},true);
+        reversed=home.offset==32 && home.peek.obj && home.peek.page==home.saved.pages &&
+                 lv_obj_get_style_x(home.peek.obj,LV_PART_MAIN)==32-SLIDE_W;
+        follow((lv_point_t){236,100},true);follow((lv_point_t){236,100},false);
+        reversed=reversed && home.page==0 && !home.offset && !home.peek.obj;
+    }
+    right=right && followed && reversed;
+    /* One stroke to the right of the first page is the last page, with as many
+       dots as pages; its Edit Home button opens the first page for editing. */
+    bool last=right && home.screen && ui_check_pointer_stroke(home.pointer,(lv_point_t){42,65},(lv_point_t){220,67}) &&
+              home.page==home.saved.pages && home.dots[home.saved.pages] && !home.dots[home.saved.pages+1] &&
+              control(home.screen,OPEN_SETTINGS);
+    if(home.screen && home.mode==VIEW)rest();
+    bool ok=last && check_edit() && home.page==0 && tap_control(CLASSIC);
+    if(home.screen)lv_obj_update_layout(home.screen);
+    bool swapped=ok && home.screen && ui_check_pointer_stroke(home.pointer,(lv_point_t){72,94},(lv_point_t){230,94}) &&
+        home.mode==EDIT && home.draft.tiles[0][0]==W_FOCUS && home.draft.tiles[0][1]==W_CLOCK;
+    ok=swapped;
+    for(unsigned i=0;ok && i<W_END-W_CLOCK;i++) {
+        unsigned slot=i%TILES;
+        if(i>0 && i%TILES==0)ok=tap_control(NEXT);
+        ok=ok && tap_control(SLOT_BASE+slot) && tap_control(SHOW_WIDGETS) && tap_control(CHOOSE_BASE+W_CLOCK+i);
+    }
+    ok=ok && tap_control(EDIT_SAVE);
+    unsigned rendered=0;
+    for(unsigned page=0;ok && page<3;page++) {
+        lv_obj_update_layout(home.screen);
+        for(unsigned i=0;i<(page?TILES:2);i++) {
+            lv_obj_t *value=home.cur.values[i];
+            if(value && *lv_label_get_text(value) && app_tile_spaced(lv_obj_get_parent(value)))rendered++;
+        }
+        ok=check_previous();
+    }
+    ok=ok && rendered==10 && check_edit() && tap_control(SLOT_BASE) && tap_control(SHOW_APPS) &&
+        tap_control(GROUP_BASE+4) && tap_control(CHOOSE_BASE+41) && tap_control(SLOT_BASE) && tap_control(MOVE) &&
+        tap_control(NEXT) && tap_control(SLOT_BASE+3) && home.draft.tiles[0][3]==41 && tap_control(EDIT_SAVE);
+    ok=ok && check_edit() && tap_control(SLOT_BASE+3) && tap_control(HIDE) && tap_control(EDIT_CANCEL) &&
+       home.saved.tiles[0][3]==41 && check_edit() && tap_control(SLOT_BASE+3) && tap_control(HIDE) &&
+       tap_control(SHOW_PAGES) && tap_control(ADD_PAGE) && home.draft.pages==4 &&
+       tap_control(SHOW_PAGES) && tap_control(REMOVE_PAGE) && home.draft.pages==3 && tap_control(EDIT_SAVE);
+#ifdef ESP_PLATFORM
+    if(ok)ok=storage_check();
+#endif
+    if(!home.screen && home.launch)home.launch(1);
+    home.saved=*restore;free(restore);home.mode=VIEW;home.page=previous;home.checking=false;home.message[0]=0;repaint();
+    if(home.screen)lv_obj_update_layout(home.screen);
+    snprintf(summary,capacity,"%s / swipe L=%d R=%d follow=%d reverse=%d last=%d drag=%d / %u widgets / app move, hide, cancel, pages and layout",
+             ok?"passed":"failed",left,right,followed,reversed,last,swapped,rendered);
+    return ok;
+}

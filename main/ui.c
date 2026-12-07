@@ -1,0 +1,1482 @@
+#include "ui.h"
+#include "events.h"
+#include "header.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "lvgl.h"
+#include "app_list.h"
+#include "apps.h"
+#include "kit.h"
+#include "app_icons.h"
+#include "library.h"
+#include "os_stage.h"
+#include "status_icons.h"
+#if DAYLIGHT_STAGE >= 4
+#include "home_launcher.h"
+#include "programs.h"
+#endif
+#include "pixel_font.h"
+#include "touch_input.h"
+
+static const lv_font_t *const small_font = KIT_SMALL;
+static const lv_font_t *const body_font = &day_pixel_body;
+static const lv_font_t *const title_font = &day_pixel_title;
+static const lv_font_t *const value_font = &day_pixel_clock;
+
+typedef enum { HOME, FOCUS, NOTES, CLOCK, ALARM, SETTINGS, LIBRARY, PROGRAM } page_t;
+typedef enum {
+    ART_HORIZON, ART_TIMER, ART_WAVE, ART_LOGO, ART_BELL, ART_GLINT
+} art_t;
+
+/* Navigation is a UI concern. All actions below NAV_HOME belong to model.h. */
+enum {
+    NAV_HOME = 100, NAV_FOCUS, NAV_NOTES, NAV_CLOCK, NAV_SETTINGS,
+    NAV_SUGGESTION, NAV_ALARM, NAV_CONFIRM_DELETE, NAV_DELETE, NAV_KEEP, NAV_BACK,
+    NAV_SYSTEM, NAV_SWITCHER, NAV_RESTART, NAV_POWER_OFF, NAV_CANCEL_POWER, NAV_CONFIRM_POWER, NAV_LIBRARY, NAV_ALARM_ALTERNATE, NAV_TYPE_TIME,
+    NAV_TIME_CANCEL, NAV_TIME_APPLY, NAV_TIME_DELETE, NAV_KEEP_EDITS, NAV_DISCARD_EDITS,
+    NAV_RECENT, NAV_RECENT_FIRST, NAV_RECENT_LAST = NAV_RECENT_FIRST + 3, NAV_DIGIT_0, NAV_CLOCK_SYNC = NAV_DIGIT_0 + 10, NAV_BRIGHT_LEVELS, NAV_BRIGHT_CANCEL, NAV_BRIGHT_20,
+    NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO
+};
+
+/* The pages the shell draws itself, by Library number. Every other app
+   comes from the registry in apps.c. */
+static const struct { uint8_t id; page_t page; int nav; } shell_pages[] = {
+    {1, HOME, NAV_HOME}, {2, SETTINGS, NAV_SETTINGS}, {11, CLOCK, NAV_CLOCK},
+    {12, ALARM, NAV_ALARM}, {13, FOCUS, NAV_FOCUS}, {51, NOTES, NAV_NOTES},
+};
+enum { SHELL_PAGES = sizeof(shell_pages) / sizeof(shell_pages[0]), APP_FINDER = 3, CLOCK_SYNC = 80 };
+/* Home's status block is 139 wide; its text ends in line with the clock panel beneath. */
+enum { HOME_STATUS_X = 173 };
+
+static struct {
+    page_t page, app_origin, sync_origin;
+    bool from_finder;
+    lv_obj_t *controls, *drawer, *volume, *volume_down, *volume_up, *controls_caption;
+    bool drawer_beneath_controls, show_recent, qualifying;
+    uint8_t recent[4];
+
+    unsigned active_id, mounted_id;
+    const app_host_t *mounted;
+    lv_obj_t *screen, *clock, *tag, *value, *secondary, *caption, *art, *extra;
+    lv_obj_t *primary, *primary_text, *alternate, *alternate_text, *presets[3];
+    lv_obj_t *alarm_overlay, *delete_overlay, *previous, *next, *delete_button;
+    lv_obj_t *power_readout, *power_detail, *status, *radio_zone, *glint, *power_overlay;
+    action_t pending_power;
+    view_t view;
+    int artwork_state;
+    int status_x, glint_phase;
+    uint32_t glint_tick;
+    bool loaded, awaiting_clock_save, power_wide;
+    uint32_t focus_reset_tick;
+    bool reset_armed, time_edited;
+    int discard_route;
+    lv_obj_t *discard_overlay, *brightness_panel, *latest;
+    lv_obj_t *time_pad, *typed, *digits[10], *apply_time, *erase_time;
+    char input_digits[4];
+    unsigned digit_count;
+    void (*dispatch)(action_t);
+} ui;
+
+static void paint_page(void);
+static void open_drawer(void);
+static void draw_drawer(void);
+static void resume_or_open(unsigned id);
+static void close_drawer(void);
+static void close_controls(void);
+static void controls_values(void);
+static void open_time_pad(void);
+static void time_pad_values(void);
+static bool valid_digit(unsigned digit);
+static bool back_in_program(void);
+static void render_values(void);
+static void confirm_delete(void);
+static void brightness_levels(void);
+static void confirm_power(action_t action);
+static void confirm_discard(int route);
+
+static lv_color_t colour(int rgb)
+{
+    return lv_color_hex((uint32_t)rgb);
+}
+
+/* The shell draws with the kit. bevel gives a box the raised edge of a control. */
+static lv_obj_t *box(lv_obj_t *parent, int x, int y, int width, int height,
+                     int background, int bevel)
+{
+    lv_obj_t *obj = kit_box(parent, x, y, width, height, background);
+    if(bevel && background != KIT_INK) kit_bevel(obj);
+    return obj;
+}
+
+static lv_obj_t *label(lv_obj_t *parent, int x, int y, const char *text,
+                       const lv_font_t *font, int ink)
+{
+    return kit_label(parent, x, y, text, font, ink);
+}
+
+static lv_obj_t *centred(lv_obj_t *parent, const char *text, const lv_font_t *font, int ink)
+{
+    lv_obj_t *obj = label(parent, 0, 0, text, font, ink);
+    lv_obj_center(obj);
+    return obj;
+}
+
+static void text_if_changed(lv_obj_t *obj, const char *text)
+{
+    if(strcmp(lv_label_get_text(obj), text) != 0) lv_label_set_text(obj, text);
+}
+
+static void activate(int id)
+{
+    if(ui.view.alarm_ringing && id != ACT_ALARM_DISMISS) return;
+    if(id == ACT_FOCUS_RESET && (ui.view.focus_state == FOCUS_RUNNING || ui.view.focus_state == FOCUS_PAUSED)) {
+        if(!ui.reset_armed || lv_tick_elaps(ui.focus_reset_tick) >= 4000) {
+            ui.reset_armed = true;
+            ui.focus_reset_tick = lv_tick_get();
+            render_values();
+            return;
+        }
+    }
+    ui.reset_armed = false;
+    if(ui.time_pad && !ui.controls && !ui.drawer) {
+        if(id >= NAV_DIGIT_0 && id < NAV_DIGIT_0 + 10) {
+            unsigned digit = (unsigned)(id - NAV_DIGIT_0);
+            if(valid_digit(digit)) ui.input_digits[ui.digit_count++] = (char)('0' + digit);
+        } else if(id == NAV_TIME_DELETE) {
+            if(ui.digit_count) --ui.digit_count;
+        } else if(id == NAV_TIME_CANCEL || id == NAV_TIME_APPLY) {
+            if(id == NAV_TIME_APPLY) {
+                if(ui.digit_count != 4) return;
+                unsigned hour = (ui.input_digits[0] - '0') * 10 + ui.input_digits[1] - '0';
+                unsigned minute = (ui.input_digits[2] - '0') * 10 + ui.input_digits[3] - '0';
+                ui.awaiting_clock_save = false;
+                ui.time_edited = true;
+                ui.dispatch((action_t)(ACT_EDIT_TIME_FIRST + hour * 60 + minute));
+            }
+            lv_obj_delete(ui.time_pad);
+            ui.time_pad = NULL;
+            return;
+        } else if(id != ACT_ALARM_DISMISS) return;
+        if(id != ACT_ALARM_DISMISS) {
+            time_pad_values();
+            return;
+        }
+    }
+    if (id >= NAV_BRIGHT_20 && id <= NAV_BRIGHT_100) {
+        ui.dispatch((action_t)(ACT_BRIGHT_SET_20 + id - NAV_BRIGHT_20));
+        id = NAV_BRIGHT_CANCEL;
+    }
+    if(id < NAV_HOME) {
+        if((id == ACT_MEMO_RECORD && ui.view.memo_state == MEMO_RECORDING) ||
+           (id == ACT_MEMO_PLAY && ui.view.memo_state == MEMO_PLAYING)) id = ACT_MEMO_STOP;
+        if(id == ACT_HOUR_DOWN || id == ACT_HOUR_UP || id == ACT_MIN_DOWN || id == ACT_MIN_UP)
+            ui.time_edited = true;
+        if(id == ACT_ALARM_SAVE || id == ACT_ALARM_EDIT) ui.time_edited = false;
+        if(ui.page == CLOCK && id != ACT_VOLUME_DOWN && id != ACT_VOLUME_UP)
+            ui.awaiting_clock_save = id == ACT_CLOCK_SAVE;
+        ui.dispatch((action_t)id);
+        return;
+    }
+    if(id == NAV_CONFIRM_DELETE) {
+        if(ui.view.has_memo && ui.view.memo_state == MEMO_IDLE) confirm_delete();
+        return;
+    }
+    if(id == NAV_KEEP || id == NAV_DELETE) {
+        if(ui.delete_overlay) {
+            lv_obj_delete(ui.delete_overlay);
+            ui.delete_overlay = NULL;
+            if(id == NAV_DELETE) ui.dispatch(ACT_MEMO_DELETE);
+        }
+        return;
+    }
+    if(id == NAV_KEEP_EDITS || id == NAV_DISCARD_EDITS) {
+        if(!ui.discard_overlay) return;
+        lv_obj_delete(ui.discard_overlay);
+        ui.discard_overlay = NULL;
+        if(id == NAV_KEEP_EDITS) return;
+        ui.time_edited = false;
+        id = ui.discard_route;
+    } else if(!ui.controls && !ui.drawer && !ui.discard_overlay && ui.time_edited &&
+              (ui.page == CLOCK || ui.page == ALARM) &&
+              (id == NAV_BACK || id == NAV_CLOCK || id == NAV_ALARM || id == NAV_CLOCK_SYNC)) {
+        confirm_discard(id);
+        return;
+    }
+    if(id >= NAV_RECENT_FIRST && id <= NAV_RECENT_LAST) {
+        resume_or_open(ui.recent[id - NAV_RECENT_FIRST]);
+        return;
+    }
+    switch(id) {
+        case NAV_RECENT:
+            ui.show_recent = !ui.show_recent;
+            draw_drawer();
+            return;
+        case NAV_TYPE_TIME: open_time_pad(); return;
+        case NAV_BRIGHT_LEVELS: brightness_levels(); return;
+        case NAV_BRIGHT_CANCEL:
+            if (ui.brightness_panel) lv_obj_delete(ui.brightness_panel);
+            ui.brightness_panel = NULL; return;
+#if DAYLIGHT_STAGE >= 4
+        case NAV_CLOCK_SYNC:
+            ui.sync_origin = ui.app_origin;
+            resume_or_open(CLOCK_SYNC);
+            ui.app_origin = CLOCK;
+            return;
+#endif
+        case NAV_ALARM_ALTERNATE:
+            if(ui.view.edit_hour != ui.view.alarm_hour || ui.view.edit_minute != ui.view.alarm_minute) {
+                ui.time_edited = false;
+                ui.dispatch(ACT_ALARM_EDIT);
+            } else ui.dispatch(ACT_ALARM_TOGGLE);
+            return;
+        case NAV_SYSTEM: ui_system_button(); return;
+        case NAV_SWITCHER: open_drawer(); return;
+#if DAYLIGHT_STAGE >= 4
+        case NAV_RADIO: resume_or_open(status_icons_app()); return;
+#endif
+        case NAV_LIBRARY:
+            close_drawer();
+            close_controls();
+            ui.from_finder = false;
+            ui.page = LIBRARY;
+            break;
+        case NAV_BACK:
+            if(ui.drawer && (!ui.controls || lv_obj_get_index(ui.drawer) > lv_obj_get_index(ui.controls))) {
+                if(ui.controls && ui.drawer_beneath_controls)
+                    lv_obj_move_to_index(ui.controls, -1);
+                else close_drawer();
+                return;
+            }
+            if(ui.controls) { close_controls(); return; }
+            #if DAYLIGHT_STAGE >= 4
+            if(ui.page == HOME && home_launcher_back()) return;
+#endif
+            if(ui.page == PROGRAM && back_in_program()) return;
+            if(ui.page == PROGRAM && ui.active_id == CLOCK_SYNC && ui.app_origin == CLOCK) {
+                ui.app_origin = ui.sync_origin;
+                activate(NAV_CLOCK);
+                return;
+            }
+            if(ui.page == LIBRARY) {
+                if(library_up()) return;
+                ui.app_origin = HOME;
+                ui.page = HOME;
+                paint_page();
+                open_drawer();
+                return;
+            }
+            if(ui.from_finder) {
+                ui.from_finder = false;
+                ui.active_id = APP_FINDER;
+                ui.page = PROGRAM;
+            } else ui.page = ui.app_origin;
+            break;
+        case NAV_RESTART: confirm_power(ACT_REBOOT); return;
+        case NAV_POWER_OFF: confirm_power(ACT_POWER_OFF); return;
+        case NAV_CANCEL_POWER:
+        case NAV_CONFIRM_POWER:
+            if(ui.power_overlay) {
+                action_t action = ui.pending_power;
+                lv_obj_delete(ui.power_overlay);
+                ui.power_overlay = NULL;
+                if(id == NAV_CONFIRM_POWER) ui.dispatch(action);
+            }
+            return;
+        case NAV_HOME:
+#if DAYLIGHT_STAGE >= 4
+            home_launcher_first();
+#endif
+            close_drawer();
+            close_controls();
+            ui.from_finder = false;
+            ui.app_origin = HOME;
+            ui.page = HOME;
+            break;
+        case NAV_FOCUS: ui.page = FOCUS; break;
+        case NAV_NOTES:
+            ui.dispatch(ACT_MEMO_REFRESH);
+            ui.page = NOTES;
+            break;
+        case NAV_CLOCK:
+            ui.awaiting_clock_save = false;
+            ui.dispatch(ACT_CLOCK_EDIT);
+            ui.page = CLOCK;
+            break;
+        case NAV_ALARM:
+            ui.dispatch(ACT_ALARM_EDIT);
+            ui.page = ALARM;
+            break;
+        case NAV_SETTINGS: ui.page = SETTINGS; break;
+        case NAV_SUGGESTION:
+            if(ui.view.focus_state == FOCUS_IDLE) ui.dispatch(ACT_RECOMMENDED);
+            ui.page = FOCUS;
+            break;
+    }
+    paint_page();
+}
+
+static void button_event(lv_event_t *event)
+{
+    int id = (int)(intptr_t)lv_event_get_user_data(event);
+    activate(id);
+}
+
+static void hold_back(lv_event_t *event)
+{
+    if(!ui_touch_is_stationary(lv_event_get_current_target(event))) return;
+    lv_indev_t *input = lv_indev_active();
+    if(input) lv_indev_wait_release(input);
+    ui_system_button();
+}
+
+static void clickable(lv_obj_t *obj, int id)
+{
+    kit_on_tap(obj, button_event, (void *)(intptr_t)id);
+    if(id == NAV_BACK) lv_obj_add_event_cb(obj, hold_back, LV_EVENT_LONG_PRESSED, NULL);
+}
+
+static lv_obj_t *button(lv_obj_t *parent, int x, int y, int w, int h, int fill,
+                        int ink, const char *text, int id, lv_obj_t **caption)
+{
+    lv_obj_t *obj = kit_button(parent, x, y, w, h, text, fill, ink, button_event, (void *)(intptr_t)id);
+    if(id == NAV_BACK) lv_obj_add_event_cb(obj, hold_back, LV_EVENT_LONG_PRESSED, NULL);
+    if(caption) *caption = lv_obj_get_child(obj, 0);
+    return obj;
+}
+
+static void disabled(lv_obj_t *obj, bool value)
+{
+    kit_enable(obj, !value);
+}
+
+/* Art is drawn in native integer pixels, using contiguous runs per sprite row. */
+static void pixels(lv_layer_t *layer, lv_area_t a, int x, int y, int w, int h, int rgb)
+{
+    kit_fill(layer, &a, x, y, w, h, rgb);
+}
+
+static void sprite(lv_layer_t *layer, lv_area_t area, const char *const rows[],
+                   int count, int x, int y, int scale)
+{
+    for(int row = 0; row < count; ) {
+        const char *bits = rows[row];
+        int repeat = 1;
+        while(row + repeat < count && !strcmp(bits, rows[row + repeat])) ++repeat;
+        for(int i = 0; bits[i]; ) {
+            int end = i + 1;
+            while(bits[end] == bits[i]) ++end;
+            int rgb;
+            switch(bits[i]) {
+                case 'W': rgb = KIT_PAPER; break;
+                case 'L': rgb = KIT_SKY; break;
+                case 'Y': rgb = KIT_YELLOW; break;
+                case 'B': rgb = KIT_ROYAL; break;
+                case 'D': rgb = KIT_DEEP; break;
+                case 'X': rgb = KIT_INK; break;
+                default: i = end; continue;
+            }
+            pixels(layer, area, x+i*scale, y+row*scale, (end-i)*scale, repeat*scale, rgb);
+            i = end;
+        }
+        row += repeat;
+    }
+}
+
+static void horizon(lv_layer_t *layer, lv_area_t a)
+{
+    static const char *const sun[] = {
+        "...YYYYY...", ".YYYYYYYYY.", ".YYYYYYYYY.", "YYYYYYYYYYY",
+        "YYYYYYYYYYY", "YYYYYYYYYYY", "YYYYYYYYYYY", ".YYYYYYYYY.",
+        ".YYYYYYYYY.", "...YYYYY..."
+    };
+    static const char *const moon[] = {
+        "...WWWW...", "..WWWW....", ".WWWW.....", "WWWWW.....", "WWWWW.....",
+        "WWWWWW...W", ".WWWWWWWWW", ".WWWWWWWW.", "..WWWWWW..", "....WW...."
+    };
+    static const char *const ridge[] = {
+        ".................L............",
+        "................LLL...........",
+        "......L........LWDDL..........",
+        ".....LLL......LWDDDDL.........",
+        "....LWDDL....LWDDDDDDL....L...",
+        "...LWDDDDL..LWDDDDDDDDL..LDL..",
+        "..LWDDDDDDLLWDDDDDXXDDDLLDDDL.",
+        ".LWDDDDDDDDDDDDDXXXXXXDDDDDDDL",
+        "LWDDDDDXXDDDDDDXXXXBXXXDDDDDDD",
+        "DDDDDDXXXXXDDDXXXXBXXXXXDDDXXD",
+        "DDXXDXXXXXXXXXXXXBXXXXXXDDXXXX",
+        "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    };
+    static const char *const cloud[] = {"..WWW...", ".WWWWW..", "WWWWWWWW"};
+    if(ui.artwork_state == 1) {
+        sprite(layer, a, moon, 10, 65, 1, 4);
+        pixels(layer,a,22,8,2,6,KIT_PAPER); pixels(layer,a,20,10,6,2,KIT_PAPER);
+        pixels(layer,a,48,15,3,3,KIT_SKY);
+    } else {
+        sprite(layer, a, sun, 10, 65, 1, 4);
+        sprite(layer, a, cloud, 3, 5, 11, 3);
+    }
+    sprite(layer, a, ridge, 12, 0, 26, 4);
+}
+
+static void timer_art(lv_layer_t *layer, lv_area_t a)
+{
+    static const char *const hourglass[] = {
+        "WWWWWWWWWWWWW", "XXWWWWWWWWWXX", ".XLLLLLLLLLX.", ".X........X..",
+        "..X......X...", "...X....X....", "....X..X.....", ".....XX......",
+        ".....XX......", "....X..X.....", "...X....X....", "..X......X...",
+        ".X........X..", ".XLLLLLLLLLX.", "XXWWWWWWWWWXX", "WWWWWWWWWWWWW"
+    };
+    sprite(layer, a, hourglass, 16, 11, 6, 4);
+    /* The amount of sand below the neck follows the actual countdown. */
+    int stages = ui.artwork_state * 4 / 360;
+    for(int i = 0; i < 4; ++i) {
+        if(i >= stages)
+            pixels(layer,a,20+i*4,20+i*4,32-i*8,3,KIT_YELLOW);
+        if(i < stages)
+            pixels(layer,a,20+i*4,54-i*4,32-i*8,3,KIT_YELLOW);
+    }
+    pixels(layer,a,34,37,4,4,KIT_YELLOW);
+}
+
+static void tape_art(lv_layer_t *layer, lv_area_t a)
+{
+    static const char *const tape[] = {
+        ".WWWWWWWWWWWWWWWWWWWWW.",
+        "WWXXXXXXXXXXXXXXXXXXXWW",
+        "WXXLLLLLLLLLLLLLLLLLXXW",
+        "WXLLXXXXXXXXXXXXXXXXLXW",
+        "WXLXXWWWXXXXXXXWWWXXLXW",
+        "WXLXWWXWWXXXXXWWXWWXLXW",
+        "WXLXXWWWXXXXXXXWWWXXLXW",
+        "WXLLXXXXXXXXXXXXXXXXLXW",
+        "WXXLLLLLLLLLLLLLLLLLXXW",
+        "WXXXXXXXXXXXXXXXXXXXXXW",
+        "WXXXXWWWWWWWWWWWWWXXXXW",
+        "WXXXWWXXXXXXXXXXXWWXXXW",
+        ".WWWWWWWWWWWWWWWWWWWWW."
+    };
+    sprite(layer, a, tape, 13, 1, 4, 4);
+    if(ui.artwork_state == MEMO_RECORDING) pixels(layer,a,65,41,6,3,KIT_YELLOW);
+}
+
+static void draw_art(lv_event_t *event)
+{
+    lv_obj_t *obj = lv_event_get_target(event);
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    switch((art_t)(intptr_t)lv_event_get_user_data(event)) {
+        case ART_HORIZON: horizon(layer, a); break;
+        case ART_TIMER: timer_art(layer, a); break;
+        case ART_WAVE: tape_art(layer, a); break;
+        case ART_LOGO: {
+            static const char *const mark[] = {
+                "...YY...", ".Y....Y.", "........", "..WWWW..", ".WWWWWW.",
+                ".WWWWWW.", "........", "WWWWWWWW", "..WWWW.."
+            };
+            sprite(layer,a,mark,9,0,0,2);
+            break;
+        }
+        case ART_BELL: {
+            static const char *const bell[] = {
+                "......YY......", "..W..WWWW..W..", ".W..WWWWWW..W.",
+                "W..WWXXXXWW..W", "...WXXXXXXW...", "...WXXXXXXW...",
+                "...WXXXXXXW...", "..WWXXXXXXWW..", ".WWWWWWWWWWWW.",
+                "......YY......", "......YY......"
+            };
+            sprite(layer,a,bell,11,0,0,4);
+            break;
+        }
+        case ART_GLINT: {
+            int ink = ui.artwork_state == 1 ? KIT_PAPER : KIT_YELLOW;
+            pixels(layer,a,5,5,2,2,ink);
+            if(ui.glint_phase == 1 || ui.glint_phase == 3) {
+                pixels(layer,a,3,5,6,2,ink);
+                pixels(layer,a,5,3,2,6,ink);
+            } else if(ui.glint_phase == 2) {
+                pixels(layer,a,1,5,10,2,ink);
+                pixels(layer,a,5,1,2,10,ink);
+            }
+            break;
+        }
+    }
+}
+
+static lv_obj_t *art(lv_obj_t *parent, int x, int y, int w, int h, art_t kind)
+{
+    lv_obj_t *obj = box(parent, x, y, w, h, KIT_PANEL, 0);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, 0);
+    lv_obj_add_event_cb(obj, draw_art, LV_EVENT_DRAW_MAIN, (void *)(intptr_t)kind);
+    return obj;
+}
+
+static void update_art(int state)
+{
+    if(ui.artwork_state == state) return;
+    ui.artwork_state = state;
+    lv_obj_invalidate(ui.art);
+}
+
+static void close_drawer(void)
+{
+    if(ui.drawer) lv_obj_delete(ui.drawer);
+    ui.drawer = NULL;
+    ui.show_recent = false;
+    ui.drawer_beneath_controls = false;
+}
+
+static void close_controls(void)
+{
+    if(ui.controls) lv_obj_delete(ui.controls);
+    ui.controls = NULL;
+    ui.drawer_beneath_controls = false;
+}
+
+/* Every page below Home starts with the same header (header.h): Back, the
+   title, up to two actions and the Wi-Fi, Bluetooth and battery icons. */
+#define ACTION(text, fill, ink, id) {text, fill, ink, button_event, (void *)(intptr_t)(id)}
+static header_parts_t page_header(lv_obj_t *parent, header_t header)
+{
+    header.back = button_event;
+    header.back_user = (void *)(intptr_t)NAV_BACK;
+    header_parts_t parts = header_create(parent, &header);
+    lv_obj_add_event_cb(parts.back, hold_back, LV_EVENT_LONG_PRESSED, NULL);
+    if(parent == ui.screen) ui.clock = parts.clock;
+    return parts;
+}
+
+static void home_header(void)
+{
+    lv_obj_t *wordmark = box(ui.screen, 0, 0, 124, 41, KIT_INK, 0);
+    clickable(wordmark, NAV_SWITCHER);
+    art(wordmark, 15, 10, 16, 18, ART_LOGO);
+    label(wordmark, 41, 8, "Daylight", title_font, KIT_PAPER);
+    /* A five-pixel disclosure mark keeps the wordmark recognisable as the drawer. */
+    box(wordmark, 112, 18, 7, 2, KIT_SKY, 0);
+    box(wordmark, 114, 20, 3, 2, KIT_SKY, 0);
+    lv_obj_t *power = box(ui.screen, HOME_STATUS_X, 0, 139, 41, KIT_INK, 0);
+    clickable(power, NAV_SYSTEM);
+    /* One block ending at the right margin: Wi-Fi, Bluetooth, the battery
+       and its reading on one line, the power source beneath. Every icon has
+       the two-pixel strokes of the reading and shares its centre line. */
+    ui.status = status_icons_create(power, 0, 5);
+    ui.power_readout = label(power, 0, 0, "", body_font, KIT_PAPER);
+    lv_obj_align(ui.power_readout, LV_ALIGN_TOP_RIGHT, -4, 4);
+    ui.power_detail = label(power, 0, 0, "", small_font, KIT_MUTED);
+    lv_obj_align(ui.power_detail, LV_ALIGN_TOP_RIGHT, -5, 25);
+    ui.power_wide = false;
+    ui.status_x = -1;
+    ui.radio_zone = NULL;
+#if DAYLIGHT_STAGE >= 4
+    /* Touching the radio icons opens the app for the radio in use. */
+    ui.radio_zone = box(ui.screen, HOME_STATUS_X, 0, STATUS_RADIOS_WIDE + 12, 41, KIT_INK, 0);
+    lv_obj_set_style_bg_opa(ui.radio_zone, LV_OPA_TRANSP, 0);
+    clickable(ui.radio_zone, NAV_RADIO);
+#endif
+}
+
+static void home_values(void);
+
+/* The clock-and-focus page is drawn into a Home page container that starts
+   below the status line, so it can slide with the other pages. A NULL page
+   reports that the container is about to be deleted. */
+static void classic_home(lv_obj_t *page)
+{
+    if(!page) {
+        ui.tag = ui.value = ui.art = ui.glint = ui.caption = ui.secondary = NULL;
+        return;
+    }
+    lv_obj_t *hero = box(page, 12, 2, 296, 84, KIT_ROYAL, 1);
+    clickable(hero, NAV_CLOCK);
+    ui.tag = label(hero, 13, 13, "LOCAL TIME", small_font, KIT_PAPER);
+    lv_obj_set_style_text_letter_space(ui.tag, 2, 0);
+    ui.value = label(hero, 11, 32, "", value_font, KIT_PAPER);
+    ui.art = art(hero, 172, 8, 120, 74, ART_HORIZON);
+    ui.glint = art(ui.art, 106, 0, 12, 12, ART_GLINT);
+    lv_obj_set_style_bg_color(ui.glint, colour(KIT_ROYAL), 0);
+    lv_obj_set_style_bg_opa(ui.glint, LV_OPA_COVER, 0);
+    ui.glint_phase = 0;
+    ui.glint_tick = lv_tick_get();
+
+    lv_obj_t *suggestion = box(page, 12, 90, 296, 40, KIT_PANEL, 10);
+    clickable(suggestion, NAV_SUGGESTION);
+    ui.caption = label(suggestion, 12, 8, "", small_font, KIT_MUTED);
+    ui.secondary = label(suggestion, 12, 21, "", body_font, KIT_PAPER);
+    lv_obj_t *arrow = box(suggestion, 257, 7, 29, 27, KIT_YELLOW, 0);
+    centred(arrow, ">", body_font, KIT_INK);
+    button(page, 12, 134, 144, 36, KIT_DEEP, KIT_PAPER, "Focus timer", NAV_FOCUS, NULL);
+    button(page, 164, 134, 144, 36, KIT_DEEP, KIT_PAPER, "Voice notes", NAV_NOTES, NULL);
+    ui.artwork_state = -1;
+    if(ui.loaded) home_values();
+}
+
+#if DAYLIGHT_STAGE >= 4
+void ui_pin_sd_app(const char *id, const char *title, const char *hash)
+{
+    if (!id || !title || !hash || ui.view.alarm_ringing) return;
+    char package[64], name[49], digest[65];
+    if (strnlen(id, sizeof(package)) >= sizeof(package) ||
+        strnlen(title, sizeof(name)) >= sizeof(name) || strlen(hash) != 64) return;
+    snprintf(package, sizeof(package), "%s", id);
+    snprintf(name, sizeof(name), "%s", title);
+    memcpy(digest, hash, sizeof(digest));
+    activate(NAV_HOME);
+    home_launcher_pin_guest(package, name, digest);
+}
+
+static void open_home_tile(uint8_t id)
+{
+    if (id==0) ui_system_button();
+    else if (id==1) activate(NAV_HOME);
+    else resume_or_open(id);
+}
+#endif
+static void home_page(void)
+{
+    home_header();
+#if DAYLIGHT_STAGE >= 4
+    home_launcher_open(ui.screen, open_home_tile, paint_page, &ui.view, classic_home);
+#else
+    classic_home(box(ui.screen, 0, 42, 320, 198, KIT_INK, 0));
+#endif
+}
+
+static void focus_page(void)
+{
+    page_header(ui.screen, (header_t){.title = "Focus timer", .clock = true});
+    lv_obj_t *hero = box(ui.screen, 12, 44, 296, 89, KIT_ROYAL, 1);
+    ui.tag = label(hero, 13, 7, "", small_font, KIT_MUTED);
+    ui.extra = label(hero, 13, 22, "", small_font, KIT_YELLOW);
+    lv_obj_set_style_text_letter_space(ui.tag, 1, 0);
+    ui.value = label(hero, 10, 33, "", value_font, KIT_PAPER);
+    ui.art = art(hero, 208, 5, 78, 78, ART_TIMER);
+    const int ids[] = {ACT_PRESET_5, ACT_PRESET_25, ACT_PRESET_50};
+    const char *const names[] = {"5 min", "25 min", "50 min"};
+    for(int i = 0; i < 3; ++i) {
+        ui.presets[i] = button(ui.screen, 12 + 101*i, 140, 94, 37, KIT_PANEL, KIT_PAPER, names[i], ids[i], NULL);
+        lv_obj_set_style_bg_color(ui.presets[i], colour(KIT_DEEP), LV_STATE_CHECKED);
+        lv_obj_set_style_border_color(ui.presets[i], colour(KIT_SKY), LV_STATE_CHECKED);
+        lv_obj_set_style_border_width(ui.presets[i], 1, LV_STATE_CHECKED);
+        lv_obj_set_style_bg_color(ui.presets[i], colour(KIT_DEEP),
+                                  LV_STATE_CHECKED | LV_STATE_DISABLED);
+        lv_obj_set_style_border_color(ui.presets[i], colour(KIT_YELLOW),
+                                      LV_STATE_CHECKED | LV_STATE_DISABLED);
+        lv_obj_set_style_border_width(ui.presets[i], 2, LV_STATE_CHECKED | LV_STATE_DISABLED);
+    }
+    ui.primary = button(ui.screen, 12, 187, 195, 44, KIT_PAPER, KIT_INK, "", ACT_FOCUS_TOGGLE, &ui.primary_text);
+    ui.alternate = button(ui.screen, 215, 187, 93, 44, KIT_RAISED, KIT_PAPER, "Reset", ACT_FOCUS_RESET, &ui.alternate_text);
+}
+
+static void notes_page(void)
+{
+    header_parts_t top = page_header(ui.screen, (header_t){.title = "Notes", .action = {
+        ACTION("Latest", KIT_PANEL, KIT_PAPER, ACT_MEMO_LATEST),
+        ACTION("Delete", KIT_PANEL, KIT_MUTED, NAV_CONFIRM_DELETE)}});
+    ui.latest = top.action[0];
+    ui.delete_button = top.action[1];
+    lv_obj_t *hero = box(ui.screen, 12, 45, 296, 91, KIT_ROYAL, 1);
+    ui.tag = label(hero, 13, 13, "MICROPHONE", small_font, KIT_MUTED);
+    lv_obj_set_style_text_letter_space(ui.tag, 1, 0);
+    ui.value = label(hero, 12, 40, "", title_font, KIT_PAPER);
+    ui.art = art(hero, 197, 17, 92, 60, ART_WAVE);
+    ui.previous = button(ui.screen, 12, 140, 39, 41, KIT_PANEL, KIT_PAPER,
+                         "<", ACT_MEMO_PREV, NULL);
+    ui.next = button(ui.screen, 269, 140, 39, 41, KIT_PANEL, KIT_PAPER,
+                     ">", ACT_MEMO_NEXT, NULL);
+    ui.caption = label(ui.screen, 0, 0, "", body_font, KIT_MUTED);
+    lv_obj_set_width(ui.caption, 211);
+    lv_label_set_long_mode(ui.caption, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(ui.caption, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(ui.caption, LV_ALIGN_CENTER, 0, 40);
+    ui.primary = button(ui.screen, 12, 187, 144, 44, KIT_PAPER, KIT_INK, "", ACT_MEMO_RECORD, &ui.primary_text);
+    ui.alternate = button(ui.screen, 164, 187, 144, 44, KIT_RAISED, KIT_PAPER, "Play", ACT_MEMO_PLAY, &ui.alternate_text);
+}
+
+static bool valid_digit(unsigned digit)
+{
+    if(ui.digit_count >= 4) return false;
+    if(ui.digit_count == 0) return digit <= 2;
+    if(ui.digit_count == 1 && ui.input_digits[0] == '2') return digit <= 3;
+    if(ui.digit_count == 2) return digit <= 5;
+    return true;
+}
+
+static void time_pad_values(void)
+{
+    char text[] = "--:--";
+    for(unsigned i = 0; i < ui.digit_count; i++) text[i < 2 ? i : i + 1] = ui.input_digits[i];
+    text_if_changed(ui.typed, text);
+    for(unsigned i = 0; i < 10; i++) disabled(ui.digits[i], !valid_digit(i));
+    disabled(ui.erase_time, ui.digit_count == 0);
+    disabled(ui.apply_time, ui.digit_count != 4);
+}
+
+static void open_time_pad(void)
+{
+    ui_cancel_touch();
+    lv_obj_t *panel = ui.time_pad = box(ui.screen, 0, 0, 320, 240, KIT_INK, 0);
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
+    ui.digit_count = 0;
+    button(panel, 7, 2, 42, 40, KIT_PANEL, KIT_PAPER, "<", NAV_TIME_CANCEL, NULL);
+    label(panel, 59, 6, ui.page == ALARM ? "Alarm time" : "Local time", body_font, KIT_PAPER);
+    label(panel, 59, 28, "24 HOUR", small_font, KIT_SKY);
+    ui.typed = label(panel, 198, 10, "", title_font, KIT_YELLOW);
+    for(unsigned i = 1; i <= 9; i++) {
+        char digit[] = {(char)('0' + i), 0};
+        ui.digits[i] = button(panel, 8 + (i - 1) % 3 * 103, 48 + (i - 1) / 3 * 47,
+                              98, 43, KIT_PANEL, KIT_PAPER, digit, NAV_DIGIT_0 + i, NULL);
+    }
+    ui.erase_time = button(panel, 8, 189, 98, 43, KIT_RAISED, KIT_PAPER, "Erase", NAV_TIME_DELETE, NULL);
+    ui.digits[0] = button(panel, 111, 189, 98, 43, KIT_PANEL, KIT_PAPER, "0", NAV_DIGIT_0, NULL);
+    ui.apply_time = button(panel, 214, 189, 98, 43, KIT_ROYAL, KIT_PAPER, "Done", NAV_TIME_APPLY, NULL);
+    time_pad_values();
+}
+
+static void repeat_step(lv_event_t *event)
+{
+    if(ui_touch_is_stationary(lv_event_get_current_target(event))) button_event(event);
+}
+
+static void clock_step(int x, const char *name, action_t action)
+{
+    lv_obj_t *step = button(ui.screen, x, 138, 68, 42, KIT_PANEL, KIT_PAPER, name, action, NULL);
+    lv_obj_add_event_cb(step, repeat_step, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)action);
+    lv_obj_add_event_cb(step, repeat_step, LV_EVENT_LONG_PRESSED_REPEAT, (void *)(intptr_t)action);
+}
+
+static void clock_page(void)
+{
+    bool alarm = ui.page == ALARM;
+    header_t top = {.title = alarm ? "Daily alarm" : "Set time", .action = {
+        {0}, ACTION(alarm ? "Clock" : "Alarm", KIT_PANEL, KIT_SKY, alarm ? NAV_CLOCK : NAV_ALARM)}};
+#if DAYLIGHT_STAGE >= 4
+    if (!alarm) top.action[0] = (header_action_t)ACTION("Sync", KIT_DEEP, KIT_PAPER, NAV_CLOCK_SYNC);
+#endif
+    page_header(ui.screen, top);
+    lv_obj_t *fields = box(ui.screen, 12, 45, 296, 89, KIT_ROYAL, 1);
+    clickable(fields, NAV_TYPE_TIME);
+    label(fields, 242, 14, "TYPE >", small_font, KIT_YELLOW);
+    if (alarm) ui.extra = label(fields, 16, 14, "", small_font, KIT_YELLOW);
+    else {
+        label(fields, 19, 14, "HOURS", small_font, KIT_MUTED);
+        label(fields, 165, 14, "MINUTES", small_font, KIT_MUTED);
+    }
+    ui.value = label(fields, 16, 32, "", value_font, KIT_PAPER);
+    label(fields, 132, 30, ":", value_font, KIT_YELLOW);
+    ui.secondary = label(fields, 162, 32, "", value_font, KIT_PAPER);
+    clock_step(12, "-", ACT_HOUR_DOWN);
+    clock_step(87, "+", ACT_HOUR_UP);
+    clock_step(165, "-", ACT_MIN_DOWN);
+    clock_step(240, "+", ACT_MIN_UP);
+    if(alarm) {
+        ui.primary = button(ui.screen, 12, 187, 165, 44, KIT_PAPER, KIT_INK,
+                            "Save alarm", ACT_ALARM_SAVE, &ui.primary_text);
+        ui.alternate = button(ui.screen, 185, 187, 123, 44, KIT_RAISED, KIT_PAPER,
+                              "", NAV_ALARM_ALTERNATE, &ui.alternate_text);
+    } else {
+        ui.primary = button(ui.screen, 12, 187, 296, 44, KIT_PAPER, KIT_INK,
+                            "Save time", ACT_CLOCK_SAVE, &ui.primary_text);
+    }
+}
+
+static void brightness_levels(void)
+{
+    if (ui.brightness_panel) return;
+    lv_obj_t *panel = ui.brightness_panel = box(ui.screen, 0, 0, 320, 240, KIT_INK, 0);
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
+    button(panel, 7, 1, 42, 40, KIT_PANEL, KIT_PAPER, "<", NAV_BRIGHT_CANCEL, NULL);
+    label(panel, 58, 9, "Brightness", title_font, KIT_PAPER);
+    const char *levels[] = {"20%","40%","60%","80%","100%"};
+    for (int i=0; i<5; ++i) {
+        int level=20*(i+1);
+        button(panel, 12+(i%2)*151, 52+(i/2)*58, 143, 48,
+               level==ui.view.brightness ? KIT_ROYAL : KIT_PANEL, KIT_PAPER, levels[i], NAV_BRIGHT_20+i, NULL);
+    }
+}
+static void settings_page(void)
+{
+    page_header(ui.screen, (header_t){.title = "Settings", .action = {
+        ACTION("System", KIT_PANEL, KIT_SKY, NAV_SYSTEM)}});
+    lv_obj_t *light = box(ui.screen, 12, 45, 296, 47, KIT_PANEL, 10);
+    lv_obj_t *level = box(light, 3, 1, 121, 41, KIT_PANEL, 0);
+    clickable(level, NAV_BRIGHT_LEVELS);
+    label(level, 7, 4, "Brightness", body_font, KIT_PAPER);
+    label(level, 7, 25, "PICK LEVEL >", small_font, KIT_SKY);
+    ui.previous = button(light, 130, 3, 41, 41, KIT_RAISED, KIT_PAPER, "-", ACT_BRIGHT_DOWN, NULL);
+    ui.value = label(light, 0, 0, "", body_font, KIT_PAPER);
+    lv_obj_align(ui.value, LV_ALIGN_CENTER, 63, 0);
+    ui.next = button(light, 247, 3, 45, 41, KIT_RAISED, KIT_PAPER, "+", ACT_BRIGHT_UP, NULL);
+
+    lv_obj_t *dimmer = box(ui.screen, 12, 100, 296, 41, KIT_PANEL, 10);
+    clickable(dimmer, ACT_DIM_TOGGLE);
+    label(dimmer, 11, 3, "Auto-dim display", body_font, KIT_PAPER);
+    label(dimmer, 11, 24, "AFTER 1 MINUTE IDLE", small_font, KIT_MUTED);
+    ui.secondary = label(dimmer, 0, 0, "", body_font, KIT_SKY);
+    lv_obj_align(ui.secondary, LV_ALIGN_RIGHT_MID, -12, 0);
+
+    lv_obj_t *health = box(ui.screen, 12, 149, 296, 82, KIT_PANEL, 10);
+    label(health, 11, 8, "POWER SOURCE", small_font, KIT_MUTED);
+    label(health, 132, 8, "BATTERY", small_font, KIT_MUTED);
+    ui.power_detail = label(health, 11, 25, "", body_font, KIT_PAPER);
+    ui.power_readout = label(health, 132, 25, "", body_font, KIT_PAPER);
+    label(health, 11, 61, "SYSTEM", small_font, KIT_MUTED);
+    ui.caption = label(health, 67, 61, "", small_font, KIT_PAPER);
+}
+
+static void controls_values(void)
+{
+    if(!ui.controls) return;
+    char percent[12];
+    snprintf(percent, sizeof(percent), "%d%%", ui.view.volume);
+    text_if_changed(ui.volume, percent);
+    disabled(ui.volume_down, ui.view.volume <= 0);
+    disabled(ui.volume_up, ui.view.volume >= 100);
+    text_if_changed(ui.controls_caption, ui.view.system_error[0] ? ui.view.system_error : "PRESS PWR AGAIN FOR HOME");
+}
+
+static void open_controls(void)
+{
+    ui_cancel_touch();
+    ui.drawer_beneath_controls = ui.drawer != NULL;
+    lv_obj_t *panel = ui.controls = box(ui.screen, 0, 0, 320, 240, KIT_INK, 0);
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
+    button(panel, 7, 1, 42, 40, KIT_INK, KIT_PAPER, "<", NAV_BACK, NULL);
+    label(panel, 52, 9, "Quick controls", title_font, KIT_PAPER);
+    button(panel, 12, 45, 144, 43, KIT_ROYAL, KIT_PAPER, "Home", NAV_HOME, NULL);
+    button(panel, 164, 45, 144, 43, KIT_DEEP, KIT_PAPER, "Switch app", NAV_SWITCHER, NULL);
+    lv_obj_t *volume = box(panel, 12, 97, 296, 60, KIT_PANEL, 10);
+    label(volume, 12, 10, "SPEAKER VOLUME", small_font, KIT_MUTED);
+    ui.volume = label(volume, 11, 26, "", title_font, KIT_PAPER);
+    ui.volume_down = button(volume, 164, 7, 56, 44, KIT_RAISED, KIT_PAPER, "-", ACT_VOLUME_DOWN, NULL);
+    ui.volume_up = button(volume, 229, 7, 56, 44, KIT_RAISED, KIT_PAPER, "+", ACT_VOLUME_UP, NULL);
+    button(panel, 12, 166, 144, 43, KIT_PANEL, KIT_PAPER, "Restart", NAV_RESTART, NULL);
+    button(panel, 164, 166, 144, 43, KIT_PANEL, KIT_YELLOW, "Power off", NAV_POWER_OFF, NULL);
+    ui.controls_caption = label(panel, 13, 218, "", small_font, KIT_MUTED);
+    controls_values();
+}
+
+static unsigned current_program(void)
+{
+    if(ui.page == PROGRAM) return ui.active_id;
+    for(int i = 0; i < SHELL_PAGES; ++i)
+        if(shell_pages[i].page == ui.page) return shell_pages[i].id;
+    return 0;
+}
+
+static void remember_program(void)
+{
+    unsigned id = current_program();
+    if(id < 2 || ui.qualifying) return;
+    unsigned end = 0;
+    while(end < 3 && ui.recent[end] && ui.recent[end] != id) ++end;
+    memmove(ui.recent + 1, ui.recent, end);
+    ui.recent[0] = (uint8_t)id;
+}
+
+static void launch_program(uint8_t id)
+{
+    ui.from_finder = ui.page == PROGRAM && ui.active_id == APP_FINDER && id != APP_FINDER;
+    ui.app_origin = LIBRARY;
+    for(int i = 0; i < SHELL_PAGES; ++i)
+        if(shell_pages[i].id == id) {
+            activate(shell_pages[i].nav);
+            return;
+        }
+    ui.active_id = id;
+    ui.page = PROGRAM;
+    paint_page();
+}
+
+static void resume_or_open(unsigned id)
+{
+    if(!library_available(id)) return;
+    close_drawer();
+    close_controls();
+    if(current_program() == id) return;
+    if(ui.time_pad) {
+        lv_obj_delete(ui.time_pad);
+        ui.time_pad = NULL;
+    }
+    launch_program((uint8_t)id);
+    ui.from_finder = false;
+    ui.app_origin = HOME;
+}
+
+static const uint8_t shortcut_ids[] = {1, 13, 51, 11, 12, 2};
+
+static void open_app(uint8_t slot)
+{
+    if(slot < sizeof(shortcut_ids)) resume_or_open(shortcut_ids[slot]);
+}
+
+static void reorder_apps(const uint8_t order[6])
+{
+    action_t action = model_order_action(ui.view.app_order, order);
+    if(action != ACT_NONE) ui.dispatch(action);
+}
+
+static void draw_drawer(void)
+{
+    lv_obj_t *panel = ui.drawer;
+    lv_obj_clean(panel);
+    header_parts_t top = page_header(panel, (header_t){.title = ui.show_recent ? "Recent" : "Switch app", .action = {
+        ACTION(ui.show_recent ? "Pinned" : "Recent", KIT_PANEL, KIT_PAPER, NAV_RECENT),
+        ACTION("Library", KIT_DEEP, KIT_PAPER, NAV_LIBRARY)}});
+    disabled(top.action[0], !ui.recent[0]);
+    unsigned current = current_program();
+    if(ui.show_recent) {
+        for(unsigned i = 0; i < 4 && ui.recent[i]; ++i) {
+            unsigned id = ui.recent[i];
+            lv_obj_t *row = box(panel, 12, 46 + 46 * i, 296, 42, id == current ? KIT_DEEP : KIT_PANEL, 1);
+            clickable(row, NAV_RECENT_FIRST + i);
+            app_icon_create(row, id, 9, 4, 2);
+            label(row, 49, 12, library_name(id), body_font, KIT_PAPER);
+            if(id == current) label(row, 243, 17, "OPEN", small_font, KIT_YELLOW);
+        }
+    } else {
+        unsigned selected = 0;
+        while(selected < sizeof(shortcut_ids) && shortcut_ids[selected] != current) ++selected;
+        app_list_create(panel, ui.view.app_order, selected, open_app, reorder_apps);
+    }
+}
+
+static void open_drawer(void)
+{
+    ui_cancel_touch();
+    if(ui.drawer) {
+        lv_obj_move_to_index(ui.drawer, -1);
+        return;
+    }
+    ui.drawer = box(ui.screen, 0, 0, 320, 240, KIT_INK, 0);
+    lv_obj_add_flag(ui.drawer, LV_OBJ_FLAG_CLICKABLE);
+    draw_drawer();
+}
+
+static bool back_in_program(void)
+{
+    return ui.mounted && ui.mounted->back();
+}
+
+static void paint_page(void)
+{
+    ui_cancel_touch();
+    remember_program();
+    if(ui.mounted) ui.mounted->close();
+    ui.mounted = NULL;
+#if DAYLIGHT_STAGE >= 4
+    home_launcher_close();
+    if (ui.page != HOME) home_launcher_leave();
+#endif
+    ui.extra = ui.glint = ui.latest = ui.brightness_panel = NULL;
+    ui.mounted_id = 0;
+    ui.time_pad = NULL;
+    ui.time_edited = false;
+    ui.reset_armed = false;
+    /* The page is built first and refreshed once (kit_hold). */
+    kit_hold();
+    lv_obj_clean(ui.screen);
+    ui.artwork_state = -1;
+    ui.clock = NULL;
+    switch(ui.page) {
+        case HOME: home_page(); break;
+        case FOCUS: focus_page(); break;
+        case NOTES: notes_page(); break;
+        case CLOCK:
+        case ALARM: clock_page(); break;
+        case SETTINGS: settings_page(); break;
+        case LIBRARY:
+        case PROGRAM: {
+            bool listing = ui.page == LIBRARY;
+            page_header(ui.screen, (header_t){.title = listing ? "Library" : library_name(ui.active_id),
+                                              .app = listing ? 0 : ui.active_id});
+            lv_obj_t *content = box(ui.screen, 0, 42, 320, 198, KIT_INK, 0);
+            if(listing) library_open(content, launch_program);
+            else {
+                ui.mounted_id = ui.active_id;
+                ui.mounted = apps_host(ui.active_id);
+                if(ui.mounted) ui.mounted->open(ui.active_id, content, launch_program);
+            }
+            break;
+        }
+    }
+    kit_release(true);
+    if(ui.loaded) render_values();
+}
+
+static void duration(char *out, size_t size, int seconds)
+{
+    if(seconds < 0) seconds = 0;
+    snprintf(out, size, "%02d:%02d", seconds / 60, seconds % 60);
+}
+
+static const char *source_text(power_source_t source)
+{
+    switch(source) {
+        case POWER_USB: return "USB";
+        case POWER_EXTERNAL: return "External";
+        case POWER_BATTERY: return "Battery";
+        default: return "Source unknown";
+    }
+}
+
+static const char *charge_text(const power_state_t *power)
+{
+    switch(power->charge) {
+        case CHARGE_CHARGING: return "charging";
+        case CHARGE_DISCHARGING: return "discharging";
+        case CHARGE_FULL: return "full";
+        case CHARGE_IDLE: return "idle";
+        default: return "charge ?";
+    }
+}
+
+static void show_power(void)
+{
+    const power_state_t *p = &ui.view.power;
+    const char *source = source_text(p->source);
+    char reading[28], detail[48];
+    bool percent_known = p->present == BATTERY_PRESENT && p->battery_pct >= 0 && p->battery_pct <= 100;
+    if(p->present == BATTERY_ABSENT) snprintf(reading, sizeof(reading), "No battery");
+    else if(p->present == BATTERY_UNKNOWN) snprintf(reading, sizeof(reading), "Batt. ?");
+    else if(percent_known) snprintf(reading, sizeof(reading), "%d%%", p->battery_pct);
+    else snprintf(reading, sizeof(reading), "--%%");
+
+    if(ui.page == HOME) {
+        if(p->present == BATTERY_ABSENT || (p->present == BATTERY_UNKNOWN && p->charge == CHARGE_UNKNOWN))
+            snprintf(detail, sizeof(detail), "%s%s", source, p->source == POWER_UNKNOWN ? "" : " power");
+        else
+            snprintf(detail, sizeof(detail), "%s / %s", p->source == POWER_UNKNOWN ? "Source ?" : source,
+                     charge_text(p));
+        /* A reading in words is set smaller, so the line keeps its length. */
+        bool wide = strlen(reading) > 5;
+        if(wide != ui.power_wide) {
+            ui.power_wide = wide;
+            lv_obj_set_style_text_font(ui.power_readout, wide ? small_font : body_font, 0);
+            lv_obj_align(ui.power_readout, LV_ALIGN_TOP_RIGHT, -4, wide ? 8 : 4);
+        }
+        text_if_changed(ui.power_readout, reading);
+        text_if_changed(ui.power_detail, detail);
+        /* The icons sit four pixels left of the reading, whatever its width. */
+        lv_point_t size;
+        lv_text_get_size(&size, reading, wide ? small_font : body_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        int x = 139 - 4 - size.x - 4 - STATUS_ICONS_WIDE;
+        if(x != ui.status_x) {
+            ui.status_x = x;
+            lv_obj_set_x(ui.status, x);
+            if(ui.radio_zone) lv_obj_set_x(ui.radio_zone, HOME_STATUS_X + x - 6);
+        }
+    } else {
+        text_if_changed(ui.power_detail, p->source == POWER_UNKNOWN ? "Unknown" : source);
+        if(p->present == BATTERY_ABSENT || (p->present == BATTERY_UNKNOWN && p->charge == CHARGE_UNKNOWN))
+            text_if_changed(ui.power_readout, reading);
+        else {
+            snprintf(detail, sizeof(detail), "%s %s", reading, charge_text(p));
+            text_if_changed(ui.power_readout, detail);
+        }
+    }
+}
+
+static void home_values(void)
+{
+    const view_t *v = &ui.view;
+    char line[64], clock[24];
+    if(v->clock_valid) snprintf(clock, sizeof(clock), "%02d:%02d", v->hour, v->minute);
+    else snprintf(clock, sizeof(clock), "--:--");
+    text_if_changed(ui.value, clock);
+    text_if_changed(ui.tag, v->clock_valid ? "LOCAL TIME" : "SET THE CLOCK");
+    update_art(v->clock_valid && (v->hour < 6 || v->hour >= 18));
+    if(v->focus_state == FOCUS_PAUSED || v->focus_state == FOCUS_RUNNING) {
+        duration(line, sizeof(line), v->focus_seconds);
+        text_if_changed(ui.caption, v->focus_state == FOCUS_PAUSED ? "SESSION PAUSED" : "IN FOCUS");
+        char remaining[80];
+        snprintf(remaining, sizeof(remaining), "%s remaining", line);
+        text_if_changed(ui.secondary, remaining);
+    } else if(v->focus_state == FOCUS_DONE) {
+        text_if_changed(ui.caption, "SESSION COMPLETE");
+        text_if_changed(ui.secondary, "Review focus timer");
+    } else {
+        snprintf(line, sizeof(line), "%dm / %s", v->recommended_minutes,
+                 v->recommendation ? v->recommendation : "Focus session");
+        text_if_changed(ui.caption, "SUGGESTED SESSION");
+        text_if_changed(ui.secondary, line);
+    }
+}
+
+static void focus_values(void)
+{
+    const view_t *v = &ui.view;
+    const char *states[] = {"READY", "IN FOCUS", "PAUSED", "SESSION COMPLETE"};
+    const char *actions[] = {"Start session", "Pause", "Resume", "Start again"};
+    char buf[32];
+    duration(buf, sizeof(buf), v->focus_seconds);
+    text_if_changed(ui.value, buf);
+    if(ui.reset_armed && lv_tick_elaps(ui.focus_reset_tick) >= 4000) ui.reset_armed = false;
+    text_if_changed(ui.tag, ui.reset_armed ? "TAP RESET AGAIN TO END" : states[v->focus_state]);
+    if(v->focus_state == FOCUS_DONE) snprintf(buf, sizeof(buf), "%d SESSIONS DONE", v->session_count);
+    else if(v->clock_valid) {
+        int finish=(v->hour*3600+v->minute*60+v->second+v->focus_seconds)/60%1440;
+        snprintf(buf, sizeof(buf), "%s %02d:%02d", v->focus_state==FOCUS_PAUSED ? "IF RESUMED" : "FINISH AT", finish/60, finish%60);
+    } else buf[0]=0;
+    text_if_changed(ui.extra, buf);
+    text_if_changed(ui.primary_text, actions[v->focus_state]);
+    text_if_changed(ui.alternate_text, ui.reset_armed ? "Reset?" : "Reset");
+    bool active = v->focus_state == FOCUS_RUNNING || v->focus_state == FOCUS_PAUSED;
+    const int times[] = {5, 25, 50};
+    for(int i = 0; i < 3; ++i) {
+        lv_obj_set_state(ui.presets[i], LV_STATE_CHECKED, times[i] == v->focus_preset);
+        disabled(ui.presets[i], active);
+    }
+    disabled(ui.alternate, v->focus_state == FOCUS_IDLE);
+    int full = v->focus_preset * 60;
+    int progress = full > 0 ? 360 - v->focus_seconds * 360 / full : 0;
+    if(v->focus_state == FOCUS_IDLE) progress = 0;
+    if(v->focus_state == FOCUS_DONE) progress = 360;
+    if(progress < 0) progress = 0;
+    if(progress > 360) progress = 360;
+    update_art(progress);
+}
+
+static void render_values(void)
+{
+    const view_t *v = &ui.view;
+    char clock[24], buf[96];
+    if(v->clock_valid) snprintf(clock, sizeof(clock), "%02d:%02d", v->hour, v->minute);
+    else snprintf(clock, sizeof(clock), "--:--");
+    if(ui.clock) text_if_changed(ui.clock, clock);
+    switch(ui.page) {
+        case HOME:
+            show_power();
+            /* The classic page exists while it is on screen or being revealed. */
+            if(ui.glint) home_values();
+#if DAYLIGHT_STAGE >= 4
+            home_launcher_update(v);
+#endif
+            break;
+        case FOCUS: focus_values(); break;
+        case NOTES:
+            if(v->memo_state == MEMO_RECORDING) snprintf(buf, sizeof(buf), "Recording");
+            else if(v->memo_state == MEMO_PLAYING) snprintf(buf, sizeof(buf), "Playing note");
+            else if(v->has_memo && v->memo_index) snprintf(buf, sizeof(buf), "Note %d of %d", v->memo_index, v->memo_count);
+            else snprintf(buf, sizeof(buf), v->has_memo ? "Saved note" : "No notes yet");
+            text_if_changed(ui.value, buf);
+            text_if_changed(ui.tag, v->memo_state == MEMO_RECORDING ? "MICROPHONE ON" :
+                                    v->memo_state == MEMO_PLAYING ? "SPEAKER ON" : "INTERNAL / 60 SEC MAX");
+            text_if_changed(ui.primary_text, v->memo_state == MEMO_RECORDING ? "Stop + save" : "Record");
+            text_if_changed(ui.alternate_text, v->memo_state == MEMO_PLAYING ? "Stop" : "Play");
+            disabled(ui.primary, v->memo_state == MEMO_PLAYING);
+            text_if_changed(ui.caption, v->memo_detail[0] ? v->memo_detail : v->memo_status[0] ? v->memo_status : "Tap Record to begin");
+            disabled(ui.alternate, v->memo_state == MEMO_RECORDING || (!v->has_memo && v->memo_state != MEMO_PLAYING));
+            disabled(ui.previous, v->memo_count < 2 || v->memo_state != MEMO_IDLE);
+            disabled(ui.next, v->memo_count < 2 || v->memo_state != MEMO_IDLE);
+            disabled(ui.delete_button, !v->has_memo || v->memo_state != MEMO_IDLE);
+            disabled(ui.latest, v->memo_index >= v->memo_count || v->memo_state != MEMO_IDLE);
+            update_art(v->memo_state);
+            break;
+        case CLOCK:
+        case ALARM:
+            snprintf(buf, sizeof(buf), "%02d", v->edit_hour);
+            text_if_changed(ui.value, buf);
+            snprintf(buf, sizeof(buf), "%02d", v->edit_minute);
+            text_if_changed(ui.secondary, buf);
+            if(ui.page == ALARM) {
+                bool changed = v->edit_hour != v->alarm_hour || v->edit_minute != v->alarm_minute;
+                int minutes=(v->edit_hour*60+v->edit_minute-v->hour*60-v->minute+1440)%1440;
+                if (!minutes) minutes=1440;
+                if(!v->clock_valid) snprintf(buf,sizeof(buf),"SET LOCAL CLOCK FIRST");
+                else if(!changed && !v->alarm_enabled) snprintf(buf,sizeof(buf),"ALARM OFF");
+                else snprintf(buf,sizeof(buf),"%s %dH %02dM",changed ? "IF SET:" : "RINGS IN",minutes/60,minutes%60);
+                text_if_changed(ui.extra, buf);
+                text_if_changed(ui.primary_text, !changed ? (v->alarm_enabled ? "Alarm set" : "Alarm off") :
+                                v->alarm_enabled ? "Save alarm" : "Set and enable");
+                disabled(ui.primary, !changed);
+                text_if_changed(ui.alternate_text, changed ? "Revert time" :
+                                v->alarm_enabled ? "Turn off" : "Turn on");
+            } else {
+                bool saved = ui.awaiting_clock_save && v->clock_valid &&
+                             v->edit_hour == v->hour && v->edit_minute == v->minute;
+                if(saved && !v->clock_save_error) ui.time_edited = false;
+                text_if_changed(ui.primary_text, v->clock_save_error && ui.awaiting_clock_save ?
+                                "Clock write failed - retry" : saved ? "Time saved" : "Save time");
+            }
+            break;
+        case SETTINGS:
+            disabled(ui.previous, v->brightness <= 20);
+            disabled(ui.next, v->brightness >= 100);
+            snprintf(buf, sizeof(buf), "%d%%", v->brightness);
+            text_if_changed(ui.value, buf);
+            text_if_changed(ui.secondary, v->auto_dim ? "On" : "Off");
+            snprintf(buf, sizeof(buf), "%dK free / %lu min up", v->heap_kb,
+                     (unsigned long)(v->uptime_seconds / 60));
+            text_if_changed(ui.caption, buf);
+            show_power();
+            break;
+        case LIBRARY: case PROGRAM: break;
+    }
+}
+
+static void confirm_discard(int route)
+{
+    ui_cancel_touch();
+    ui.discard_route = route;
+    ui.discard_overlay = box(lv_layer_top(), 0, 0, 320, 240, KIT_INK, 0);
+    lv_obj_set_style_bg_opa(ui.discard_overlay, LV_OPA_90, 0);
+    lv_obj_add_flag(ui.discard_overlay, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *dialog = box(ui.discard_overlay, 15, 40, 290, 161, KIT_PANEL, 1);
+    label(dialog, 14, 14, "Discard edits?", title_font, KIT_PAPER);
+    label(dialog, 14, 55, "The time hasn't been saved.", body_font, KIT_MUTED);
+    button(dialog, 12, 102, 142, 44, KIT_ROYAL, KIT_PAPER, "Keep editing", NAV_KEEP_EDITS, NULL);
+    button(dialog, 162, 102, 116, 44, KIT_RAISED, KIT_PAPER, "Discard", NAV_DISCARD_EDITS, NULL);
+}
+
+static void confirm_delete(void)
+{
+    if(ui.delete_overlay) return;
+    ui_cancel_touch();
+    ui.delete_overlay = box(lv_layer_top(), 0, 0, 320, 240, KIT_INK, 0);
+    lv_obj_set_style_bg_opa(ui.delete_overlay, LV_OPA_90, 0);
+    lv_obj_add_flag(ui.delete_overlay, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *dialog = box(ui.delete_overlay, 19, 39, 282, 162, KIT_PANEL, 14);
+    label(dialog, 14, 16, "Delete this note?", title_font, KIT_PAPER);
+    label(dialog, 14, 54, "This erases the recording.", body_font, KIT_MUTED);
+    button(dialog, 12, 103, 125, 45, KIT_RAISED, KIT_PAPER, "Keep", NAV_KEEP, NULL);
+    button(dialog, 145, 103, 125, 45, KIT_ROYAL, KIT_PAPER, "Delete", NAV_DELETE, NULL);
+}
+
+static void confirm_power(action_t action)
+{
+    if(ui.power_overlay) return;
+    ui_cancel_touch();
+    bool restart = action == ACT_REBOOT;
+    ui.pending_power = action;
+    ui.power_overlay = box(lv_layer_top(), 0, 0, 320, 240, KIT_INK, 0);
+    lv_obj_set_style_bg_opa(ui.power_overlay, LV_OPA_90, 0);
+    lv_obj_add_flag(ui.power_overlay, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *panel = box(ui.power_overlay, 15, 37, 290, 166, KIT_PANEL, 12);
+    label(panel, 14, 14, "SYSTEM POWER", small_font, KIT_SKY);
+    label(panel, 13, 36, restart ? "Restart Daylight?" : "Power off CoreS3?", title_font, KIT_PAPER);
+    label(panel, 14, 74, "Active tasks may stop.", body_font, KIT_MUTED);
+    button(panel, 12, 108, 127, 44, KIT_RAISED, KIT_PAPER, "Cancel", NAV_CANCEL_POWER, NULL);
+    button(panel, 147, 108, 131, 44, KIT_ROYAL, KIT_PAPER, restart ? "Restart" : "Power off",
+           NAV_CONFIRM_POWER, NULL);
+}
+
+void ui_system_button(void)
+{
+    lv_display_trigger_activity(NULL);
+    if(ui.view.alarm_ringing || ui.alarm_overlay) return;
+    if(ui.discard_overlay) {
+        lv_obj_delete(ui.discard_overlay);
+        ui.discard_overlay = NULL;
+    }
+    if(ui.power_overlay) {
+        lv_obj_delete(ui.power_overlay);
+        ui.power_overlay = NULL;
+    }
+    if(ui.delete_overlay) {
+        lv_obj_delete(ui.delete_overlay);
+        ui.delete_overlay = NULL;
+    }
+    if(ui.controls) {
+        activate(NAV_HOME);
+        return;
+    }
+    open_controls();
+}
+
+static void alarm_alert(void)
+{
+    if(!ui.view.alarm_ringing) {
+        if(ui.alarm_overlay) {
+            lv_obj_delete(ui.alarm_overlay);
+            ui.alarm_overlay = NULL;
+        }
+        return;
+    }
+    if(ui.alarm_overlay) return;
+    ui_cancel_touch();
+    ui.alarm_overlay = box(lv_layer_top(), 0, 0, 320, 240, KIT_INK, 0);
+    lv_obj_set_style_bg_opa(ui.alarm_overlay, LV_OPA_90, 0);
+    lv_obj_add_flag(ui.alarm_overlay, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *panel = box(ui.alarm_overlay, 22, 24, 276, 192, KIT_ROYAL, 14);
+    lv_obj_t *title = label(panel, 17, 17, "DAILY ALARM", small_font, KIT_PAPER);
+    lv_obj_set_style_text_letter_space(title, 2, 0);
+    char time[24];
+    snprintf(time, sizeof(time), "%02d:%02d", ui.view.alarm_hour, ui.view.alarm_minute);
+    label(panel, 14, 46, time, value_font, KIT_PAPER);
+    art(panel, 203, 43, 58, 46, ART_BELL);
+    button(panel, 15, 128, 246, 47, KIT_PAPER, KIT_INK, "Dismiss alarm", ACT_ALARM_DISMISS, NULL);
+}
+
+#if DAYLIGHT_STAGE >= 4
+static void refresh_duration(lv_event_t *event)
+{
+    static uint32_t start;
+    if(lv_event_get_code(event)==LV_EVENT_REFR_START)start=lv_tick_get();
+    else programs_frame(lv_tick_elaps(start));
+}
+#endif
+/* The status icons follow the radios the moment they change. */
+static void radios_changed(unsigned which, void *user)
+{
+    (void)which;
+    (void)user;
+    status_icons_refresh();
+}
+
+void ui_init(void (*dispatch)(action_t))
+{
+    ui.dispatch = dispatch;
+    events_watch(EVENT_WIFI | EVENT_BLUETOOTH, radios_changed, NULL);
+#if DAYLIGHT_STAGE >= 4
+    lv_display_add_event_cb(lv_display_get_default(),refresh_duration,LV_EVENT_REFR_START,NULL);
+    lv_display_add_event_cb(lv_display_get_default(),refresh_duration,LV_EVENT_REFR_READY,NULL);
+#endif
+    ui.page = HOME;
+    ui.screen = lv_screen_active();
+    lv_obj_remove_style_all(ui.screen);
+    lv_obj_set_style_bg_opa(ui.screen, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(ui.screen, colour(KIT_INK), 0);
+    lv_obj_remove_flag(ui.screen, LV_OBJ_FLAG_SCROLLABLE);
+    paint_page();
+}
+
+void ui_render(const view_t *view)
+{
+    ui.view = *view;
+#if DAYLIGHT_STAGE >= 4
+    programs_update(view);
+#endif
+    ui.loaded = true;
+    render_values();
+    const power_state_t *power = &view->power;
+    bool measured = power->present == BATTERY_PRESENT && power->battery_pct >= 0 && power->battery_pct <= 100;
+    status_icons_power(measured ? power->battery_pct : -1, power->charge == CHARGE_CHARGING);
+    status_icons_refresh();
+    controls_values();
+    alarm_alert();
+    if(ui.page != HOME || !ui.glint || ui.controls || ui.drawer || ui.alarm_overlay || ui.delete_overlay) return;
+    uint32_t idle = lv_display_get_inactive_time(NULL);
+    if(ui.view.auto_dim && idle >= 60000) return;
+    bool external = view->power.source == POWER_USB || view->power.source == POWER_EXTERNAL;
+    bool slow = idle >= 12000 && (!external || !ui.view.auto_dim);
+    if(lv_tick_elaps(ui.glint_tick) >= (slow ? 4000u : 1000u)) {
+        ui.glint_tick = lv_tick_get();
+        ui.glint_phase = (ui.glint_phase + 1) % 4;
+        lv_obj_invalidate(ui.glint);
+    }
+}
+
+#if DAYLIGHT_STAGE >= 4
+/* Called with the display lock. Drive the same entry points as a Library tap. */
+bool ui_check_launch(unsigned id)
+{
+    if(ui.view.alarm_ringing || ui.view.memo_state!=MEMO_IDLE || !library_available(id)) return false;
+    close_drawer();
+    close_controls();
+    ui.qualifying = true;
+    launch_program((uint8_t)id);
+    ui.qualifying = false;
+    if(ui.page==PROGRAM) {
+        if(ui.mounted_id!=id || !lv_obj_get_child_count(ui.screen))return false;
+        lv_obj_t *content=lv_obj_get_child(ui.screen,-1);
+        return content && lv_obj_get_child_count(content)>0;
+    }
+    return current_program() == id;
+}
+
+/* Deliver the same short-click event LVGL emits after a qualified finger tap.
+   The host simulator covers the input driver's physical press/release sequence. */
+static bool check_tap(lv_obj_t *obj)
+{
+    return obj && !lv_obj_has_state(obj, LV_STATE_DISABLED) &&
+           lv_obj_send_event(obj, LV_EVENT_SHORT_CLICKED, NULL) != LV_RESULT_INVALID;
+}
+
+static bool check_editor(bool with_controls)
+{
+    if(!check_tap(lv_obj_get_parent(ui.value)) || !ui.time_pad) return false;
+    lv_obj_t *pad = ui.time_pad;
+    if(!lv_obj_has_state(ui.digits[3], LV_STATE_DISABLED) ||
+       !check_tap(ui.digits[2]) || !lv_obj_has_state(ui.digits[4], LV_STATE_DISABLED) ||
+       !check_tap(ui.digits[3]) || !check_tap(ui.digits[5]) || !check_tap(ui.digits[9]) ||
+       strcmp(lv_label_get_text(ui.typed), "23:59") != 0) return false;
+    if(with_controls) {
+        ui_system_button();
+        if(!ui.controls) return false;
+        /* Back deletes its event target, so validate the resulting view. */
+        check_tap(lv_obj_get_child(ui.controls, 0));
+        if(ui.controls || ui.time_pad != pad || strcmp(lv_label_get_text(ui.typed), "23:59")) return false;
+    }
+    check_tap(lv_obj_get_child(pad, 0));
+    return !ui.time_pad;
+}
+
+bool ui_check_core(char *summary, size_t cap)
+{
+    if(!summary || !cap) return false;
+    if(ui.page != HOME || ui.controls || ui.drawer || ui.alarm_overlay ||
+       ui.view.alarm_ringing || ui.view.memo_state != MEMO_IDLE) {
+        snprintf(summary, cap, "Home and idle audio required");
+        return false;
+    }
+    const char *stage = "Home and switcher";
+    check_tap(lv_obj_get_child(ui.screen, 0));
+    if(!ui.drawer) goto done;
+    check_tap(lv_obj_get_child(ui.drawer, 0));
+    if(ui.drawer) goto done;
+
+    stage = "Settings";
+    if(!ui_check_launch(2) || lv_obj_has_state(ui.previous, LV_STATE_DISABLED) != (ui.view.brightness <= 20) ||
+       lv_obj_has_state(ui.next, LV_STATE_DISABLED) != (ui.view.brightness >= 100)) goto done;
+
+    brightness_levels();
+    if(!ui.brightness_panel) goto done;
+    check_tap(lv_obj_get_child(ui.brightness_panel, 0));
+    if(ui.brightness_panel) goto done;
+
+    stage = "Clock keypad and quick controls";
+    if(!ui_check_launch(11) || !check_editor(true)) goto done;
+    activate(NAV_CLOCK_SYNC);
+    if(ui.mounted_id != CLOCK_SYNC) goto done;
+    activate(NAV_BACK);
+    if(ui.page != CLOCK) goto done;
+
+    stage = "Daily Alarm keypad";
+    if(!ui_check_launch(12) || !check_editor(false) || !ui.extra || !*lv_label_get_text(ui.extra)) goto done;
+
+    stage = "Focus Timer";
+    if(!ui_check_launch(13) || !ui.primary || !ui.presets[1] || !ui.extra || (ui.view.clock_valid && !*lv_label_get_text(ui.extra))) goto done;
+    if(ui.view.focus_state == FOCUS_RUNNING || ui.view.focus_state == FOCUS_PAUSED) {
+        check_tap(ui.alternate);
+        if(!ui.reset_armed || strcmp(lv_label_get_text(ui.alternate_text), "Reset?")) goto done;
+    } else if(lv_obj_has_state(ui.presets[1], LV_STATE_DISABLED)) goto done;
+
+    stage = "Voice Notes";
+    if(!ui_check_launch(51) || !ui.latest || lv_obj_has_state(ui.latest, LV_STATE_DISABLED) != (ui.view.memo_index >= ui.view.memo_count) || lv_obj_has_state(ui.alternate, LV_STATE_DISABLED) == ui.view.has_memo ||
+       lv_obj_has_state(ui.previous, LV_STATE_DISABLED) != (ui.view.memo_count < 2)) goto done;
+    if(ui.view.has_memo) {
+        check_tap(ui.delete_button);
+        if(!ui.delete_overlay) goto done;
+        lv_obj_t *dialog = lv_obj_get_child(ui.delete_overlay, 0);
+        /* Keep is the first of the two buttons following title and explanation. */
+        check_tap(lv_obj_get_child(dialog, 2));
+        if(ui.delete_overlay) goto done;
+    }
+    stage = NULL;
+
+done:
+    if(ui.delete_overlay) { lv_obj_delete(ui.delete_overlay); ui.delete_overlay = NULL; }
+    close_drawer();
+    close_controls();
+    if(ui.time_pad) { lv_obj_delete(ui.time_pad); ui.time_pad = NULL; }
+    activate(NAV_HOME);
+    lv_obj_update_layout(ui.screen);
+    snprintf(summary, cap, "%s", stage ? stage :
+        "Home drawer, display limits, clock/alarm typing, volume overlay, focus controls, memo selection passed");
+    return !stage;
+}
+#endif

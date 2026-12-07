@@ -1,0 +1,15 @@
+#pragma once
+
+#include "model.h"
+#include <stddef.h>
+
+/* Call while holding the display lock (or on the simulator's LVGL thread). */
+void ui_init(void (*dispatch)(action_t));
+void ui_render(const view_t *view);
+void ui_system_button(void);
+
+bool ui_check_launch(unsigned id);
+void ui_pin_sd_app(const char *id, const char *title, const char *hash);
+
+/* Call under the display lock from Home while audio is idle. */
+bool ui_check_core(char *summary, size_t capacity);
