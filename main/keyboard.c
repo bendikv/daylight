@@ -1,4 +1,5 @@
 #include "keyboard.h"
+#include "settings.h"
 #include "kit.h"
 #include "pixel_font.h"
 #include "touch_input.h"
@@ -6,12 +7,14 @@
 #include <string.h>
 
 enum { SHIFT = KEYBOARD_SHIFT, ERASE = KEYBOARD_ERASE, SYMBOLS = KEYBOARD_SYMBOLS, MORE = KEYBOARD_MORE,
-       LETTERS = KEYBOARD_LETTERS, ENTER = KEYBOARD_ENTER, LEFT = KEYBOARD_LEFT, RIGHT = KEYBOARD_RIGHT };
-/* A row is 20 units of 16 pixels. Letters take two units, so ten fill the screen. */
-enum { UNIT = 16, UNITS = 20, ROWS = 4, MOST_KEYS = 34, BAR = 30 };
+       LETTERS = KEYBOARD_LETTERS, ENTER = KEYBOARD_ENTER, LEFT = KEYBOARD_LEFT, RIGHT = KEYBOARD_RIGHT,
+       LANGUAGE = KEYBOARD_LANGUAGE };
+/* A row is 20 units of 16 pixels. Letters take two units, so ten fill the
+   screen. The Russian page has eleven letters to a row: 22 units of 14. */
+enum { UNIT = 16, UNITS = 20, WIDTH = UNIT * UNITS, RUSSIAN_UNIT = 14, RUSSIAN_UNITS = 22, ROWS = 4, MOST_KEYS = 40, BAR = 30 };
 enum { HOLD_MS = 380, REPEAT_AFTER_MS = 420, REPEAT_MS = 80, FAST_AFTER_MS = 1600, FAST_MS = 35,
        CURSOR_STEP = 10, LEAVE = 14 };
-enum { PAGE_LETTERS, PAGE_URL, PAGE_SYMBOLS, PAGE_MORE, PAGE_PADS };
+enum { PAGE_LETTERS, PAGE_URL, PAGE_RUSSIAN, PAGE_SYMBOLS, PAGE_MORE, PAGE_PADS };
 
 typedef struct {
     const char *keys;
@@ -25,9 +28,19 @@ typedef struct { row_t rows[ROWS]; } page_t;
 #define THIRD_ROW(keys) {"\001" keys "\002", WIDE(3, 2, 2, 2, 2, 2, 2, 2, 3), 0}
 #define SYMBOL_THIRD {"\004*\"':;!?\002", WIDE(3, 2, 2, 2, 2, 2, 2, 2, 3), 0}
 #define BOTTOM(first) {first ", .\006", WIDE(3, 2, 8, 2, 5), 0}
+/* A key is one byte. The Russian page's keys are the letters' numbers in
+   Windows-1251, where capitals are 32 below small letters as in ASCII;
+   spell() turns a key into the text it types. */
+#define RU_TOP "\351\366\363\352\345\355\343\370\371\347\365"
+#define RU_MIDDLE "\364\373\342\340\357\360\356\353\344\346\375"
+#define RU_LOW "\377\367\361\354\350\362\374\341\376"
+enum { RU_A = 0xE0, RU_YA = 0xFF, RU_YO = 0xB8, RU_CAPITAL_YO = 0xA8, RU_NUMERO = 0xB9, RU_OPEN = 0xAB, RU_CLOSE = 0xBB };
 #define PAD(...) {{{"123\007", NULL, 5}, {"456\010", NULL, 5}, {"789\002", NULL, 5}, __VA_ARGS__}}
 static const page_t pages[] = {
-    [PAGE_LETTERS] = {{{"qwertyuiop", NULL, 2}, {"asdfghjkl", NULL, 2}, THIRD_ROW("zxcvbnm"), BOTTOM("\003")}},
+    [PAGE_LETTERS] = {{{"qwertyuiop", NULL, 2}, {"asdfghjkl", NULL, 2}, THIRD_ROW("zxcvbnm"),
+                       {"\003\011, .\006", WIDE(3, 2, 2, 7, 2, 4), 0}}},
+    [PAGE_RUSSIAN] = {{{RU_TOP, NULL, 2}, {RU_MIDDLE, NULL, 2}, {"\001" RU_LOW "\002", NULL, 2},
+                       {"\003\011, .\006", WIDE(3, 2, 2, 9, 2, 4), 0}}},
     [PAGE_URL] = {{{"qwertyuiop", NULL, 2}, {"asdfghjkl", NULL, 2}, THIRD_ROW("zxcvbnm"),
                    {"\003/-.:\006", WIDE(3, 3, 3, 3, 3, 5), 0}}},
     [PAGE_SYMBOLS] = {{{"1234567890", NULL, 2}, {"@#$%&-+()", NULL, 2}, SYMBOL_THIRD, BOTTOM("\005")}},
@@ -41,8 +54,12 @@ static const page_t pages[] = {
     [PAGE_PADS + 6] = {{{"123ab", NULL, 4}, {"456cd", NULL, 4}, {"789ef", NULL, 4}, {"0\002\006", WIDE(8, 6, 6), 0}}},
     [PAGE_PADS + 7] = {{{"123+", NULL, 5}, {"456-", NULL, 5}, {"789\002", NULL, 5}, {":0\006", WIDE(5, 10, 5), 0}}},
 };
-/* Key, then the character a hold types. Only the two letter pages use these. */
+/* Key, then the character a hold types. Only the letter pages use these. */
 static const char holds[] = "q1w2e3r4t5y6u7i8o9p0a@s#d$f%g&h-j+k(l)z*x\"c'v:b;n!m?,_./-_/\\:;";
+/* The Russian page: key, what a hold types, and what a longer hold types (a
+   space when nothing). The letters without a key of their own come first. */
+static const char russian_holds[] =
+    "\3511 \3662 \3633 \3524 \345\2705\3556 \3437 \3708 \3719 \3470 \365\271 \364@ \373# \342$ \340% \357& \360- \356+ \353( \344) \346\253 \375\273 \377* \367\" \361' \354: \350; \362! \374\372 \341? \376/ ";
 
 typedef struct {
     int16_t x, width, from, to; /* drawn span, then the wider span that is touched */
@@ -57,49 +74,94 @@ static struct {
     keyboard_kind_t kind;
     bool secret, multiline, noticed, automatic;
     uint8_t page, shift; /* shift: 0 off, 1 next letter, 2 locked */
+    uint8_t letters;     /* the letter page to come back to from the symbols */
     uint8_t keys, pitch;
     int8_t held;
-    bool alternate, dragging, moved;
+    uint8_t alternate; /* 0 the key itself, 1 its held character, 2 the one after a longer hold */
+    bool dragging, moved;
     uint32_t since, repeated;
     int drag_x;
     size_t limit;
     char name[48];
     cell_t cells[MOST_KEYS];
 } kb = {.held = -1};
-static char faces[128][2];
 
-static bool is_letter_page(uint8_t page) { return page <= PAGE_URL; }
+static bool is_letter_page(uint8_t page) { return page <= PAGE_RUSSIAN; }
 static bool is_pad(uint8_t page) { return page >= PAGE_PADS; }
+/* The language of the letters, kept across restarts: 0 English, 1 Russian. */
+static int8_t language = -1;
+static bool russian(void)
+{
+    if (language < 0) language = settings_int("dl_keys", "lang_v1", 0) == 1;
+    return language == 1;
+}
 static uint8_t home_page(keyboard_kind_t kind)
 {
     if (kind == KEYS_URL) return PAGE_URL;
     return kind >= KEYS_DIGITS ? (uint8_t)(PAGE_PADS + kind - KEYS_DIGITS) : PAGE_LETTERS;
 }
-static char held_character(char key)
+/* What holding a key types: level 1 after a hold, level 2 after a longer one. 0 when nothing. */
+static uint8_t held_character(uint8_t key, unsigned level)
 {
+    if (key >= 0x80) {
+        for (const char *entry = russian_holds; *entry; entry += 3)
+            if ((uint8_t)*entry == key) return level > 2 || entry[level] == ' ' ? 0 : (uint8_t)entry[level];
+        return 0;
+    }
+    if (level != 1) return 0;
     for (const char *pair = holds; *pair; pair += 2)
-        if (*pair == key) return pair[1];
+        if ((uint8_t)*pair == key) return (uint8_t)pair[1];
     return 0;
+}
+static bool is_small_letter(uint8_t code)
+{
+    return (code >= 'a' && code <= 'z') || code >= RU_A || code == RU_YO;
+}
+/* The Unicode number of a key. */
+static uint32_t unicode_of(uint8_t code)
+{
+    if (code < 0x80) return code;
+    if (code >= 0xC0) return 0x410u + (code - 0xC0u);
+    return code == RU_YO ? 0x451 : code == RU_CAPITAL_YO ? 0x401 : code == RU_NUMERO ? 0x2116 : code;
+}
+static uint8_t code_of(uint32_t unicode)
+{
+    if (unicode < 0x80) return (uint8_t)unicode;
+    for (unsigned code = 0x80; code <= 0xFF; ++code)
+        if (unicode_of((uint8_t)code) == unicode && (code >= 0xC0 || code == RU_YO || code == RU_CAPITAL_YO ||
+                                                     code == RU_NUMERO || code == RU_OPEN || code == RU_CLOSE))
+            return (uint8_t)code;
+    return 0;
+}
+/* The text a key types, as UTF-8. */
+static const char *spell(uint8_t code, char out[4])
+{
+    uint32_t u = unicode_of(code);
+    if (u < 0x80) out[0] = (char)u, out[1] = 0;
+    else if (u < 0x800) out[0] = (char)(0xC0 | u >> 6), out[1] = (char)(0x80 | (u & 0x3F)), out[2] = 0;
+    else out[0] = (char)(0xE0 | u >> 12), out[1] = (char)(0x80 | (u >> 6 & 0x3F)), out[2] = (char)(0x80 | (u & 0x3F)), out[3] = 0;
+    return out;
 }
 static unsigned arrange(uint8_t page, cell_t *cells)
 {
     unsigned count = 0;
+    const int unit = page == PAGE_RUSSIAN ? RUSSIAN_UNIT : UNIT, units = page == PAGE_RUSSIAN ? RUSSIAN_UNITS : UNITS;
     for (int r = 0; r < ROWS; ++r) {
         const row_t *row = &pages[page].rows[r];
         int keys = (int)strlen(row->keys), total = 0;
         for (int i = 0; i < keys; ++i) total += row->spans ? row->spans[i] : row->span;
-        int x = (UNITS - total) * UNIT / 2;
+        int x = (WIDTH - units * unit) / 2 + (units - total) * unit / 2;
         for (int i = 0; i < keys && count < MOST_KEYS; ++i) {
             cell_t *cell = &cells[count++];
             cell->code = (uint8_t)row->keys[i];
             cell->row = (uint8_t)r;
             cell->x = (int16_t)x;
-            cell->width = (int16_t)((row->spans ? row->spans[i] : row->span) * UNIT);
+            cell->width = (int16_t)((row->spans ? row->spans[i] : row->span) * unit);
             /* The ends of a short row reach the screen edge, so a touch beside
                'a' or 'l' still types it. */
             cell->from = (int16_t)(i ? x : 0);
             x += cell->width;
-            cell->to = (int16_t)(i == keys - 1 ? UNITS * UNIT - 1 : x - 1);
+            cell->to = (int16_t)(i == keys - 1 ? WIDTH - 1 : x - 1);
         }
     }
     return count;
@@ -107,6 +169,7 @@ static unsigned arrange(uint8_t page, cell_t *cells)
 static void turn_to(uint8_t page)
 {
     kb.page = page;
+    if (page == PAGE_LETTERS || page == PAGE_RUSSIAN) kb.letters = page;
     kb.keys = (uint8_t)arrange(page, kb.cells);
     kb.held = -1;
     if (kb.grid) lv_obj_invalidate(kb.grid);
@@ -120,7 +183,7 @@ static int key_at(lv_point_t point)
     int row = y < 0 ? 0 : y / kb.pitch;
     if (row >= ROWS) row = ROWS - 1;
     if (x < 0) x = 0;
-    if (x >= UNITS * UNIT) x = UNITS * UNIT - 1;
+    if (x >= WIDTH) x = WIDTH - 1;
     for (int i = 0; i < kb.keys; ++i)
         if (kb.cells[i].row == row && x >= kb.cells[i].from && x <= kb.cells[i].to) return i;
     return -1;
@@ -132,9 +195,10 @@ static lv_area_t face_area(const cell_t *cell)
     return (lv_area_t){box.x1 + cell->x + 1, box.y1 + cell->row * kb.pitch + 1, box.x1 + cell->x + cell->width - 2,
                        box.y1 + (cell->row + 1) * kb.pitch - 2};
 }
-static char shown(uint8_t code)
+static uint8_t shown(uint8_t code)
 {
-    return kb.shift && is_letter_page(kb.page) && code >= 'a' && code <= 'z' ? (char)(code - 32) : (char)code;
+    if (!kb.shift || !is_letter_page(kb.page) || !is_small_letter(code)) return code;
+    return code == RU_YO ? RU_CAPITAL_YO : (uint8_t)(code - 32);
 }
 
 /* Drawing. The keys are one object: a page of 33 keys costs no extra objects
@@ -145,6 +209,7 @@ static const uint8_t icons[][7] = {
     [ENTER] = {0x01, 0x01, 0x11, 0x21, 0x7f, 0x20, 0x10},
     [LEFT] = {0x08, 0x10, 0x20, 0x7f, 0x20, 0x10, 0x08},
     [RIGHT] = {0x08, 0x04, 0x02, 0x7f, 0x02, 0x04, 0x08},
+    [LANGUAGE] = {0x1c, 0x2a, 0x7f, 0x49, 0x7f, 0x2a, 0x1c}, /* a globe */
 };
 static void block(lv_layer_t *layer, int x, int y, int w, int h, int color)
 {
@@ -212,17 +277,27 @@ static void draw_keys(lv_event_t *event)
             words(layer, "<", &day_pixel_small, &tip, tone);
             tip.x1 = a.x2 - 20, tip.x2 = a.x2 - 4;
             words(layer, ">", &day_pixel_small, &tip, tone);
+            /* Which letters these are, where both languages are offered. */
+            if (kb.page == PAGE_LETTERS || kb.page == PAGE_RUSSIAN) {
+                lv_area_t name = {a.x1, a.y1 + 2, a.x2, mid};
+                words(layer, kb.page == PAGE_RUSSIAN ? "RU" : "EN", &day_pixel_small, &name, down ? KIT_INK : KIT_MUTED);
+            }
         } else if (code == ENTER && !kb.multiline) words(layer, "OK", &day_pixel_body, &a, ink);
         else if (code == SYMBOLS) words(layer, "123", &day_pixel_body, &a, ink);
-        else if (code == LETTERS) words(layer, "abc", &day_pixel_body, &a, ink);
+        else if (code == LETTERS) words(layer, kb.letters == PAGE_RUSSIAN ? "\xD0\xB0\xD0\xB1\xD0\xB2" : "abc", &day_pixel_body, &a, ink);
         else if (code == MORE) words(layer, kb.page == PAGE_MORE ? "123" : "=\\<", &day_pixel_body, &a, ink);
         else if (command) icon(layer, icons[code], &a, ink);
         else {
-            words(layer, faces[(uint8_t)shown(code)], pad ? &day_pixel_title : &day_pixel_body, &a, ink);
-            char extra = letters ? held_character((char)code) : 0;
+            char face[4];
+            uint8_t extra = letters ? held_character(code, 1) : 0;
+            /* A Russian key is four pixels narrower: its letter stands a little
+               to the left and lower, clear of the character in the corner. */
+            lv_area_t middle = a;
+            if (extra && kb.page == PAGE_RUSSIAN) middle.x2 -= 6, middle.y1 += 4;
+            words(layer, spell(shown(code), face), pad ? &day_pixel_title : &day_pixel_body, &middle, ink);
             if (extra) {
                 lv_area_t corner = {a.x2 - 9, a.y1 + 1, a.x2 - 1, a.y1 + 11};
-                words(layer, faces[(uint8_t)extra], &day_pixel_small, &corner, down ? KIT_INK : KIT_SKY);
+                words(layer, spell(extra, face), &day_pixel_small, &corner, down ? KIT_INK : KIT_SKY);
             }
         }
     }
@@ -232,9 +307,13 @@ static void draw_keys(lv_event_t *event)
 static bool sentence_starts(void)
 {
     const char *text = lv_textarea_get_text(kb.input);
-    uint32_t at = lv_textarea_get_cursor_pos(kb.input);
-    size_t length = strlen(text);
-    if (at > length) at = (uint32_t)length;
+    /* The cursor is counted in characters and the text in bytes. */
+    uint32_t characters = lv_textarea_get_cursor_pos(kb.input);
+    size_t at = 0;
+    while (text[at] && characters) {
+        ++at;
+        if (((uint8_t)text[at] & 0xC0) != 0x80) --characters;
+    }
     if (!at || text[at - 1] == '\n') return true;
     return at > 1 && text[at - 1] == ' ' && strchr(".!?", text[at - 2]);
 }
@@ -253,8 +332,8 @@ static void changed(lv_event_t *event)
     (void)event;
     if (!kb.input) return;
     const char *text = lv_textarea_get_text(kb.input);
-    unsigned used = 0;
-    for (const char *s = text; *s; ++s) used += (*s & 0xc0) != 0x80;
+    /* The limit is the room the app has, in bytes: a Russian letter takes two. */
+    unsigned used = (unsigned)strlen(text);
     lv_label_set_text_fmt(kb.count, "%u/%u", used, (unsigned)kb.limit);
     lv_obj_set_style_text_color(kb.count, lv_color_hex(used >= kb.limit ? KIT_YELLOW : KIT_LINE), 0);
     if (kb.kind != KEYS_SENTENCE || kb.shift == 2) return;
@@ -271,10 +350,10 @@ static void bubble(void)
         lv_obj_add_flag(kb.bubble, LV_OBJ_FLAG_HIDDEN);
         return;
     }
-    char held = kb.alternate ? held_character((char)cell->code) : 0;
-    char text[2] = {held ? held : shown(cell->code), 0};
+    uint8_t held = kb.alternate ? held_character(cell->code, kb.alternate) : 0;
+    char text[4];
     lv_obj_t *face = lv_obj_get_child(kb.bubble, 0);
-    lv_label_set_text(face, text);
+    lv_label_set_text(face, spell(shown(held ? held : cell->code), text));
     lv_obj_set_style_bg_color(kb.bubble, lv_color_hex(held ? KIT_PAPER : KIT_YELLOW), 0);
     int x = cell->x + cell->width / 2 - 19;
     if (x < 0) x = 0;
@@ -291,7 +370,7 @@ static void hold(int index)
         lv_obj_invalidate_area(kb.grid, &area);
     }
     kb.held = (int8_t)index;
-    kb.alternate = false;
+    kb.alternate = 0;
     kb.since = kb.repeated = lv_tick_get();
     if (index >= 0) {
         area = face_area(&kb.cells[index]);
@@ -306,10 +385,23 @@ static void finish(bool accepted)
     /* The app usually redraws from inside this call, which deletes the keyboard. */
     if (done) done(accepted ? lv_textarea_get_text(kb.input) : NULL, context);
 }
+/* Adds what a key types, unless the app has no room for it. */
+static void add(uint8_t code)
+{
+    char text[4];
+    spell(code, text);
+    if (strlen(lv_textarea_get_text(kb.input)) + strlen(text) > kb.limit) return;
+    lv_textarea_add_text(kb.input, text);
+}
 static void type(uint8_t code)
 {
     show_title();
     switch (code) {
+    case LANGUAGE:
+        language = kb.page == PAGE_RUSSIAN ? 0 : 1;
+        settings_set_int("dl_keys", "lang_v1", language);
+        turn_to(language ? PAGE_RUSSIAN : PAGE_LETTERS);
+        break;
     case SHIFT:
         kb.shift = kb.shift == 2 || (kb.shift == 1 && kb.automatic) ? 0 : (uint8_t)(kb.shift + 1);
         kb.automatic = false;
@@ -318,7 +410,7 @@ static void type(uint8_t code)
     case ERASE: lv_textarea_delete_char(kb.input); break;
     case SYMBOLS: turn_to(PAGE_SYMBOLS); break;
     case MORE: turn_to(kb.page == PAGE_MORE ? PAGE_SYMBOLS : PAGE_MORE); break;
-    case LETTERS: turn_to(home_page(kb.kind)); break;
+    case LETTERS: turn_to(kb.letters && !is_pad(home_page(kb.kind)) && kb.kind != KEYS_URL ? kb.letters : home_page(kb.kind)); break;
     case LEFT: lv_textarea_cursor_left(kb.input); break;
     case RIGHT: lv_textarea_cursor_right(kb.input); break;
     case ENTER:
@@ -326,12 +418,12 @@ static void type(uint8_t code)
         else finish(true);
         break;
     default: {
-        char c = shown(code);
+        uint8_t c = shown(code);
         if (kb.shift == 1) {
             kb.shift = 0;
             lv_obj_invalidate(kb.grid);
         }
-        lv_textarea_add_char(kb.input, (uint32_t)(uint8_t)c);
+        add(c);
         break;
     }
     }
@@ -350,9 +442,9 @@ static void tick(lv_timer_t *timer)
             kb.repeated = lv_tick_get();
             type(code);
         }
-    } else if (!kb.alternate && !kb.dragging && age >= HOLD_MS && is_letter_page(kb.page) &&
-               held_character((char)code)) {
-        kb.alternate = true;
+    } else if (kb.alternate < 2 && !kb.dragging && age >= (kb.alternate + 1u) * HOLD_MS && is_letter_page(kb.page) &&
+               held_character(code, kb.alternate + 1u)) {
+        ++kb.alternate;
         bubble();
     }
 }
@@ -389,14 +481,16 @@ static void touched(lv_event_t *event)
         int index = kb.held;
         if (index < 0) return;
         uint8_t key = kb.cells[index].code;
-        char held = kb.alternate ? held_character((char)key) : 0;
+        uint8_t held = kb.alternate ? shown(held_character(key, kb.alternate)) : 0;
         bool skip = repeats(key) || (kb.dragging && kb.moved);
         hold(-1);
         kb.dragging = false;
         if (skip) return;
         if (held) {
             show_title();
-            lv_textarea_add_char(kb.input, (uint32_t)(uint8_t)held);
+            /* A held letter is a letter: Shift for one of them is used up. */
+            if (kb.shift == 1 && held != held_character(key, kb.alternate)) kb.shift = 0, lv_obj_invalidate(kb.grid);
+            add(held);
         } else type(key); /* may delete the keyboard: nothing after this line */
     } else if (kb.root) {
         hold(-1);
@@ -514,7 +608,6 @@ static lv_obj_t *build(lv_obj_t *owner, const keyboard_t *request, const char *v
     kb.limit = request->limit ? request->limit : 1;
     kb.pitch = tall ? 34 : 43;
     snprintf(kb.name, sizeof(kb.name), "%s", request->title ? request->title : "");
-    for (int c = ' '; c <= '~'; ++c) faces[c][0] = (char)c;
 
     /* The keyboard covers the app's header too, so it lives on the screen. This
        marker ties its life to the app's own page. */
@@ -606,7 +699,9 @@ static lv_obj_t *build(lv_obj_t *owner, const keyboard_t *request, const char *v
     lv_obj_center(face);
     lv_obj_add_flag(kb.bubble, LV_OBJ_FLAG_HIDDEN);
 
-    turn_to(home_page(kb.kind));
+    /* Letters start in the language used last, except where the text is a secret. */
+    uint8_t first = home_page(kb.kind);
+    turn_to(first == PAGE_LETTERS && russian() && !kb.secret ? PAGE_RUSSIAN : first);
     lv_textarea_set_text(kb.input, value ? value : "");
     changed(NULL);
     return kb.input;
@@ -616,8 +711,9 @@ bool keyboard_key_point(uint32_t key, lv_point_t *centre)
 {
     if (!kb.root) return false;
     lv_obj_update_layout(kb.root);
-    for (int i = 0; i < kb.keys; ++i) {
-        if (kb.cells[i].code != key) continue;
+    uint8_t wanted = code_of(key);
+    for (int i = 0; wanted && i < kb.keys; ++i) {
+        if (kb.cells[i].code != wanted) continue;
         lv_area_t area = face_area(&kb.cells[i]);
         centre->x = (area.x1 + area.x2) / 2;
         centre->y = (area.y1 + area.y2) / 2;
@@ -627,14 +723,15 @@ bool keyboard_key_point(uint32_t key, lv_point_t *centre)
 }
 
 /* Checks. */
-static bool reaches(uint8_t first, uint8_t last, char wanted)
+static bool reaches(uint8_t first, uint8_t last, uint8_t wanted)
 {
     cell_t cells[MOST_KEYS];
     for (uint8_t page = first; page <= last; ++page) {
         unsigned count = arrange(page, cells);
         for (unsigned i = 0; i < count; ++i)
-            if (cells[i].code == (uint8_t)wanted ||
-                (is_letter_page(page) && cells[i].code >= ' ' && held_character((char)cells[i].code) == wanted))
+            if (cells[i].code == wanted ||
+                (is_letter_page(page) && cells[i].code >= ' ' &&
+                 (held_character(cells[i].code, 1) == wanted || held_character(cells[i].code, 2) == wanted)))
                 return true;
     }
     return false;
@@ -649,7 +746,8 @@ bool keyboard_selftest(char *message, size_t capacity)
             for (unsigned i = 0; i < count; ++i) {
                 if (cells[i].row != r) continue;
                 /* Touch spans tile the row with no gap and no overlap. */
-                if (cells[i].from != next || cells[i].x < 0 || cells[i].x + cells[i].width > UNITS * UNIT) {
+                if (cells[i].from != next || cells[i].x < 0 || cells[i].x + cells[i].width > WIDTH ||
+                    cells[i].x < cells[i].from || cells[i].x + cells[i].width - 1 > cells[i].to) {
                     snprintf(message, capacity, "Keyboard page %u row %d is misplaced", page, r);
                     return false;
                 }
@@ -657,7 +755,7 @@ bool keyboard_selftest(char *message, size_t capacity)
                 last = (int)i;
                 enter += cells[i].code == ENTER;
             }
-            if (last < 0 || next != UNITS * UNIT) {
+            if (last < 0 || next != WIDTH) {
                 snprintf(message, capacity, "Keyboard page %u row %d leaves a gap", page, r);
                 return false;
             }
@@ -669,8 +767,38 @@ bool keyboard_selftest(char *message, size_t capacity)
     }
     for (char c = ' '; c <= '~'; ++c) {
         bool upper = c >= 'A' && c <= 'Z';
-        if (!reaches(PAGE_LETTERS, PAGE_MORE, upper ? (char)(c + 32) : c)) {
+        if (!reaches(PAGE_LETTERS, PAGE_URL, (uint8_t)(upper ? c + 32 : c)) &&
+            !reaches(PAGE_SYMBOLS, PAGE_MORE, (uint8_t)c)) {
             snprintf(message, capacity, "Keyboard cannot type '%c'", c);
+            return false;
+        }
+    }
+    /* Every Russian letter is on its page or one hold away, a key and its
+       Unicode number are the same letter both ways, and a capital is spelled
+       as one. */
+    for (uint32_t letter = 0x430; letter <= 0x451; ++letter) {
+        if (letter > 0x44F && letter != 0x451) continue;
+        uint8_t code = code_of(letter);
+        char text[4];
+        if (!code || unicode_of(code) != letter || !reaches(PAGE_RUSSIAN, PAGE_RUSSIAN, code) || !is_small_letter(code) ||
+            strlen(spell(code, text)) != 2) {
+            snprintf(message, capacity, "Keyboard cannot type the Russian letter U+%04X", (unsigned)letter);
+            return false;
+        }
+    }
+    {
+        char small[4], capital[4], sign[4];
+        uint8_t before = kb.shift, page = kb.page;
+        kb.shift = 1, kb.page = PAGE_RUSSIAN;
+        uint8_t zh = shown(code_of(0x436)), yo = shown(RU_YO), mark = shown(RU_NUMERO);
+        kb.shift = before, kb.page = page;
+        if (strcmp(spell(code_of(0x436), small), "\xD0\xB6") || strcmp(spell(zh, capital), "\xD0\x96") ||
+            unicode_of(yo) != 0x401 || mark != RU_NUMERO || strcmp(spell(RU_NUMERO, sign), "\xE2\x84\x96") ||
+            held_character(code_of(0x435), 1) != RU_YO || held_character(code_of(0x435), 2) != '5' ||
+            held_character(code_of(0x44C), 1) != code_of(0x44A) || held_character(code_of(0x44C), 2) ||
+            !reaches(PAGE_LETTERS, PAGE_LETTERS, LANGUAGE) || !reaches(PAGE_RUSSIAN, PAGE_RUSSIAN, LANGUAGE) ||
+            reaches(PAGE_URL, PAGE_URL, LANGUAGE)) {
+            snprintf(message, capacity, "The Russian keys are mapped wrongly");
             return false;
         }
     }
@@ -684,18 +812,18 @@ bool keyboard_selftest(char *message, size_t capacity)
     for (unsigned i = 0; i < sizeof(pads) / sizeof(*pads); ++i) {
         uint8_t page = home_page(pads[i].kind);
         for (const char *c = pads[i].needs; *c; ++c)
-            if (!reaches(page, page, *c)) {
+            if (!reaches(page, page, (uint8_t)*c)) {
                 snprintf(message, capacity, "Pad %u cannot type '%c'", i, *c);
                 return false;
             }
         for (const char *c = pads[i].lacks; *c; ++c)
-            if (reaches(page, page, *c)) {
+            if (reaches(page, page, (uint8_t)*c)) {
                 snprintf(message, capacity, "Pad %u should not offer '%c'", i, *c);
                 return false;
             }
     }
     if (home_page(KEYS_TEXT) != PAGE_LETTERS || home_page(KEYS_SENTENCE) != PAGE_LETTERS ||
-        home_page(KEYS_URL) != PAGE_URL || held_character('q') != '1' || held_character('1')) {
+        home_page(KEYS_URL) != PAGE_URL || held_character('q', 1) != '1' || held_character('q', 2) || held_character('1', 1)) {
         snprintf(message, capacity, "Keyboard pages are mapped wrongly");
         return false;
     }
@@ -763,8 +891,23 @@ bool keyboard_devicecheck(char *message, size_t capacity)
         cancelled = pad && ui_check_pointer_stroke(pointer, cancel, cancel) && probe.called && probe.cancelled;
         keyboard_close();
     }
-    bool ok = text && slid && accepted && pad && cancelled;
-    snprintf(message, capacity, "keyboard typed=%d slide=%d accept=%d pad=%d cancel=%d", text, slid, accepted, pad,
-             cancelled);
+    bool cyrillic = false;
+    if (cancelled) {
+        /* Russian letters through the globe key, two bytes each against a limit
+           of four, and the language left as it was found. */
+        const int8_t before = (int8_t)russian();
+        lv_point_t none;
+        cyrillic = keyboard_open(lv_screen_active(), &(keyboard_t){.title = "Letters check", .limit = 4, .kind = KEYS_TEXT,
+                                 .done = probed}) &&
+                   (keyboard_key_point(0x434, &none) || strike(pointer, KEYBOARD_LANGUAGE)) && strike(pointer, 0x434) &&
+                   strike(pointer, 0x430) && strike(pointer, 0x434) && !strcmp(keyboard_text(), "\xD0\xB4\xD0\xB0") &&
+                   strike(pointer, KEYBOARD_LANGUAGE) && keyboard_key_point('q', &none);
+        keyboard_close();
+        language = before;
+        settings_set_int("dl_keys", "lang_v1", before);
+    }
+    bool ok = text && slid && accepted && pad && cancelled && cyrillic;
+    snprintf(message, capacity, "keyboard typed=%d slide=%d accept=%d pad=%d cancel=%d russian=%d", text, slid, accepted,
+             pad, cancelled, cyrillic);
     return ok && !keyboard_is_open();
 }

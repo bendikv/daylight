@@ -821,11 +821,59 @@ void test_keyboard(const std::filesystem::path &directory)
     type_keys("hi. ok");tap_key(KEYBOARD_ENTER);type_keys("go");
     expect_typed("Hi. Ok\nGo", "Sentence capitals and a new line");
     save_png(directory/"keyboard-note.png");
+
+    // The globe key changes the letters to Russian and back. Shift, sentence
+    // capitals, the symbol pages and Erase work the same there.
+    for (int i = 0; i < 9; ++i) tap_key(KEYBOARD_ERASE);
+    expect_typed("", "The draft is empty again");
+    tap_key(KEYBOARD_LANGUAGE);
+    expect(!keyboard_key_point('q', &none) && keyboard_key_point(0x439, &none), "The globe key shows the Russian letters");
+    for (char32_t c : std::u32string(U"привет. да")) tap_key(c == U' ' ? ' ' : c == U'.' ? '.' : uint32_t(c));
+    expect_typed("Привет. Да", "Russian letters, with sentence capitals");
+    save_png(directory/"keyboard-russian.png");
+    tap_key(KEYBOARD_SYMBOLS);tap_key('7');tap_key(KEYBOARD_LETTERS);
+    expect(keyboard_key_point(0x439, &none), "The symbol page returns to the Russian letters");
+    // Holding е types ё, holding it longer its digit; holding ь types ъ.
+    tap_key(' ');
+    hold_key(0x435, 450);hold_key(0x435, 900);hold_key(0x44C, 450);
+    {
+        auto e = key_point(0x435);
+        tap_key(KEYBOARD_SHIFT);
+        touch(e.x, e.y, true);
+        for (int spent = 0; spent < 450; spent += 15) step(15);
+        save_png(directory/"keyboard-russian-hold.png");
+        touch(e.x, e.y, false);step(30);
+    }
+    tap_key(0x436);
+    expect_typed("Привет. Да7 ё5ъЁж", "Held Russian keys, and Shift for a held letter");
+    tap_key(KEYBOARD_ERASE);tap_key(KEYBOARD_ERASE);
+    expect_typed("Привет. Да7 ё5ъ", "Erase takes a whole Russian letter");
     tap_label("Cancel");
     for (unsigned depth = 0; depth < 4 && !has_text(lv_screen_active(), "Library"); ++depth) {
         if (has_text(lv_screen_active(), "Discard")) tap_label("Discard"); else tap(26, 20);
     }
     leave_program(24);
+
+    // The limit is the app's room in bytes, and a letter is never cut in half.
+    {
+        lv_obj_t *owner = lv_obj_create(lv_screen_active());
+        keyboard_t small{};
+        small.title = "Имя";small.limit = 5;small.kind = KEYS_TEXT;
+        expect(keyboard_open(owner, &small) != nullptr, "A second field opens");
+        expect(keyboard_key_point(0x439, &none), "The next field starts with the language used last");
+        tap_key(0x43A);tap_key(0x43E);tap_key(0x442);tap_key('.');tap_key('.');
+        expect_typed("ко.", "Two Russian letters and one sign fill five bytes");
+        small.secret = true;
+        expect(keyboard_open(owner, &small) != nullptr, "A secret field opens");
+        expect(keyboard_key_point('q', &none), "A secret starts with English letters");
+        tap_key(KEYBOARD_LANGUAGE);tap_key(KEYBOARD_LANGUAGE);
+        expect(keyboard_key_point('q', &none), "The globe key goes back to English");
+        small.secret = false;
+        expect(keyboard_open(owner, &small) != nullptr, "A plain field opens");
+        expect(keyboard_key_point('q', &none), "English was the language used last");
+        lv_obj_delete(owner);step(30);
+        expect(!keyboard_is_open(), "Deleting the owner closes the keyboard");
+    }
 
     // A field that only takes an address gets the pad: no letters to mistype.
     from_home(71);tap_label("IP and DNS");tap_label("DNS  Auto");wait_label("DNS server");
@@ -835,7 +883,7 @@ void test_keyboard(const std::filesystem::path &directory)
     for (int i = 0; i < 12; ++i) tap_key('8');
     expect_typed("9.9.9.988888888", "The pad stops at the length an address can have");
     tap_label("Cancel");wait_label("DNS  Auto");leave_program(71);
-    std::puts("Shared keyboard passed: capitals, hold, slide, cursor drag, repeat, refusal, pads and clean-up.");
+    std::puts("Shared keyboard passed: capitals, hold, slide, cursor drag, repeat, refusal, pads, Russian letters and clean-up.");
 }
 
 uint16_t ink565(uint32_t rgb)

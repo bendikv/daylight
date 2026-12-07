@@ -19,6 +19,10 @@ extern "C" {
    - Shift is for one letter; a second tap locks capitals;
    - holding Erase repeats and then speeds up;
    - dragging along the space bar moves the cursor;
+   - the globe key changes the letters between English and Russian; the choice
+     is remembered. On the Russian page holding е types ё and holding ь types ъ,
+     and a longer hold of е types its digit;
+   - the limit is in bytes, the room the app has: a Russian letter takes two;
    - fields that only take numbers, addresses, times, dates, sums or hex get a
      pad with large keys instead of letters. */
 
@@ -67,10 +71,10 @@ void keyboard_message(const char *message);
 /* Keys that are not characters, for keyboard_key_point(). */
 enum {
     KEYBOARD_SHIFT = 1, KEYBOARD_ERASE, KEYBOARD_SYMBOLS, KEYBOARD_MORE, KEYBOARD_LETTERS,
-    KEYBOARD_ENTER, KEYBOARD_LEFT, KEYBOARD_RIGHT
+    KEYBOARD_ENTER, KEYBOARD_LEFT, KEYBOARD_RIGHT, KEYBOARD_LANGUAGE
 };
-/* Where a key of the page now showing is on screen. Checks and tests use it to
-   type through the real touch path. */
+/* Where a key of the page now showing is on screen; a letter is named by its
+   Unicode number. Checks and tests use it to type through the real touch path. */
 bool keyboard_key_point(uint32_t key, lv_point_t *centre);
 bool keyboard_selftest(char *message, size_t capacity);
 /* Types through the installed pointer and leaves the screen as it was. The
