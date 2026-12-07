@@ -1706,15 +1706,27 @@ void test_status_icons(const std::filesystem::path &directory)
     expect_pixel(s.shell_x, s.shell_y, PAPER, "A measured battery has a white shell");
     expect_pixel(s.charge_x, s.charge_y, IDLE, "73% is light blue");
     expect_pixel(s.bolt_x, s.bolt_y, YELLOW, "Charging puts a bolt on the battery");
+    // The plug: white on a computer, light blue on a charger, gone on battery.
+    lv_area_t plug;
+    expect(status_icons_plug_place(&plug) && plug.x2 + 7 == s.wifi.x1 && plug.y1 == s.wifi.y1, "A plug stands left of Wi-Fi");
+    expect_pixel(plug.x1 + 2, plug.y1, PAPER, "A computer on the cable shows a white plug");
+    expect_pixel(plug.x1 + 4, plug.y1 + 11, PAPER, "The plug has its cord");
+    save_png(directory/"status-plug-computer.png");
     model.view.power = power_decode(0x08,0x55,24,8,1,false);step(40);s = status_spots();
     expect_pixel(s.charge_x, s.charge_y, IDLE, "24% is still light blue");
     expect_pixel(s.charge_x + 2, s.charge_y, IDLE, "24% fills three pixels");
     expect_pixel(s.charge_x + 3, s.charge_y, INK, "24% fills no more than three pixels");
     expect_pixel(s.bolt_x + 5, s.bolt_y, INK, "No bolt while discharging");
+    expect(!status_icons_plug_place(&plug), "No plug on battery");
+    expect_pixel(s.wifi.x1 - 14, s.wifi.y1, INK, "The plug's place is empty on battery");
+    save_png(directory/"status-plug-none.png");
     model.view.power = power_decode(0x08,0x55,12,8,1,false);step(40);s = status_spots();
     expect_pixel(s.charge_x, s.charge_y, YELLOW, "12% is yellow");
     model.view.power = power_decode(0x28,0x14,100,8,1,false);step(40);s = status_spots();
     expect_pixel(s.charge_x + 11, s.charge_y + 5, IDLE, "100% fills the battery");
+    expect(status_icons_plug_place(&plug), "A charger shows a plug");
+    expect_pixel(plug.x1 + 2, plug.y1, IDLE, "Power without a computer is a light blue plug");
+    save_png(directory/"status-plug-power.png");
     lv_area_t text;lv_obj_get_coords(wait_label("100%"), &text);
     expect(s.battery.x2 + 5 == text.x1 && text.x2 == 307 && s.wifi.x1 >= 175, "The icons stay four pixels left of the longest reading");
     model.view.power = power_decode(0x20,0x15,100,8,1,true);step(40);s = status_spots();
@@ -1740,12 +1752,12 @@ void test_status_icons(const std::filesystem::path &directory)
     leave_program(71);
     tap(s.battery.x1 + 10, 12);wait_label("Quick controls");press_system_key();expect_text("Daylight");
 
-    // No app title runs under the icons.
+    // No app title runs under the icons: a header gives up the plug's place first.
     for (unsigned id = 1; id <= 100; ++id) {
         if (!library_available(id)) continue;
         lv_point_t size;
         lv_text_get_size(&size, library_name(id), &day_pixel_title, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        if (52 + size.x > 277 - STATUS_ICONS_WIDE - 4)
+        if (52 + size.x > 277 - STATUS_ICONS_NARROW - 4)
             throw std::runtime_error(std::string("Title too long for the header icons: ") + library_name(id));
     }
 

@@ -315,7 +315,7 @@ def main(argv=None):
     many.add_argument("expected", type=Path, help="Folder of simulator screenshots named app-NNN.png")
     many.add_argument("--save", type=Path, metavar="DIR", help="Keep what the display showed, under the same names")
     many.add_argument("--ignore", type=area_arg, action="append", default=None, metavar="X,Y,W,H",
-                      help="An area left out; by default the right of the header with the status icons, 220,0,100,42")
+                      help="An area left out; by default the right of the header with the status icons, 208,0,112,42")
     many.add_argument("--strict", action="store_true", help="Fail when any screen differs")
     new = actions.add_parser("update", help="Show which copy of the firmware runs; with a file, install it in the other copy and restart into it on trial; --back returns to the other copy")
     new.add_argument("image", nargs="?")
@@ -405,7 +405,7 @@ def main(argv=None):
                 pictures = sorted(path for path in args.expected.glob("app-[0-9][0-9][0-9].png"))
                 if not pictures:
                     raise DeviceError(f"No app-NNN.png pictures in {args.expected}.")
-                ignored = [(220, 0, 100, 42)] if args.ignore is None else args.ignore
+                ignored = [(208, 0, 112, 42)] if args.ignore is None else args.ignore
                 if args.save:
                     args.save.mkdir(parents=True, exist_ok=True)
                 same = 0

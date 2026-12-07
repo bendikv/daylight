@@ -622,7 +622,7 @@ static void home_header(void)
     /* One block ending at the right margin: Wi-Fi, Bluetooth, the battery
        and its reading on one line, the power source beneath. Every icon has
        the two-pixel strokes of the reading and shares its centre line. */
-    ui.status = status_icons_create(power, 0, 5);
+    ui.status = status_icons_create(power, 0, 5, true);
     ui.power_readout = label(power, 0, 0, "", body_font, KIT_PAPER);
     lv_obj_align(ui.power_readout, LV_ALIGN_TOP_RIGHT, -4, 4);
     ui.power_detail = label(power, 0, 0, "", small_font, KIT_MUTED);
@@ -632,7 +632,7 @@ static void home_header(void)
     ui.radio_zone = NULL;
 #if DAYLIGHT_STAGE >= 4
     /* Touching the radio icons opens the app for the radio in use. */
-    ui.radio_zone = box(ui.screen, HOME_STATUS_X, 0, STATUS_RADIOS_WIDE + 12, 41, KIT_INK, 0);
+    ui.radio_zone = box(ui.screen, HOME_STATUS_X + STATUS_RADIOS_LEFT, 0, STATUS_RADIOS_WIDE + 12, 41, KIT_INK, 0);
     lv_obj_set_style_bg_opa(ui.radio_zone, LV_OPA_TRANSP, 0);
     clickable(ui.radio_zone, NAV_RADIO);
 #endif
@@ -1393,7 +1393,7 @@ static void show_power(void)
         if(x != ui.status_x) {
             ui.status_x = x;
             lv_obj_set_x(ui.status, x);
-            if(ui.radio_zone) lv_obj_set_x(ui.radio_zone, HOME_STATUS_X + x - 6);
+            if(ui.radio_zone) lv_obj_set_x(ui.radio_zone, HOME_STATUS_X + x + STATUS_RADIOS_LEFT - 6);
         }
     } else {
         text_if_changed(ui.power_detail, p->source == POWER_UNKNOWN ? "Unknown" : source);
@@ -1780,7 +1780,9 @@ void ui_render(const view_t *view)
     render_values();
     const power_state_t *power = &view->power;
     bool measured = power->present == BATTERY_PRESENT && power->battery_pct >= 0 && power->battery_pct <= 100;
-    status_icons_power(measured ? power->battery_pct : -1, power->charge == CHARGE_CHARGING);
+    status_icons_power(measured ? power->battery_pct : -1, power->charge == CHARGE_CHARGING,
+                       (power->source == POWER_USB || power->usb_host) ? PLUG_COMPUTER :
+                       power->source == POWER_EXTERNAL ? PLUG_POWER : PLUG_NONE);
     battery_news(measured ? power->battery_pct : -1, power->charge == CHARGE_CHARGING || power->source != POWER_BATTERY);
     status_icons_refresh();
     controls_values();

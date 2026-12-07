@@ -12,9 +12,27 @@ static int wide(const char *text, const lv_font_t *font)
     return size.x;
 }
 
+/* How much room the title has to spare with the status icons status_wide
+   wide: negative when it would have to end in dots. */
+static int title_slack(const header_t *header, int status_wide)
+{
+    int right = EDGE - (header->app ? 16 + GAP + 2 : 0) - (header->clock ? CLOCK_WIDE + GAP : 0) - status_wide - GAP;
+    int count = 0, small = 0;
+    for (int i = 0; i < 2; ++i) {
+        const char *text = header->action[i].text;
+        if (!text) continue;
+        int w = wide(text, KIT_SMALL) + 12;
+        small += (w < 42 ? 42 : w) + (count++ ? 4 : 0);
+    }
+    if (count) right -= small + GAP; /* the actions at their narrowest */
+    return right - TITLE_AT - wide(header->title, KIT_TITLE);
+}
+
 header_parts_t header_create(lv_obj_t *parent, const header_t *header)
 {
     header_parts_t parts = {0};
+    /* The plug's place is given up before a title is cut short. */
+    bool narrow = title_slack(header, STATUS_ICONS_WIDE) < 0;
     parts.back = kit_button(parent, 7, 1, 42, 40, "<", KIT_INK, KIT_PAPER, header->back, header->back_user);
 
     /* From the right edge inwards: icon, time, status. */
@@ -31,8 +49,8 @@ header_parts_t header_create(lv_obj_t *parent, const header_t *header)
         lv_obj_set_style_text_align(parts.clock, LV_TEXT_ALIGN_RIGHT, 0);
         right -= GAP;
     }
-    right -= STATUS_ICONS_WIDE;
-    parts.status = status_icons_create(parent, right, 13);
+    right -= narrow ? STATUS_ICONS_NARROW : STATUS_ICONS_WIDE;
+    parts.status = status_icons_create(parent, right, 13, !narrow);
     right -= GAP;
 
     /* Actions sit against the status icons. In the body font when the title
