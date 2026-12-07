@@ -103,3 +103,8 @@ CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
 # recorded fault instead of leaving a frozen device (main/crashlog.c).
 CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+# Two copies of the firmware (partitions.csv). New firmware starts on trial:
+# unless it confirms itself, the boot loader goes back to the copy before it
+# (main/update.c). This is part of the boot loader, which must be installed
+# with it.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

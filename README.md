@@ -41,6 +41,7 @@ python3 tools/daylightctl.py --port PORT screens build/screenshots --save build/
 python3 tools/daylightctl.py --port PORT perf bench
 python3 tools/daylightctl.py --port PORT standby
 python3 tools/daylightctl.py --port PORT crashes
+python3 tools/daylightctl.py --port PORT update
 ```
 
 Export checks byte count and CRC32 and protects existing destination files. `memo-level` measures the selected note on the device and reports its duration, peak, and RMS level. The optional `audio-test` plays two short tones and listens for each with the onboard microphone. It returns signal measurements and discards the samples.
@@ -57,11 +58,24 @@ Power readings update every five seconds. **USB** means the power controller see
 
 Install PlatformIO Core and esptool 5. Run `python3 tools/build.py` to compile and package the firmware in `dist/`. The build stages sources in a temporary directory to support workspace paths containing spaces. The locked board dependencies are in `dependencies.lock`.
 
-**Updating an existing Daylight installation** with the same partition table preserves its notes and preferences:
+**Updating an existing Daylight installation** keeps its notes and preferences, and can be taken back:
+
+```sh
+python3 tools/daylightctl.py --port PORT update dist/daylight-app.bin
+python3 tools/daylightctl.py --port PORT update
+python3 tools/daylightctl.py --port PORT update --back
+```
+
+The flash holds two copies of the firmware. `update FILE` writes the copy that is not running (about half a minute over USB), the device checks it whole and restarts into it on trial. If the new firmware faults or hangs in its first half minute, the boot loader starts the old copy again; after half a minute the new one confirms itself. `update` alone says which copy runs and what the other holds; `update --back` returns to the other copy when it holds firmware that passed its trial.
+
+Without a running Daylight, write the first copy with esptool and blank the choice of copy so that it starts:
 
 ```sh
 esptool --chip esp32s3 --port PORT --before usb-reset write-flash 0x10000 dist/daylight-app.bin
+esptool --chip esp32s3 --port PORT --before usb-reset erase-region 0x4f0000 0x2000
 ```
+
+**A device installed before there were two copies** (one 4 MB copy, notes at 0x410000) is moved once with `python3 tools/two_slots.py --port PORT --build BUILD_DIR`. It reads the whole flash into a backup file first (about 25 minutes over USB), stops if the device is not what it expects, then writes the boot loader, the new table and firmware, and the notes partition, unchanged, at its new place. Settings are not touched.
 
 ## Desktop simulator and checks
 

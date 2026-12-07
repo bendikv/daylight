@@ -1,5 +1,6 @@
 #include "console.h"
 #include "esp_system.h"
+#include "update.h"
 #include "crashlog.h"
 #include "pixel_font.h"
 #include "toast.h"
@@ -116,6 +117,49 @@ static void export_note(const char *name)
     fclose(fp);
     if (failed) puts("DL ERR transfer interrupted");
     else printf("DL END %u %08lx\n", total, (unsigned long)crc);
+}
+
+/* Receives new firmware. After "ready" the bytes come in frames of FRAME,
+   the last one shorter, each followed by its CRC-32; every frame is answered
+   before the next is sent, so nothing is lost in the USB buffer. */
+enum { FRAME = 256 };
+static void receive_update(size_t size)
+{
+    static uint8_t frame[FRAME + 4];
+    char why[120] = "";
+    if (!update_begin(size, why, sizeof(why))) { printf("DL ERR %s\n", why); return; }
+    if (board_display_lock(500)) { toast_show(TOAST_NOTE, "Receiving new firmware"); board_display_unlock(); }
+    printf("DL UPDATE ready frame=%d\n", FRAME);
+    fflush(stdout);
+    size_t done = 0;
+    unsigned damaged = 0;
+    while (done < size) {
+        size_t want = (size - done < FRAME ? size - done : FRAME) + 4, got = 0;
+        while (got < want) {
+            int n = usb_serial_jtag_read_bytes(frame + got, want - got, pdMS_TO_TICKS(5000));
+            if (n <= 0) break;
+            got += (size_t)n;
+        }
+        if (got < want) { update_abort(); puts("DL ERR The update stopped arriving"); return; }
+        uint32_t sum;
+        memcpy(&sum, frame + want - 4, 4);
+        if (sum != esp_rom_crc32_le(0, frame, want - 4)) {
+            if (++damaged > 20) { update_abort(); puts("DL ERR The update arrives damaged"); return; }
+            printf("DL UPDATE again %u\n", (unsigned)done);
+            fflush(stdout);
+            continue;
+        }
+        if (!update_write(frame, want - 4)) { update_abort(); puts("DL ERR The flash refused the update"); return; }
+        done += want - 4;
+        printf("DL UPDATE got %u\n", (unsigned)done);
+        fflush(stdout);
+    }
+    bool ok = update_finish(why, sizeof(why));
+    if (board_display_lock(500)) {
+        toast_show(ok ? TOAST_NOTE : TOAST_WARN, ok ? "New firmware is ready: restart to try it" : "The update was not accepted");
+        board_display_unlock();
+    }
+    printf(ok ? "DL UPDATE done %s\n" : "DL ERR %s\n", why);
 }
 
 static atomic_bool busy;
@@ -256,6 +300,17 @@ static void interpret(const char *line)
         int given=sscanf(line+7,"%u %7s",&seconds,word);
         if(given>=1 && !standby_test(seconds,!strcmp(word,"sleep")))puts("DL ERR Use: standby, standby N or standby N sleep (1 to 120 s)");
         else{standby_report(msg,sizeof(msg));printf("DL STANDBY %s\n",msg);}
+    } else if (!strcmp(line,"update")) {
+        /* Which copy of the firmware runs, and what the other holds. */
+        char text[160];update_report(text,sizeof(text));printf("DL UPDATE %s\n",text);
+    } else if (!strncmp(line,"update begin ",13)) {
+        receive_update((size_t)strtoul(line+13,NULL,10));
+    } else if (!strcmp(line,"update back")) {
+        char text[120];
+        if(update_back(text,sizeof(text)))printf("DL UPDATE chosen %s\n",text);else printf("DL ERR %s\n",text);
+    } else if (!strcmp(line,"update restart")) {
+        puts("DL UPDATE restarting");fflush(stdout);
+        settings_flush();vTaskDelay(pdMS_TO_TICKS(150));esp_restart();
     } else if (!strcmp(line,"crashes") || !strcmp(line,"crashes clear")) {
         /* What ended the last starts that ended in a fault, newest first. */
         static char text[260];

@@ -54,6 +54,35 @@ def request(port, command):
     return responses(port)
 
 
+def send_update(port, image, progress=None):
+    """Send firmware to the copy that is not running. Returns the device's last line."""
+    if len(image) < 65536 or image[0] != 0xE9:
+        raise DeviceError("That is not a firmware image.")
+    port.reset_input_buffer()
+    port.write(f"update begin {len(image)}\n".encode("ascii"))
+    replies = responses(port, idle_timeout=20)
+    ready = re.fullmatch(r"UPDATE ready frame=([0-9]{2,4})", next(replies))
+    if not ready:
+        raise DeviceError("Unexpected reply to the update.")
+    frame, sent, again = int(ready.group(1)), 0, 0
+    while sent < len(image):
+        piece = image[sent:sent + frame]
+        port.write(piece + zlib.crc32(piece).to_bytes(4, "little"))
+        reply = next(replies)
+        if reply == f"UPDATE got {sent + len(piece)}":
+            sent += len(piece)
+            if progress:
+                progress(sent, len(image))
+        elif reply == f"UPDATE again {sent}" and again < 20:
+            again += 1
+        else:
+            raise DeviceError(f"Unexpected reply during the update: {reply[:100]}")
+    done = next(replies)
+    if not done.startswith("UPDATE done "):
+        raise DeviceError(f"Unexpected end of the update: {done[:100]}")
+    return done
+
+
 def recordings(port):
     files = []
     for line in request(port, "files"):
@@ -256,6 +285,10 @@ def main(argv=None):
     many.add_argument("--ignore", type=area_arg, action="append", default=None, metavar="X,Y,W,H",
                       help="An area left out; by default the right of the header with the status icons, 220,0,100,42")
     many.add_argument("--strict", action="store_true", help="Fail when any screen differs")
+    new = actions.add_parser("update", help="Show which copy of the firmware runs; with a file, install it in the other copy and restart into it on trial; --back returns to the other copy")
+    new.add_argument("image", nargs="?")
+    new.add_argument("--back", action="store_true", help="Choose the other copy for the next start and restart")
+    new.add_argument("--stay", action="store_true", help="Do not restart after installing")
     faults = actions.add_parser("crashes", help="List the restarts that ended in a fault, newest first; 'clear' forgets them")
     faults.add_argument("words", nargs="*")
     fault = actions.add_parser("crash-test", help="End this start in a fault on purpose, to see it recorded: null, assert or hang")
@@ -356,6 +389,29 @@ def main(argv=None):
                 print(f"SCREENS same={same} of={len(pictures)}")
                 if args.strict and same != len(pictures):
                     raise DeviceError("Some screens do not match the expected pictures.")
+            elif args.action == "update":
+                if args.back and args.image:
+                    raise DeviceError("Use: update, update FILE, or update --back.")
+                if args.back:
+                    print(next(request(port, "update back")))
+                elif args.image:
+                    with open(args.image, "rb") as source:
+                        image = source.read()
+                    shown = [-1]
+
+                    def progress(sent, total):
+                        tenth = sent * 10 // total
+                        if tenth != shown[0]:
+                            shown[0] = tenth
+                            print(f"{tenth * 10}%", flush=True)
+                    print(send_update(port, image, progress))
+                if (args.back or args.image) and not args.stay:
+                    print(next(request(port, "update restart")))
+                elif not args.image:
+                    reply = next(request(port, "update"))
+                    if not reply.startswith("UPDATE "):
+                        raise DeviceError("Unexpected update reply.")
+                    print(reply)
             elif args.action == "crashes":
                 if args.words not in ([], ["clear"]):
                     raise DeviceError("Use: crashes, or crashes clear.")

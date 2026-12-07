@@ -1,5 +1,10 @@
 # Name, Type, SubType, Offset, Size
+# Two copies of the firmware, so an update never overwrites the one that runs
+# (main/update.h). otadata says which copy starts. The notes partition keeps
+# its size; it moved up from 0x410000 to make room for the second copy.
 nvs, data, nvs, 0x9000, 0x6000
 phy_init, data, phy, 0xf000, 0x1000
-daylight, app, factory, 0x10000, 0x400000
-notes, data, fat, 0x410000, 0xb00000
+ota_0, app, ota_0, 0x10000, 0x270000
+ota_1, app, ota_1, 0x280000, 0x270000
+otadata, data, ota, 0x4f0000, 0x2000
+notes, data, fat, 0x500000, 0xb00000

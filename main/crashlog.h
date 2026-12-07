@@ -48,7 +48,7 @@ void crashlog_beat(uint32_t uptime_s, unsigned app);
 /* Records kept, newest first. */
 unsigned crashlog_count(void);
 bool crashlog_get(unsigned n, crash_t *out);
-/* "boots=12 faults=1 failed_starts=0 safe=0 build=1a2b3c4d" */
+/* "boots=12 records=1 failed_starts=0 safe=0 last_reset=restart build=1a2b3c4d" */
 void crashlog_report(char *out, size_t capacity);
 /* One record as a line: "boot=11 up=42s app=21 reset=panic core=0 build=1a2b3c4d pc=0x4200abcd trace=0x...,0x... reason=LoadProhibited" */
 void crashlog_line(const crash_t *record, char *out, size_t capacity);

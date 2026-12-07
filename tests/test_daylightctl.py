@@ -236,6 +236,53 @@ class ScreenTest(unittest.TestCase):
             with self.subTest(words=words), self.assertRaises(SystemExit):
                 self.run_cli(words, reply)
 
+    def test_update_sends_checked_frames(self):
+        image = bytes([0xE9]) + bytes(range(256)) * 300
+        frames = [image[i:i + 256] for i in range(0, len(image), 256)]
+
+        class Device(Port):
+            """Answers each frame as the firmware does, refusing the third once."""
+            def __init__(self):
+                super().__init__(b"")
+                self.got, self.count, self.sent = 0, 0, []
+
+            def write(self, data):
+                if data.startswith(b"update begin "):
+                    self.command = data.decode().strip()
+                    self.reply += b"DL UPDATE ready frame=256\n"
+                    return len(data)
+                if data == b"update restart\n":
+                    self.reply += b"DL UPDATE restarting\n"
+                    return len(data)
+                self.count += 1
+                piece, crc = data[:-4], int.from_bytes(data[-4:], "little")
+                assert crc == zlib.crc32(piece)
+                if self.count == 3:
+                    self.reply += f"DL UPDATE again {self.got}\n".encode()
+                    return len(data)
+                self.sent.append(piece)
+                self.got += len(piece)
+                self.reply += f"DL UPDATE got {self.got}\n".encode()
+                if self.got == len(image):
+                    self.reply += b"DL UPDATE done slot=ota_1 version=0.9.0\n"
+                return len(data)
+
+        device = Device()
+        self.assertEqual(ctl.send_update(device, image), "UPDATE done slot=ota_1 version=0.9.0")
+        self.assertEqual((device.command, device.sent), (f"update begin {len(image)}", frames))
+        with self.assertRaises(ctl.DeviceError):
+            ctl.send_update(Device(), b"not firmware" * 10000)
+
+    def test_two_slots_reads_a_partition_table(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+        import struct
+        import two_slots
+
+        def entry(label, kind, subtype, offset, size):
+            return b"\xaa\x50" + struct.pack("<BBII", kind, subtype, offset, size) + label.encode().ljust(16, b"\0") + bytes(4)
+        table = entry("nvs", 1, 2, 0x9000, 0x6000) + entry("ota_0", 0, 0x10, 0x10000, 0x270000) + b"\xff" * 64
+        self.assertEqual(two_slots.partitions(table), [("nvs", 1, 2, 0x9000, 0x6000), ("ota_0", 0, 0x10, 0x10000, 0x270000)])
+
     def test_crash_commands(self):
         record = "CRASH boot=3 up=12s app=21 reset=panic core=0 build=1a2b3c4d pc=0x42001234 trace=0x42001234 reason=LoadProhibited"
         code, command, out = self.run_cli(["crashes"], f"DL CRASHES boots=4 faults=1\nDL {record}\nDL END crashes\n".encode())

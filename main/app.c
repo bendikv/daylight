@@ -1,4 +1,5 @@
 #include "board.h"
+#include "update.h"
 #include "toast.h"
 #include "crashlog.h"
 #include "settings.h"
@@ -204,6 +205,7 @@ void app_main(void)
         ui_init(on_touch);
         ui_render(&model.view);
         if (crashlog_safe_start()) toast_show(TOAST_WARN, "Safe start: card, Wi-Fi and Home layout are off");
+        else if (update_on_trial()) toast_show(TOAST_NOTE, "New firmware: on trial for half a minute");
         else if (crashlog_restarted_by_fault()) toast_show(TOAST_WARN, "Restarted after a fault");
         lv_refr_now(NULL);
         first_paint_ms = (uint32_t)millis();
@@ -268,6 +270,8 @@ void app_main(void)
         if (finished || alarm) memos_chime();
         model.view.uptime_seconds = (uint32_t)(now / 1000);
         crashlog_beat(model.view.uptime_seconds, ui_showing_app());
+        /* New firmware that has run this long is kept. */
+        bool confirmed = update_beat(model.view.uptime_seconds);
         if (now >= stats_due) {
             model.view.heap_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)/1024);
             model.view.power = board_get_power();
@@ -281,6 +285,7 @@ void app_main(void)
         bool audio = model.view.memo_state != MEMO_IDLE, timing = model.view.focus_state == FOCUS_RUNNING;
         if (board_display_lock(50)) {
             if (finished || alarm || pending_key || tested) lv_display_trigger_activity(NULL);
+            if (confirmed) toast_show(TOAST_NOTE, "New firmware confirmed");
             /* From a dark display the key only brings the light back. */
             if (pending_key && standby_screen() != SCREEN_OFF) ui_system_button();
             pending_key = false;

@@ -45,6 +45,8 @@ def package(build: Path) -> None:
         "--flash-mode", "dio", "--flash-freq", "80m", "--flash-size", "16MB",
         "0x0", str(build / "bootloader.bin"), "0x8000", str(build / "partitions.bin"),
         "0x10000", str(build / "firmware.bin"),
+        # A blank choice of copy: the first one starts.
+        "0x4f0000", str(build / "ota_data_initial.bin"),
     ], check=True)
     shutil.copyfile(build / "firmware.bin", out / "daylight-app.bin")
     images = sorted(out.glob("daylight-*.bin"))

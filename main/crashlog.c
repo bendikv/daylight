@@ -229,7 +229,7 @@ void crashlog_report(char *out, size_t capacity)
 {
     char build[12];
     this_build(build, sizeof(build));
-    snprintf(out, capacity, "boots=%lu faults=%u failed_starts=%u safe=%d last_reset=%s build=%s",
+    snprintf(out, capacity, "boots=%lu records=%u failed_starts=%u safe=%d last_reset=%s build=%s",
              (unsigned long)state.boots, (unsigned)state.count, (unsigned)state.failed_starts, safe,
              reset_name(esp_reset_reason()), build);
 }
@@ -267,7 +267,7 @@ static const char *reset_name(unsigned reset)
 }
 void crashlog_start(void) { state.boots = 1; }
 void crashlog_beat(uint32_t uptime_s, unsigned app) { (void)uptime_s; (void)app; (void)settled; }
-void crashlog_report(char *out, size_t capacity) { snprintf(out, capacity, "boots=%lu faults=0", (unsigned long)state.boots); }
+void crashlog_report(char *out, size_t capacity) { snprintf(out, capacity, "boots=%lu records=0", (unsigned long)state.boots); }
 void crashlog_clear(void) { memset(&state, 0, sizeof(state)); }
 void crashlog_test(const char *kind) { (void)kind; (void)area; }
 #endif

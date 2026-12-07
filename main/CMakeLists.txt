@@ -21,6 +21,6 @@ idf_component_register(SRCS ${app_sources} INCLUDE_DIRS "."
     REQUIRES m5stack_core_s3 esp_lvgl_port lvgl esp_codec_dev nvs_flash esp_timer
              esp_driver_i2c esp_driver_pcnt fatfs wear_levelling esp_partition
              esp_driver_usb_serial_jtag mbedtls esp_lcd_touch esp_lcd esp_driver_spi
-             esp_driver_sdspi sdmmc esp_lcd_ili9341 esp_app_format ${extra_deps})
+             esp_driver_sdspi sdmmc esp_lcd_ili9341 app_update esp_app_format ${extra_deps})
 # The crash log listens on the two ways the system goes down (crashlog.c).
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler" "-Wl,--wrap=esp_system_abort")
