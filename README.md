@@ -1,0 +1,76 @@
+# Daylight
+
+Daylight 0.9.0 is standalone firmware for the M5Stack CoreS3. It runs a 31-app library, exFAT/FAT file management, Wi-Fi, Bluetooth Low Energy and sandboxed SD apps on the ESP32-S3. The Home screen uses the original royal-blue, black, white and yellow bitmap UI.
+
+## Using the device
+
+- **Home.** The status line ends with one block of status icons: Wi-Fi, Bluetooth, then the battery with its percentage, and the power source and charging state beneath. A radio's icon is grey when off, light blue when on, yellow while working (searching, joining, visible to phones, or sharing a hotspot) and white when connected. A joined Wi-Fi network lights its dot, then one arc, then both, for the signal. The battery fills with its charge, turns yellow at 20% and below, and carries a bolt while charging. Tap the radio icons to open Bluetooth if it is on, otherwise Wi-Fi Manager. Tap the battery for Quick controls. The same three icons sit in the header of every Library app and the Focus timer. A small star twinkles above the pixel landscape. Each frame updates a 12×12 area. On battery, the star slows after 12 seconds of inactivity. It pauses when the display dims, another screen opens, or an alert covers Home.
+- **Home pages.** Drag sideways and the page follows your finger, with the neighbouring page sliding in beside it. Keep holding to change direction, then let go: past a fifth of the screen, or with a quick flick, the next page settles into place. Otherwise the page you started on returns. The dots below show where you are. Each page holds four tiles, and the page after the last one has **Edit Home** and **Settings**; from the first page it is one swipe to the right.
+- **Typing.** Every app uses the same keyboard, which takes the whole screen while you type. A key is typed when you lift your finger, so you can slide to the right key first, or slide up off the keys to cancel. The key under your finger is shown enlarged above it. Hold a key for the small character in its corner: digits on the top row, punctuation below. **Shift** capitalises one letter, and a second tap locks capitals. Hold **Erase** to keep erasing. Drag along the space bar to move the cursor. **123** opens digits and symbols. Fields that take only a number, an address, a time, a date, a sum or hex digits open a pad with large keys instead. **Cancel** is at the top left and the app's own action (Save, Find, Connect) at the top right.
+- **Buttons.** While Daylight is running, briefly press the side **Power** button to open **Quick controls**. Press it again from the controls for Home. You can also tap the battery readout, hold Back on a detail screen, or open **Settings → System**. Use **− / +** for volume in 10% steps. Restart and Power off ask for confirmation and finish pending note writes. The physical **Reset** button resets immediately. Holding Reset enters the board’s download mode. [M5Stack hardware controls](https://docs.m5stack.com/en/core/CoreS3)
+- **App switcher.** Tap the **Daylight** wordmark or open **Quick controls → Switch app**. Tap a name to open it, swipe the names to scroll, or drag a three-line grip to reorder. Hold the grip near the top or bottom to scroll farther. Drop outside the list to cancel. The device remembers the order and volume across restarts. Tap **Library** for all 30 programs or **Recent** for the last four. Opening and dismissing Quick controls preserves the active editor.
+- **Clock and daily alarm.** Tap the large clock to enter a four-digit local time. Open **Alarm** to set a daily alert. It sounds and displays a dismissible alert while the device is powered. The hardware RTC keeps time while its backup supply lasts.
+- **Focus.** Tap the suggested session once to start it, or open **Focus timer** to choose 5, 25, or 50 minutes. Pause, resume, and reset on the timer screen. Daylight learns which completed durations you use by time of day and suggests a short break after four completions. After a restart it uses the RTC to recover a running countdown. If the RTC has lost time, it restores the saved countdown paused.
+- **Voice notes.** Tap **Record** to capture up to 60 seconds of 22.05 kHz mono audio. Tap **Stop** to finish earlier. Browse, play, or delete saved notes. Deletion requires confirmation. An 11 MiB wear-levelled partition holds approximately four full-length recordings. Shorter notes share the same space. The recorder stops before the volume fills. The microphone is active only during recording or a requested audio-path check.
+- **Bluetooth.** Open **Library → Network → Bluetooth** to find nearby Bluetooth Low Energy devices, connect to one, read and change its values, follow live updates, pair, and let a phone connect to the CoreS3. Wi-Fi and Bluetooth take turns on the radio, so switching one on asks you to switch the other off first.
+- **Wi-Fi.** Open **Library → Network → Wi-Fi Manager**. **Join + save** keeps a network across restarts, and a device that was on a saved network when it went off rejoins it at the next start, or the strongest other saved network in range. Saved keys are stored unencrypted on the device; **Join once** stores nothing.
+- **Settings.** Open it from Home's last page or the app switcher. Adjust display brightness, enable idle dimming, and view live memory and power information. Automatic dimming activates after one minute of inactivity. A touch restores the selected brightness.
+
+Daylight uses ESP-IDF, FreeRTOS, LVGL and a shared LCD/SD bus driver. Voice Notes uses internal flash. The USB tool exports standard WAV files.
+
+## USB companion
+
+Install Python 3 and PySerial. Substitute the CoreS3 serial port for PORT. On macOS, `python3 -m serial.tools.list_ports -v` lists connected devices.
+
+```sh
+python3 tools/daylightctl.py --port PORT status
+python3 tools/daylightctl.py --port PORT sync-clock
+python3 tools/daylightctl.py --port PORT list
+python3 tools/daylightctl.py --port PORT memo-level N0000001.WAV
+python3 tools/daylightctl.py --port PORT audio-test
+python3 tools/daylightctl.py --port PORT export N0000001.WAV first-note.wav
+python3 tools/daylightctl.py --port PORT ble status
+python3 tools/daylightctl.py --port PORT screenshot home.png
+python3 tools/daylightctl.py --port PORT screenshot calc.png --open 41 --expect build/screenshots/app-041.png --ignore 200,0,120,42
+python3 tools/daylightctl.py --port PORT screens build/screenshots --save build/device-screens
+python3 tools/daylightctl.py --port PORT perf bench
+```
+
+Export checks byte count and CRC32 and protects existing destination files. `memo-level` measures the selected note on the device and reports its duration, peak, and RMS level. The optional `audio-test` plays two short tones and listens for each with the onboard microphone. It returns signal measurements and discards the samples.
+
+`screenshot` saves exactly what the panel shows, read back over USB, and with `--expect` compares it pixel for pixel with a picture such as a simulator screenshot; `--ignore X,Y,W,H` leaves out an area that legitimately differs, such as the status icons. `screens` does this for a whole folder: it opens every app that has an `app-NNN.png` there, compares, and prints one line per app, leaving out the right of the header where the status icons are. Screens that show live readings (time, battery, memory, the card, nearby radios) differ by design; the others should be identical. `perf` reports frame times and free memory, `perf bench` times eight full redraws and `perf open ID` times building and painting one app. None of them writes anything.
+
+`check keyboard` types on the device through the touch path and `check statusbar` switches each radio on and off and reads back what the status line drew. Neither writes to the SD card.
+
+`ble` drives Bluetooth over USB with the same requests as the touch screen: `on`, `off`, `scan`, `near`, `connect N`, `tree`, `open N`, `read N`, `write N TEXT`, `watch N`, `pair`, `show`, `send TEXT` and `status`. With the phone link visible, `python3 tools/ble_link_check.py` connects from a computer the way a phone would and checks the message, live update, battery and device details. `python3 tools/ble_peer.py` turns a Mac into a device for the CoreS3 to connect to. Both need `python3 -m pip install bleak`.
+
+Power readings update every five seconds. **USB** means the power controller sees external input and the CoreS3 detects a connected USB host. A wall charger or other input without a detectable USB host appears as **External**. The battery percentage comes from the onboard fuel gauge.
+
+## Build and install
+
+Install PlatformIO Core and esptool 5. Run `python3 tools/build.py` to compile and package the firmware in `dist/`. The build stages sources in a temporary directory to support workspace paths containing spaces. The locked board dependencies are in `dependencies.lock`.
+
+**Updating an existing Daylight installation** with the same partition table preserves its notes and preferences:
+
+```sh
+esptool --chip esp32s3 --port PORT --before usb-reset write-flash 0x10000 dist/daylight-app.bin
+```
+
+## Desktop simulator and checks
+
+Install CMake, SDL2 development files, libpng, and the LVGL 9.4.0 sources. The simulator compiles the same UI, bitmap font, and session logic as the device. Audio and power readings require hardware.
+
+```sh
+cmake -S desktop -B build/desktop -DLVGL_DIR=/path/to/lvgl-9.4.0
+cmake --build build/desktop -j 8
+build/desktop/daylight-sim
+build/desktop/daylight-sim --screenshots build/screenshots
+build/desktop/daylight-sim --open 3 2000   # open one app repeatedly, for a profiler
+cc -std=c11 -Wall -Wextra -Werror -I main main/model.c tests/model_test.c -o build/model-test
+build/model-test
+python3 tests/test_daylightctl.py
+```
+
+The screenshot run also exercises touch navigation and application controls. The portable model tests cover timer deadlines, alarm dismissal, local habit learning, and clock editing.
+
+Hardware references are the [M5Stack CoreS3 guide](https://docs.m5stack.com/en/core/CoreS3), the [Espressif board support package](https://components.espressif.com/components/espressif/m5stack_core_s3/versions/3.0.2/readme), and [Espressif's LCD revision handling](https://github.com/espressif/esp-bsp/tree/master/bsp/m5stack_core_s3).
