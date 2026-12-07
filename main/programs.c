@@ -210,25 +210,31 @@ static void finder(void)
     if(p.pinned)lv_obj_set_style_bg_color(fav,lv_color_hex(KIT_ROYAL),0);
     lv_obj_t *list=ft_scroll(p.parent,44,152);
     p.finder_list=list;
-    int y=0;
-    for(unsigned id=1;id<=100;id++){
-        if(!library_available(id) || (p.pinned && !p.favorites[id]))continue;
-        if(!finder_match(id,p.query))continue;
-        lv_obj_t *row=ft_button(list,1,y,231,39,library_name(id),100+(int)id,action);
+    uint8_t ids[100];
+    unsigned apps=0;
+    for(unsigned id=1;id<=100;id++)
+        if(library_available(id) && (!p.pinned || p.favorites[id]) && finder_match(id,p.query))ids[apps++]=(uint8_t)id;
+    unsigned y=apps+(p.pinned?0:p.sd_count);
+    /* Only the rows near the window are built; scrolling hands them on. */
+    kit_rows_t rows=kit_rows(list,y,42,p.finder_scroll,display);
+    for(unsigned n=0;n<rows.count;n++){
+        unsigned i;
+        lv_obj_t *box=kit_row(&rows,n,&i);
+        if(i>=apps){
+            char sd_name[58];snprintf(sd_name,sizeof(sd_name),"SD / %s",p.sd_titles[i-apps]);
+            ft_button(box,1,0,298,38,sd_name,500+(int)(i-apps),action);
+            continue;
+        }
+        unsigned id=ids[i];
+        lv_obj_t *row=ft_button(box,1,0,231,39,library_name(id),100+(int)id,action);
         lv_obj_t *name=lv_obj_get_child(row,0);
         lv_obj_set_width(name,197);
         lv_obj_set_style_text_align(name,LV_TEXT_ALIGN_LEFT,0);
         lv_obj_align(name,LV_ALIGN_LEFT_MID,29,0);
         app_icon_create(row,id,7,11,1);
-        lv_obj_t *pin=ft_button(list,237,y,63,39,p.favorites[id]?"Unpin":"Pin",300+(int)id,action);
+        lv_obj_t *pin=ft_button(box,237,0,63,39,p.favorites[id]?"Unpin":"Pin",300+(int)id,action);
         if(p.favorites[id])lv_obj_set_style_bg_color(pin,lv_color_hex(KIT_DEEP),0);
-        y+=42;
     }
-    if(!p.pinned)for(unsigned i=0;i<p.sd_count;i++){
-        char sd_name[58];snprintf(sd_name,sizeof(sd_name),"SD / %s",p.sd_titles[i]);
-        ft_button(list,1,y,298,38,sd_name,500+i,action);y+=42;
-    }
-    if(p.finder_scroll){lv_obj_update_layout(list);lv_obj_scroll_to_y(list,p.finder_scroll,LV_ANIM_OFF);}
     if(!y)ft_text(list,6,8,280,p.pinned && !p.query[0]?"No favorites yet. Tap Show all, then Pin beside an app.":"No matching apps. Try a shorter name.",true);
 }
 static void update_readings(void)

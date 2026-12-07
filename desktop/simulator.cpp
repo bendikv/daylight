@@ -552,11 +552,37 @@ lv_obj_t *find_class(lv_obj_t *obj, const lv_obj_class_t *cls)
     return nullptr;
 }
 
+// The first long list below obj: one that builds only the rows near its window.
+lv_obj_t *find_rows(lv_obj_t *obj)
+{
+    unsigned total,first;
+    if (kit_rows_of(obj,&total,&first)) return obj;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
+        if (auto *child=find_rows(lv_obj_get_child(obj, i))) return child;
+    return nullptr;
+}
+
+// A label on the screen, or in a part of a long list that has yet to be scrolled to.
+lv_obj_t *seek_label(const char *text)
+{
+    if (auto *obj=find_label(lv_screen_active(), text)) return obj;
+    auto *list=find_rows(lv_screen_active());
+    unsigned total=0,first=0;
+    if (!list || !kit_rows_of(list,&total,&first)) return nullptr;
+    int32_t was=lv_obj_get_scroll_y(list);
+    for (unsigned item=0;item<total;item+=2) {
+        kit_rows_show(list,item);
+        if (auto *obj=find_label(list, text)) return obj;
+    }
+    lv_obj_scroll_to_y(list,was,LV_ANIM_OFF);
+    return nullptr;
+}
+
 lv_obj_t *wait_label(const char *text)
 {
     auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
     do {
-        if (auto *obj=find_label(lv_screen_active(), text)) return obj;
+        if (auto *obj=seek_label(text)) return obj;
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
         step(20);
     } while (std::chrono::steady_clock::now()<deadline);
@@ -848,29 +874,52 @@ void test_in_place()
 {
     from_home(3);
     auto *name=wait_label("Metronome");
-    auto *row=lv_obj_get_parent(name),*list=lv_obj_get_parent(row);
-    auto *pin=lv_obj_get_child(list,static_cast<int32_t>(lv_obj_get_index(row))+1);
+    auto *row=lv_obj_get_parent(name),*box=lv_obj_get_parent(row),*list=lv_obj_get_parent(box);
+    auto *pin=lv_obj_get_child(box,1);
+    expect(lv_obj_get_child_count(list)<12,"The app list builds only the rows near its window");
     lv_obj_scroll_to_view_recursive(pin,LV_ANIM_OFF);lv_obj_update_layout(lv_screen_active());step(40);
     int scrolled=lv_obj_get_scroll_y(list);
     expect(scrolled>100,"The app list scrolled down to Metronome");
     auto tap_pin=[&]{lv_area_t at;lv_obj_get_coords(pin,&at);tap((at.x1+at.x2)/2,(at.y1+at.y2)/2);};
     tap_pin();
-    expect(lv_obj_get_parent(wait_label("Metronome"))==row && lv_obj_get_parent(row)==list,"Pinning kept the same row");
+    expect(lv_obj_get_parent(wait_label("Metronome"))==row && lv_obj_get_parent(row)==box,"Pinning kept the same row");
     expect(lv_obj_get_scroll_y(list)==scrolled,"Pinning kept the list where it was");
     expect(!std::strcmp(lv_label_get_text(lv_obj_get_child(pin,0)),"Unpin"),"The button now says Unpin");
     auto did=kit_last();
-    expect(did.reused>60 && did.made==0 && did.removed==0 && did.repainted==1,"Pinning repainted one button");
+    expect(did.reused>40 && did.made==0 && did.removed==0 && did.repainted==1,"Pinning repainted one button");
     tap_pin();
     expect(!std::strcmp(lv_label_get_text(lv_obj_get_child(pin,0)),"Pin") && lv_obj_get_scroll_y(list)==scrolled,"Unpinning restores the button");
     // A search is a different page: it starts again from the top.
     tap_label("Favorites");
-    auto *short_list=lv_obj_get_parent(lv_obj_get_parent(wait_label("Show all")));
-    expect(find_label(short_list,"Metronome")==nullptr,"Favorites lists only pinned apps");
+    wait_label("Show all");
+    expect(seek_label("Metronome")==nullptr,"Favorites lists only pinned apps");
     tap_label("Show all");
-    name=wait_label("Metronome");
-    expect(lv_obj_get_scroll_y(lv_obj_get_parent(lv_obj_get_parent(name)))==0,"A new list starts at the top");
+    wait_label("Favorites");
+    expect(lv_obj_get_scroll_y(find_rows(lv_screen_active()))==0,"A new list starts at the top");
+    expect(seek_label("Metronome")!=nullptr,"Show all lists every app again");
+    // A finger drags the list a long way: rows change hands, none is missing from the window.
+    auto *apps=find_rows(lv_screen_active());
+    lv_obj_scroll_to_y(apps,0,LV_ANIM_OFF);step(60);
+    for(int drag=0;drag<7;++drag){
+        move_finger(150,190,3);
+        for(int i=1;i<=8;i++)move_finger(150,190-94*i/8,2);
+        lift_finger(150,96);step(160);
+        lv_area_t window;lv_obj_get_coords(apps,&window);
+        unsigned total=0,first=0;kit_rows_of(apps,&total,&first);
+        int last=static_cast<int>(total)*42-lv_obj_get_scroll_y(apps)+window.y1-4;
+        for(int y=window.y1+2;y<window.y2 && y<last;y+=8){
+            bool built=false;
+            for(uint32_t i=1;i<lv_obj_get_child_count(apps);++i){
+                lv_area_t box;lv_obj_get_coords(lv_obj_get_child(apps,static_cast<int32_t>(i)),&box);
+                built|=box.y1<=y && y<=box.y2;
+            }
+            expect(built,"A dragged list shows a row everywhere in its window");
+        }
+        expect(lv_obj_get_child_count(apps)<12,"A dragged list keeps to its few rows");
+    }
+    expect(lv_obj_get_scroll_y(apps)>400,"Seven drags reached far down the app list");
     leave_program(3);
-    std::puts("In-place updates passed: same objects, scroll position kept, one repaint, held press survives.");
+    std::puts("In-place updates passed: same objects, scroll position kept, one repaint, held press survives, long list recycles its rows.");
 }
 
 void test_status_icons(const std::filesystem::path &directory)

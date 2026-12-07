@@ -623,6 +623,111 @@ lv_obj_t *kit_scroll(lv_obj_t *parent, int x, int y, int w, int h)
     return obj;
 }
 
+/* ---- long lists ---- */
+enum { ROWS_SPARE = 2 };
+/* The list's first child stands for its whole length and remembers the
+   window: the first item built, the number of rows and the pitch. */
+static void rows_scrolled(lv_event_t *event);
+static bool rows_state(lv_obj_t *list, unsigned *first, unsigned *pool, int *pitch, unsigned *total)
+{
+    bool is_long = false;
+    for (uint32_t i = 0, n = lv_obj_get_event_count(list); i < n; ++i)
+        is_long |= lv_obj_get_event_dsc(list, i)->cb == rows_scrolled;
+    if (!is_long) return false;
+    lv_obj_t *length = lv_obj_get_child(list, 0);
+    uintptr_t packed = length ? (uintptr_t)length->user_data : 0;
+    if (!(packed & 255)) return false;
+    *first = (unsigned)(packed >> 16);
+    *pool = (unsigned)(packed >> 8 & 255);
+    *pitch = (int)(packed & 255);
+    *total = (unsigned)(lv_obj_get_style_height(length, 0) / *pitch);
+    return true;
+}
+static unsigned rows_first(lv_obj_t *list, unsigned total, int pitch, unsigned pool)
+{
+    int first = lv_obj_get_scroll_y(list) / pitch - ROWS_SPARE, last = (int)total - (int)pool;
+    if (first > last) first = last;
+    return first < 0 ? 0 : (unsigned)first;
+}
+/* True when every item in view is among the pool rows from first. */
+static bool rows_cover(lv_obj_t *list, unsigned first, unsigned pool, int pitch, unsigned total)
+{
+    int y = lv_obj_get_scroll_y(list);
+    int top = y / pitch, bottom = (y + lv_obj_get_style_height(list, 0) - 1) / pitch;
+    if (y < 0) top = 0;
+    if (bottom >= (int)total) bottom = (int)total - 1;
+    return first + pool <= total && top >= (int)first && bottom < (int)(first + pool);
+}
+static void rows_scrolled(lv_event_t *event)
+{
+    /* While the page is being built the window is being decided anyway. */
+    if (kit.depth || kit.root) return;
+    lv_obj_t *list = lv_event_get_target(event);
+    void (*again)(void) = (void (*)(void))(uintptr_t)lv_event_get_user_data(event);
+    unsigned first, pool, total;
+    int pitch;
+    if (!again || !rows_state(list, &first, &pool, &pitch, &total) || total <= pool) return;
+    /* Everything in view is built: nothing to do until the finger goes further. */
+    if (rows_cover(list, first, pool, pitch, total)) return;
+    again();
+}
+kit_rows_t kit_rows(lv_obj_t *list, unsigned total, int pitch, int start, void (*again)(void))
+{
+    int height = lv_obj_get_style_height(list, 0);
+    if (pitch < 1) pitch = 1;
+    if (pitch > 255) pitch = 255;
+    if (total > 65535) total = 65535;
+    /* What the window was, when this list is being rebuilt in place. */
+    lv_obj_t *old = lv_obj_get_child(list, 0);
+    uintptr_t kept = old && (old->flags & STALE) ? (uintptr_t)old->user_data : 0;
+    lv_obj_t *length = kit_box(list, 0, 0, 1, (int)total * pitch, KIT_CLEAR);
+    int scroll = lv_obj_get_scroll_y(list), end = (int)total * pitch - height;
+    if (end < 0) end = 0;
+    int wanted = scroll > 0 ? scroll : start;
+    if (wanted > end) wanted = end;
+    if (wanted != scroll && wanted >= 0) {
+        lv_obj_update_layout(list);
+        lv_obj_scroll_to_y(list, wanted, LV_ANIM_OFF);
+    }
+    unsigned pool = (unsigned)((height + pitch - 1) / pitch) + 1 + 2 * ROWS_SPARE;
+    if (pool > 255) pool = 255;
+    kit_rows_t rows = {.list = list, .pool = pool, .pitch = pitch, .count = total < pool ? total : pool};
+    rows.first = rows_first(list, total, pitch, pool);
+    /* A rebuild for another reason leaves the window where it was, so that
+       only what changed is painted. */
+    if ((int)(kept & 255) == pitch && (unsigned)(kept >> 8 & 255) == pool && total > pool &&
+        rows_cover(list, (unsigned)(kept >> 16), pool, pitch, total))
+        rows.first = (unsigned)(kept >> 16);
+    length->user_data = (void *)((uintptr_t)rows.first << 16 | (uintptr_t)pool << 8 | (uintptr_t)pitch);
+    lv_obj_add_event_cb(list, rows_scrolled, LV_EVENT_SCROLL, (void *)(uintptr_t)again);
+    return rows;
+}
+lv_obj_t *kit_row(const kit_rows_t *rows, unsigned n, unsigned *item)
+{
+    /* Row n always shows an item that is n more than a multiple of the pool,
+       so an item keeps its row, and a finger its button, while it is in the window. */
+    unsigned at = rows->first + n;
+    if (rows->count == rows->pool) {
+        at = rows->first - rows->first % rows->pool + n;
+        if (at < rows->first) at += rows->pool;
+    }
+    if (item) *item = at;
+    return kit_box(rows->list, 0, (int)at * rows->pitch, lv_obj_get_style_width(rows->list, 0), rows->pitch, KIT_CLEAR);
+}
+void kit_rows_show(lv_obj_t *list, unsigned item)
+{
+    unsigned first, pool, total;
+    int pitch;
+    if (!rows_state(list, &first, &pool, &pitch, &total)) return;
+    lv_obj_scroll_to_y(list, (int)item * pitch, LV_ANIM_OFF);
+}
+bool kit_rows_of(lv_obj_t *list, unsigned *total, unsigned *first)
+{
+    unsigned pool;
+    int pitch;
+    return rows_state(list, first, &pool, &pitch, total);
+}
+
 /* ---- self-test: a rebuild keeps what it can and paints only what changed ---- */
 static int painted_areas;
 static void count_paint(lv_event_t *event) { (void)event; ++painted_areas; }
@@ -638,6 +743,76 @@ static void test_page(lv_obj_t *root, const char *second, int rows, const char *
                                   (void *)(intptr_t)i);
     test_note = kit_label(root, 4, 90, note, KIT_SMALL, KIT_MUTED);
     kit_end(root);
+}
+static lv_obj_t *long_root, *long_list;
+static unsigned long_total, long_builds, long_made;
+static void long_page(void)
+{
+    ++long_builds;
+    kit_begin(long_root, 9);
+    long_list = kit_scroll(long_root, 0, 0, 200, 100);
+    kit_rows_t rows = kit_rows(long_list, long_total, 40, 0, long_page);
+    for (unsigned n = 0; n < rows.count; ++n) {
+        unsigned item;
+        lv_obj_t *box = kit_row(&rows, n, &item);
+        char name[12];
+        snprintf(name, sizeof(name), "Item %u", item);
+        kit_button(box, 0, 0, 190, 36, name, KIT_PANEL, KIT_PAPER, nothing, (void *)(uintptr_t)item);
+    }
+    kit_end(long_root);
+    long_made += kit_last().made;
+}
+static lv_obj_t *long_item(unsigned item)
+{
+    char name[12];
+    snprintf(name, sizeof(name), "Item %u", item);
+    for (uint32_t i = 1; i < lv_obj_get_child_count(long_list); ++i) {
+        lv_obj_t *button = lv_obj_get_child(lv_obj_get_child(long_list, (int32_t)i), 0);
+        if (button && !strcmp(lv_label_get_text(lv_obj_get_child(button, 0)), name)) return button;
+    }
+    return NULL;
+}
+static const char *long_list_test(lv_obj_t *parent)
+{
+    const char *failed = NULL;
+    long_root = lv_obj_create(parent);
+    lv_obj_remove_style_all(long_root);
+    lv_obj_set_size(long_root, 200, 100);
+    long_total = 100;
+    long_builds = long_made = 0;
+    long_page();
+    lv_obj_update_layout(long_root);
+    /* 100 px of 40 px rows: three in view at most, and two spare either side. */
+    uint32_t rows = lv_obj_get_child_count(long_list) - 1;
+    if (rows != 8 || !long_item(0) || !long_item(7) || long_item(8)) failed = "A long list built rows out of view";
+    else if (lv_obj_get_scroll_bottom(long_list) != 100 * 40 - 100) failed = "A long list lost its length";
+    /* A finger on item 4 drags it up: it stays the same button while others change hands. */
+    lv_obj_t *held = long_item(4);
+    long_made = 0;
+    for (int y = 10; y <= 150 && !failed; y += 10) {
+        lv_obj_scroll_to_y(long_list, y, LV_ANIM_OFF);
+        for (unsigned item = (unsigned)y / 40; item <= (unsigned)(y + 99) / 40; ++item)
+            if (!long_item(item)) failed = "Scrolling showed an item that was not built";
+    }
+    if (!failed && long_item(4) != held) failed = "An item in view changed its button";
+    if (!failed && (long_made || lv_obj_get_child_count(long_list) - 1 != rows)) failed = "Scrolling made new rows";
+    unsigned builds = long_builds;
+    lv_obj_scroll_to_y(long_list, 155, LV_ANIM_OFF);
+    if (!failed && long_builds != builds) failed = "A small scroll rebuilt the list";
+    kit_rows_show(long_list, 99);
+    unsigned total = 0, first = 0;
+    if (!failed && (!long_item(99) || !long_item(97) || !kit_rows_of(long_list, &total, &first) || total != 100 || first != 92))
+        failed = "The end of a long list was not built";
+    /* A list that got shorter is not left past its end. */
+    long_total = 20;
+    long_page();
+    if (!failed && (lv_obj_get_scroll_y(long_list) != 20 * 40 - 100 || !long_item(19))) failed = "A shorter long list kept its place";
+    long_total = 3;
+    long_page();
+    if (!failed && (lv_obj_get_child_count(long_list) != 4 || lv_obj_get_scroll_y(long_list) != 20)) failed = "A short list is not whole";
+    lv_obj_delete(long_root);
+    long_root = long_list = NULL;
+    return failed;
 }
 bool kit_selftest(char *message, size_t capacity)
 {
@@ -691,6 +866,7 @@ bool kit_selftest(char *message, size_t capacity)
         if (lv_event_dsc_get_cb(lv_display_get_event_dsc(display, i)) == count_paint) lv_display_delete_event(display, i);
     lv_obj_delete(root);
     if (!failed && kit.known_root == root) failed = "A deleted page was remembered";
+    if (!failed) failed = long_list_test(lv_layer_top());
     if (failed) snprintf(message, capacity, "%s", failed);
     return !failed;
 }

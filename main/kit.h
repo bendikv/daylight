@@ -52,6 +52,23 @@ void kit_enable(lv_obj_t *control, bool enabled);
 /* A box that scrolls vertically with a slim scrollbar. */
 lv_obj_t *kit_scroll(lv_obj_t *parent, int x, int y, int w, int h);
 
+/* A long list. Only the rows in and near the window exist, and as the list is
+   scrolled the rows that leave are given to the items that arrive.
+
+   Call kit_rows once per build, straight after kit_scroll and before anything
+   else is put in the list: it gives the list its full length and says how many
+   rows to build now. For each n below count, kit_row returns the item that row
+   shows and the box to build it in: as wide as the list, pitch high, placed.
+   again must rebuild the same page (the same key); it is called when scrolling
+   brings other items near. start: where a list built anew begins, in pixels. */
+typedef struct { lv_obj_t *list; unsigned first, count, pool; int pitch; } kit_rows_t;
+kit_rows_t kit_rows(lv_obj_t *list, unsigned total, int pitch, int start, void (*again)(void));
+lv_obj_t *kit_row(const kit_rows_t *rows, unsigned n, unsigned *item);
+/* Scrolls an item to the top of the window, or as near as the list allows. */
+void kit_rows_show(lv_obj_t *list, unsigned item);
+/* How many items a long list holds, and which is the first built; false for any other object. */
+bool kit_rows_of(lv_obj_t *list, unsigned *total, unsigned *first);
+
 /* Custom drawing: a filled rectangle at (x, y) from origin's corner. Nothing
    is queued when it lies outside the strip being drawn. */
 void kit_fill(lv_layer_t *layer, const lv_area_t *origin, int x, int y, int w, int h, int color);
