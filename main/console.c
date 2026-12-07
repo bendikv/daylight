@@ -1,0 +1,319 @@
+#include "console.h"
+#include "settings.h"
+#include "worker.h"
+#include "events.h"
+#include "kit.h"
+#include "diagnostics.h"
+#include "memos.h"
+#include "os_stage.h"
+#if DAYLIGHT_STAGE >= 4
+#include "programs.h"
+#include "apps.h"
+#include "home_launcher.h"
+#include "app_icons.h"
+#include "device_journeys.h"
+#include "library.h"
+#include "file_tools.h"
+#include "network_tools.h"
+#include "ble_service.h"
+#include "instruments.h"
+#include "organizer.h"
+#include "keyboard.h"
+#include "status_icons.h"
+#include "ui.h"
+#include "board.h"
+#endif
+#include "sd_card.h"
+#include "files_app.h"
+#include "files_store.h"
+#if DAYLIGHT_STAGE >= 2
+#include "wifi_app.h"
+#endif
+#if DAYLIGHT_STAGE >= 3
+#include "guest_app.h"
+#endif
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#include "esp_rom_crc.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "mbedtls/base64.h"
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+
+static void (*command)(int, int);
+static bool memo_name(const char *name)
+{
+    if (strlen(name) != 12 || name[0] != 'N' || strcasecmp(name + 8, ".WAV")) return false;
+    for (int i = 1; i <= 7; ++i) if (!isdigit((unsigned char)name[i])) return false;
+    return true;
+}
+
+static void list_notes(void)
+{
+    if (!memos_internal_ready()) { puts("DL ERR storage unavailable"); return; }
+    DIR *dir = opendir("/notes/DAYLIGHT");
+    if (!dir && errno == ENOENT) { puts("DL END files"); return; }
+    if (!dir) { puts("DL ERR storage unavailable"); return; }
+    struct dirent *e;
+    while ((e = readdir(dir))) if (memo_name(e->d_name)) printf("DL FILE %s\n", e->d_name);
+    closedir(dir);
+    puts("DL END files");
+}
+
+static FILE *open_note(const char *name)
+{
+    if (!memo_name(name) || !memos_internal_ready()) { puts("DL ERR invalid or unavailable memo"); return NULL; }
+    char path[40];
+    snprintf(path, sizeof(path), "/notes/DAYLIGHT/%s", name);
+    FILE *fp = fopen(path, "rb");
+    if (!fp) puts("DL ERR could not open memo");
+    return fp;
+}
+
+static void measure_note(const char *name)
+{
+    FILE *fp = open_note(name);
+    if (!fp) return;
+    uint32_t duration_ms;
+    unsigned peak, rms;
+    bool ok = memos_measure_file(fp, &duration_ms, &peak, &rms);
+    fclose(fp);
+    if (ok) printf("DL LEVEL duration_ms=%lu peak=%u rms=%u\n", (unsigned long)duration_ms, peak, rms);
+    else puts("DL ERR cannot measure PCM recording");
+}
+
+static void export_note(const char *name)
+{
+    FILE *fp = open_note(name);
+    if (!fp) return;
+    printf("DL BEGIN %s\n", name);
+    uint8_t raw[384], encoded[520];
+    unsigned total = 0;
+    uint32_t crc = 0;
+    size_t count, out_length;
+    bool failed = false;
+    while ((count = fread(raw, 1, sizeof(raw), fp)) != 0) {
+        if (!usb_serial_jtag_is_connected() ||
+            mbedtls_base64_encode(encoded, sizeof(encoded), &out_length, raw, count) != 0) {
+            failed = true; break;
+        }
+        printf("DL DATA %.*s\n", (int)out_length, encoded);
+        crc = esp_rom_crc32_le(crc, raw, count);
+        total += count;
+    }
+    failed |= ferror(fp) != 0;
+    fclose(fp);
+    if (failed) puts("DL ERR transfer interrupted");
+    else printf("DL END %u %08lx\n", total, (unsigned long)crc);
+}
+
+static void interpret(const char *line)
+{
+    if (diagnostics_command(line)) return;
+    if (!strcmp(line, "status")) command(-1, 0);
+    else if (!strcmp(line, "check card") || !strcmp(line,"check sd")) {
+        sd_info_t sd;
+        sd_card_status(&sd);
+        bool test = !strcmp(line,"check sd");
+        esp_err_t err = test ? sd_card_selftest(sd.generation) : ESP_OK;
+        printf("DL CHECK %s state=%u generation=%lu capacity=%llu detail=%s test=%s\n",
+               err==ESP_OK ? "ok" : "failed", sd.state, (unsigned long)sd.generation,
+               (unsigned long long)sd.capacity_bytes, sd.detail, test ? esp_err_to_name(err) : "read-only");
+    } else if (!strcmp(line,"check sd-files")) {
+        char msg[128]="Card unavailable";
+        uint32_t gen=files_app_card_generation(NULL);
+        const char *root=NULL;
+        bool ok=files_access_begin(1,gen,&root);
+        if(ok) {ok=files_store_selftest(root,msg,sizeof(msg)); files_access_end(1);}
+        printf("DL CHECK %s %s\n",ok?"ok":"failed",msg);
+    } else if (!strcmp(line,"check files")) {
+        char msg[128];
+        bool ok=files_app_selftest(msg,sizeof(msg));
+        printf("DL CHECK %s %s\n",ok ? "ok" : "failed",msg);
+    }
+#if DAYLIGHT_STAGE >= 2
+    else if (!strcmp(line,"check radio")) {
+        bool ok=wifi_app_probe_start();
+        char msg[192]="";
+        for(int i=0; ok && i<100; i++) {
+            vTaskDelay(pdMS_TO_TICKS(150));
+            wifi_app_status(msg,sizeof(msg));
+            if(strstr(msg,"probe=2 ") || strstr(msg,"probe=-1 ")) break;
+        }
+        printf("DL CHECK %s %s\n",ok && strstr(msg,"probe=2 ")?"ok":"failed",msg);
+    }
+    else if (!strcmp(line,"check wifi")) {
+        char msg[160];
+        bool ok=wifi_app_selftest();
+        wifi_app_status(msg,sizeof(msg));
+        printf("DL CHECK %s %s\n",ok ? "ok" : "failed",msg);
+    }
+#endif
+#if DAYLIGHT_STAGE >= 3
+    else if (!strcmp(line,"install counter")) {
+        char msg[160];
+        bool ok=guest_install_example(msg,sizeof(msg));
+        printf("DL INSTALL %s %s\n",ok ? "ok" : "failed",msg);
+    }
+    else if (!strcmp(line,"check guest")) {
+        char msg[160];
+        bool ok=guest_app_selftest(msg,sizeof(msg));
+        printf("DL CHECK %s %s\n",ok ? "ok" : "failed",msg);
+    }
+#endif
+#if DAYLIGHT_STAGE >= 4
+    else if (!strcmp(line,"check journeys") || !strcmp(line,"check core")) {
+        char msg[180]="Display busy";
+        bool ok=false;
+        if(!strcmp(line,"check journeys"))ok=device_journeys(msg,sizeof(msg));
+        else if(board_display_lock(2000)){ok=ui_check_core(msg,sizeof(msg));board_display_unlock();}
+        printf("DL CHECK %s %s\n",ok ? "ok" : "failed",msg);
+    } else if (!strcmp(line,"phone start") || !strcmp(line,"phone status") || !strcmp(line,"phone stop")) {
+        char msg[180]="File Transfer unavailable";
+        bool ok=true;
+        if(!strcmp(line,"phone start")){
+            ok=board_display_lock(2000);
+            if(ok){ok=ui_check_launch(76);board_display_unlock();}
+            if(ok)ok=net_phone_begin(msg,sizeof(msg));
+        } else {
+            if(!strcmp(line,"phone stop"))net_phone_end();
+            net_phone_status(msg,sizeof(msg));
+        }
+        printf("DL PHONE %s %s\n",ok?"ok":"failed",msg);
+    }
+    else if (!strcmp(line,"check network")) {
+        char msg[240];
+        bool ok=network_tools_devicecheck(msg,sizeof(msg));
+        printf("DL CHECK %s %s\n",ok ? "ok" : "failed",msg);
+    }
+    else if (!strcmp(line,"check programs")) {
+        char msg[180]="";
+        bool ok=programs_selftest(msg,sizeof(msg)) && file_tools_selftest(msg,sizeof(msg))
+             && organizer_selftest(msg,sizeof(msg)) && instruments_selftest(msg,sizeof(msg))
+             && network_tools_selftest(msg,sizeof(msg)) && ble_selftest(msg,sizeof(msg))
+             && keyboard_selftest(msg,sizeof(msg)) && apps_selftest(msg,sizeof(msg));
+        printf("DL CHECK %s %s\n",ok ? "ok" : "failed",ok?"31-ID catalog, calculator, file tools, organizer, media, network and Bluetooth fixtures passed":msg);
+    } else if (!strcmp(line,"check sd-pin")) {
+        char msg[144]="Package unavailable";
+        bool ok=guest_check_pinned("org.example.counter",msg,sizeof(msg));
+        printf("DL CHECK %s %s\n",ok?"ok":"failed",msg);
+    } else if (!strcmp(line,"check home")) {
+        char msg[200]="Display busy";
+        bool ok=false;
+        unsigned icons=0, doubled=0;
+        if(board_display_lock(2000)) {
+            ok=ui_check_launch(1) && home_launcher_check(msg,sizeof(msg));
+            for(unsigned id=1;id<=100;id++) {
+                if(!library_available(id))continue;
+                const lv_image_dsc_t *icon=app_icon_source(id);
+                if(!icon) {ok=false;continue;}
+                bool unique=true;
+                for(unsigned j=1;j<id;j++) {
+                    const lv_image_dsc_t *prev=app_icon_source(j);
+                    if(prev && prev->data_size==icon->data_size && !memcmp(prev->data,icon->data,icon->data_size)) unique=false;
+                }
+                if(unique)icons++;
+                if(app_icon_doubles(id))doubled++;
+            }
+            board_display_unlock();
+        }
+        printf("DL CHECK %s icons=%u double_size=%u %s\n",ok && icons==31 && doubled==31?"ok":"failed",icons,doubled,msg);
+    } else if (!strcmp(line,"check keyboard")) {
+        /* Types on a plain app page, so Home's page swipe cannot see the strokes. */
+        char msg[160]="Display busy";
+        bool ok=keyboard_selftest(msg,sizeof(msg));
+        if(ok && (ok=board_display_lock(2000))) {
+            ok=ui_check_launch(6) && keyboard_devicecheck(msg,sizeof(msg));
+            ui_check_launch(1);
+            board_display_unlock();
+        }
+        printf("DL CHECK %s %s\n",ok?"ok":"failed",msg);
+    } else if (!strcmp(line,"check system")) {
+        /* The shared parts: UI kit, events, worker and settings store. The
+           display lock keeps the UI thread out while their callbacks run. */
+        char msg[200]="Display busy", part[160];
+        bool ok=board_display_lock(3000);
+        if(ok) {
+            ok=ui_check_launch(6) && kit_selftest(part,sizeof(part)) && events_selftest(part,sizeof(part)) &&
+               worker_selftest(part,sizeof(part)) && settings_selftest(part,sizeof(part)) && apps_selftest(part,sizeof(part));
+            ui_check_launch(1);
+            board_display_unlock();
+            if(ok)ok=settings_devicecheck(part,sizeof(part));
+            snprintf(msg,sizeof(msg),"%s%s",ok?"kit, events, worker, registry and ":"",part);
+        }
+        printf("DL CHECK %s %s\n",ok?"ok":"failed",msg);
+    } else if (!strcmp(line,"check statusbar")) {
+        char msg[200]="Display busy";
+        bool ok=board_display_lock(2000);
+        if(ok){ok=ui_check_launch(1);board_display_unlock();}
+        if(ok)ok=status_icons_devicecheck(msg,sizeof(msg));
+        printf("DL CHECK %s %s\n",ok?"ok":"failed",msg);
+    } else if (!strcmp(line,"check launcher")) {
+        unsigned opened=0, failure=0;
+        for(unsigned id=1;id<=100;id++) {
+            if(!library_available(id))continue;
+            if(!board_display_lock(2000)) {failure=id;break;}
+            bool ok=ui_check_launch(id);
+            board_display_unlock();
+            if(!ok){failure=id;break;}
+            opened++;
+            vTaskDelay(pdMS_TO_TICKS(200));
+        }
+        if(board_display_lock(2000)){ui_check_launch(1);board_display_unlock();}
+        printf("DL CHECK %s opened=%u first_failure=%u\n",opened==31?"ok":"failed",opened,failure);
+    } else if (!strcmp(line,"check ble")) {
+        char msg[200]="";
+        bool ok=ble_devicecheck(msg,sizeof(msg));
+        printf("DL CHECK %s %s\n",ok ? "ok" : "failed",msg);
+    } else if (!strncmp(line,"ble ",4)) {
+        static char reply[720];
+        ble_console(line+4,reply,sizeof(reply));
+        printf("DL BLE %s\n",reply);
+    }
+#endif
+    else if (!strcmp(line, "audio-test")) memos_test_audio();
+    else if (!strcmp(line, "files")) list_notes();
+    else if (!strncmp(line, "level ", 6)) measure_note(line + 6);
+    else if (!strncmp(line, "get ", 4)) export_note(line + 4);
+    else if (strlen(line) == 11 && !strncmp(line, "clock ", 6) && line[8] == ':' &&
+             isdigit((unsigned char)line[6]) && isdigit((unsigned char)line[7]) &&
+             isdigit((unsigned char)line[9]) && isdigit((unsigned char)line[10])) {
+        int h = (line[6]-'0') * 10 + line[7]-'0';
+        int m = (line[9]-'0') * 10 + line[10]-'0';
+        if (h < 24 && m < 60) command(h, m); else puts("DL ERR invalid time");
+    } else if (*line) puts("DL ERR commands: status, clock HH:MM, audio-test, files, level NAME, get NAME");
+}
+
+static void run(void *unused)
+{
+    char line[48];
+    size_t length = 0;
+    bool overflow = false;
+    for (;;) {
+        uint8_t bytes[32];
+        int n = usb_serial_jtag_read_bytes(bytes, sizeof(bytes), portMAX_DELAY);
+        for (int i = 0; i < n; ++i) {
+            if (bytes[i] == '\r' || bytes[i] == '\n') {
+                line[length] = 0;
+                if (!overflow) interpret(line);
+                length = 0;
+                overflow = false;
+            } else if (length < sizeof(line)-1) line[length++] = (char)bytes[i];
+            else overflow = true;
+        }
+    }
+}
+
+void console_start(void (*request)(int, int))
+{
+    command = request;
+    usb_serial_jtag_driver_config_t cfg = {.rx_buffer_size = 512, .tx_buffer_size = 2048};
+    if (usb_serial_jtag_driver_install(&cfg) != ESP_OK) return;
+    usb_serial_jtag_vfs_use_driver();
+    xTaskCreate(run, "usb-console", 14336, NULL, 3, NULL);
+}
