@@ -1,0 +1,1403 @@
+#include "lvgl.h"
+extern "C" {
+#include "model.h"
+#include "library.h"
+#include "files_app.h"
+#include "file_tools.h"
+#include "organizer.h"
+#include "touch_input.h"
+#include "ui.h"
+#include "wifi_service.h"
+#include "ble_service.h"
+#include "home_launcher.h"
+#include "app_icons.h"
+#include "keyboard.h"
+#include "status_icons.h"
+#include "apps.h"
+#include "settings.h"
+#include "worker.h"
+#include "events.h"
+#include "wifi_app.h"
+#include "kit.h"
+#include "pixel_font.h"
+}
+
+#include <SDL.h>
+#include <png.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <fstream>
+#include <set>
+
+namespace {
+constexpr int width = 320, height = 240, scale = 2;
+alignas(8) std::array<uint16_t, width * 30> draw_buffer{};
+std::array<uint16_t, width * height> pixels{};
+model_t model{};
+lv_indev_t *pointer;
+bool pressed, dirty;
+int touch_x, touch_y;
+int64_t clock_base;
+uint64_t now_ms, clock_set_ms;
+uint64_t flushed_pixels;
+action_t last_action = ACT_NONE;
+
+void flush(lv_display_t *display, const lv_area_t *area, uint8_t *buffer)
+{
+    int span = lv_area_get_width(area);
+    flushed_pixels += static_cast<uint64_t>(span) * lv_area_get_height(area);
+    int stride = lv_draw_buf_width_to_stride(span, LV_COLOR_FORMAT_RGB565);
+    for (int y = area->y1; y <= area->y2; ++y) {
+        std::memcpy(pixels.data() + y * width + area->x1, buffer, span * sizeof(uint16_t));
+        buffer += stride;
+    }
+    dirty = true;
+    lv_display_flush_ready(display);
+}
+
+void read_pointer(lv_indev_t *, lv_indev_data_t *data)
+{
+    data->point.x = touch_x;
+    data->point.y = touch_y;
+    data->state = pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+int64_t local_epoch()
+{
+    return clock_base + static_cast<int64_t>((now_ms - clock_set_ms) / 1000);
+}
+
+void refresh()
+{
+    int seconds = static_cast<int>(local_epoch() % 86400);
+    model.view.hour = seconds / 3600;
+    model.view.minute = seconds / 60 % 60;
+    model.view.second = seconds % 60;
+    model.view.uptime_seconds = (uint32_t)(now_ms / 1000);
+    // The desktop has no internal heap to measure; show a steady, typical figure.
+    model.view.heap_kb = 71;
+    model_tick(&model, now_ms);
+    model_check_alarm(&model, local_epoch());
+    ui_render(&model.view);
+}
+
+void dispatch(action_t action)
+{
+    last_action = action;
+    model_action(&model, action, now_ms);
+    if (action == ACT_CLOCK_SAVE) {
+        clock_base = local_epoch() / 86400 * 86400 + model.view.edit_hour * 3600 + model.view.edit_minute * 60;
+        clock_set_ms = now_ms;
+    } else if (action == ACT_MEMO_RECORD || action == ACT_MEMO_PLAY) {
+        std::snprintf(model.view.memo_status, sizeof(model.view.memo_status), "Audio needs the device");
+    }
+}
+
+void step(uint32_t elapsed)
+{
+    now_ms += elapsed;
+    lv_tick_inc(elapsed);
+    events_deliver();
+    refresh();
+    lv_timer_handler();
+}
+
+void setup(int initial_seconds)
+{
+    clock_base = initial_seconds;
+    lv_init();
+    auto *display = lv_display_create(width, height);
+    lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_buffers(display, draw_buffer.data(), nullptr, sizeof(draw_buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(display, flush);
+    pointer = lv_indev_create();
+    lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(pointer, read_pointer);
+    ui_configure_touch(pointer);
+    model_init(&model);
+    model.view.clock_valid = true;
+    std::snprintf(model.view.memo_status, sizeof(model.view.memo_status), "Audio needs the device");
+    ui_init(dispatch);
+    step(40);
+}
+
+void save_png(const std::filesystem::path &path)
+{
+    lv_refr_now(nullptr);
+    std::array<uint8_t, width * height * 3> rgb{};
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        uint16_t p = pixels[i];
+        int red = (p >> 11) & 31, green = (p >> 5) & 63, blue = p & 31;
+        rgb[3 * i] = (red << 3) | (red >> 2);
+        rgb[3 * i + 1] = (green << 2) | (green >> 4);
+        rgb[3 * i + 2] = (blue << 3) | (blue >> 2);
+    }
+    png_image img{};
+    img.version = PNG_IMAGE_VERSION;
+    img.width = width;
+    img.height = height;
+    img.format = PNG_FORMAT_RGB;
+    if (!png_image_write_to_file(&img, path.string().c_str(), 0, rgb.data(), 0, nullptr)) {
+        throw std::runtime_error(img.message);
+    }
+}
+
+void touch(int x, int y, bool down)
+{
+    touch_x = x;
+    touch_y = y;
+    pressed = down;
+    lv_indev_read(pointer);
+}
+
+void tap_label(const char *name);
+void tap(int x, int y)
+{
+    touch(x, y, true);
+    step(40);
+    touch(x, y, false);
+    step(40);
+    // Allow any screen transition to run to completion.
+    for (int i = 0; i < 8; ++i) step(40);
+}
+
+bool has_text(lv_obj_t *obj, const char *text)
+{
+    if (lv_obj_check_type(obj, &lv_label_class) && std::strcmp(lv_label_get_text(obj), text) == 0) {
+        return true;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+        if (has_text(lv_obj_get_child(obj, static_cast<int>(i)), text)) return true;
+    }
+    return false;
+}
+
+void expect(bool condition, const char *message)
+{
+    if (!condition) throw std::runtime_error(message);
+}
+
+void expect_text(const char *text)
+{
+    if (!has_text(lv_screen_active(), text) && !has_text(lv_layer_top(), text)) {
+        throw std::runtime_error(std::string("Touch navigation missed label: ") + text);
+    }
+}
+
+// Compares every fully visible app icon under `root` with its sprite: each
+// opaque sprite pixel must fill a clean block of its own color on the screen,
+// whatever the icon's size. Returns how many icons were compared.
+unsigned icons_drawn_true(lv_obj_t *root, bool draw = true)
+{
+    if (draw) lv_refr_now(nullptr);
+    if (lv_obj_has_flag(root, LV_OBJ_FLAG_HIDDEN)) return 0;
+    unsigned compared = 0;
+    if (lv_obj_check_type(root, &lv_image_class)) {
+        const void *shown = lv_image_get_src(root);
+        const lv_image_dsc_t *sprite = nullptr;
+        int zoom = 0;
+        for (unsigned id = 1; id <= 100 && !sprite; ++id)
+            for (zoom = 1; zoom <= 4 && !sprite; ++zoom)
+                if (app_icon_sprite(id, zoom) == shown) sprite = app_icon_source(id);
+        --zoom;
+        lv_area_t area;
+        lv_obj_get_coords(root, &area);
+        expect(!sprite || (lv_image_get_scale_x(root) == LV_SCALE_NONE && lv_area_get_width(&area) == 16 * zoom &&
+                           lv_area_get_height(&area) == 16 * zoom),
+               "App icons are laid out at their drawn size");
+        bool whole = sprite && area.x1 >= 0 && area.y1 >= 0 && area.x2 < width && area.y2 < height;
+        for (lv_obj_t *above = lv_obj_get_parent(root); whole && above; above = lv_obj_get_parent(above)) {
+            lv_area_t frame;
+            lv_obj_get_coords(above, &frame);
+            whole = area.x1 >= frame.x1 && area.y1 >= frame.y1 && area.x2 <= frame.x2 && area.y2 <= frame.y2;
+        }
+        if (whole) {
+            const uint8_t *palette = sprite->data, *rows = sprite->data + 64;
+            // A transparent pixel shows whatever the icon sits on, sampled just outside it.
+            uint16_t behind = pixels[area.y1 * width + area.x1 - (area.x1 ? 1 : 0)];
+            for (int y = 0; y < 16; ++y) {
+                for (int x = 0; x < 16; ++x) {
+                    unsigned index = x & 1 ? rows[y * 8 + x / 2] & 15u : rows[y * 8 + x / 2] >> 4;
+                    const uint8_t *bgra = palette + index * 4;
+                    uint16_t color = bgra[3] == 255
+                        ? static_cast<uint16_t>((bgra[2] & 0xF8) << 8 | (bgra[1] & 0xFC) << 3 | bgra[0] >> 3) : behind;
+                    for (int dy = 0; dy < zoom; ++dy)
+                        for (int dx = 0; dx < zoom; ++dx)
+                            if (pixels[(area.y1 + y * zoom + dy) * width + area.x1 + x * zoom + dx] != color) {
+                                char why[120];
+                                std::snprintf(why, sizeof(why), "App icon at %d,%d (x%d) differs from its sprite at pixel %d,%d: %04x, expected %04x",
+                                              (int)area.x1, (int)area.y1, zoom, x, y,
+                                              pixels[(area.y1 + y * zoom + dy) * width + area.x1 + x * zoom + dx], color);
+                                throw std::runtime_error(why);
+                            }
+                }
+            }
+            ++compared;
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i)
+        compared += icons_drawn_true(lv_obj_get_child(root, static_cast<int32_t>(i)), false);
+    return compared;
+}
+
+void move_finger(int x, int y, int ticks = 1)
+{
+    touch(x, y, true);
+    for (int i = 0; i < ticks; ++i) step(15);
+}
+
+void lift_finger(int x, int y)
+{
+    touch(x, y, false);
+    step(40);
+}
+
+// Settings is on Home's last page, one stroke to the right of the first.
+void open_settings()
+{
+    move_finger(60, 100, 3);
+    for (int x = 80; x <= 240; x += 20) move_finger(x, 100, 2);
+    lift_finger(240, 100);
+    for (int i = 0; i < 24; ++i) step(15);
+    tap_label("Settings");
+}
+
+void press_system_key()
+{
+    ui_system_button();
+    step(40);
+}
+
+void test_controls(const std::filesystem::path &directory)
+{
+    tap(290, 18); // the battery reading
+    expect_text("Quick controls");
+    save_png(directory / "controls.png");
+    int volume = model.view.volume;
+    tap(202, 124);
+    expect(model.view.volume == volume - 10, "Volume down");
+    expect_text((std::to_string(volume - 10) + "%").c_str());
+    tap(264, 124);
+    expect(model.view.volume == volume, "Volume up");
+
+    for (auto action : {ACT_REBOOT, ACT_POWER_OFF}) {
+        int x = action == ACT_REBOOT ? 83 : 220;
+        auto preceding = last_action;
+        tap(x, 185);
+        expect_text(action == ACT_REBOOT ? "Restart Daylight?" : "Power off CoreS3?");
+        expect(last_action == preceding, "Opening confirmation cannot activate power");
+        tap(82, 165);
+        expect(last_action == preceding, "Cancel keeps device running");
+        tap(x, 185);
+        tap(227, 165);
+        expect(last_action == action, "Only explicit confirmation dispatches power");
+        expect(!has_text(lv_layer_top(), "Cancel"), "Confirmation closes");
+    }
+    std::snprintf(model.view.system_error, sizeof(model.view.system_error), "Test power request failed");
+    step(40);
+    expect_text("Test power request failed");
+    model.view.system_error[0] = 0;
+
+    tap(220, 185);
+    model.view.alarm_ringing = true;
+    step(40);
+    press_system_key();
+    expect_text("Dismiss alarm");
+    tap(160, 177);
+    expect(last_action == ACT_ALARM_DISMISS && has_text(lv_layer_top(), "Cancel"),
+           "Physical key preserves alert priority over power confirmation");
+    press_system_key();
+    expect_text("Daylight");
+    expect(!has_text(lv_layer_top(), "Cancel"), "Physical Home cancels a pending power operation");
+    move_finger(45, 209);
+    move_finger(91, 208);
+    move_finger(45, 209);
+    lift_finger(45, 209);
+    expect_text("Daylight");
+
+    move_finger(43, 209);
+    move_finger(45, 210);
+    lift_finger(45, 210);
+    expect_text("Focus timer");
+    if(model.view.focus_state != FOCUS_RUNNING) tap(100, 205);
+    tap(264, 205);
+    expect_text("Reset?");
+    expect(model.view.focus_state == FOCUS_RUNNING, "One reset tap preserves active session");
+    tap(264, 205);
+    expect(model.view.focus_state == FOCUS_IDLE, "Second reset tap ends active session");
+    tap(101, 205);
+    expect(model.view.focus_state == FOCUS_RUNNING, "Timer started before entering system");
+    move_finger(25, 18, 55);
+    expect_text("Quick controls");
+    lift_finger(25, 18);
+    expect_text("Quick controls");
+    tap(26, 18);
+    expect_text("Pause");
+    expect(model.view.focus_state == FOCUS_RUNNING, "System Back preserves active timer");
+    press_system_key();
+    expect_text("Quick controls");
+    press_system_key();
+    expect_text("Daylight");
+    open_settings();
+    tap_label("System");
+    expect_text("Quick controls");
+    tap(222, 64);
+    expect_text("Switch app");
+    tap(27, 20);
+    expect_text("Quick controls");
+    tap(75, 62);
+    expect_text("Daylight");
+    model.view.memo_state = MEMO_RECORDING;
+    tap(240, 210);
+    expect_text("Recording");
+    press_system_key();
+    press_system_key();
+    expect(model.view.memo_state == MEMO_RECORDING, "System navigation preserves recording");
+    model.view.memo_state = MEMO_IDLE;
+}
+
+void test_switcher(const std::filesystem::path &directory)
+{
+    tap(65, 20);
+    expect_text("Switch app");
+    save_png(directory / "switcher.png");
+    expect(icons_drawn_true(lv_screen_active()) >= 4, "App switcher shows its double-size icons");
+    move_finger(125, 110);
+    move_finger(128, 112);
+    lift_finger(128, 112);
+    expect_text("Pause");
+    tap(26, 18);
+    tap(65, 20);
+
+    // Flick upward, let native momentum settle, then select the final app.
+    move_finger(119, 206);
+    for (int y = 196; y >= 76; y -= 10) move_finger(119, y);
+    lift_finger(119, 76);
+    for (int i = 0; i < 70; ++i) step(15);
+    expect_text("Switch app");
+    tap(120, 209);
+    expect_text("Settings");
+    tap(27, 19);
+    tap(64, 20);
+
+    // Drag the first handle onto the third row.
+    move_finger(280, 66, 38);
+    for (int y = 74; y <= 154; y += 8) move_finger(280, y);
+    lift_finger(280, 154);
+    expect_text("Switch app");
+    const std::array<uint8_t, 6> moved = {1, 2, 0, 3, 4, 5};
+    expect(std::equal(moved.begin(), moved.end(), model.view.app_order), "Drop reorders the model");
+    // Dropping outside the screen retains the last committed order.
+    move_finger(280, 66, 38);
+    move_finger(278, 110);
+    move_finger(2, 110);
+    lift_finger(2, 110);
+    expect(std::equal(moved.begin(), moved.end(), model.view.app_order), "Outside drop cancels reorder");
+    expect_text("Switch app");
+    move_finger(280, 66);
+    move_finger(280, 135);
+    press_system_key();
+    lift_finger(280, 135);
+    expect_text("Quick controls");
+    expect(std::equal(moved.begin(), moved.end(), model.view.app_order), "System key cancels a held row");
+    tap(222, 64);
+    tap(27, 19);
+    expect_text("Quick controls");
+    tap(27, 19);
+    expect_text("Switch app");
+    tap(27, 19);
+    expect_text("Daylight");
+    tap(64, 20);
+    tap(124, 68);
+    expect_text("Pause");
+    tap(27, 19);
+    expect_text("Daylight");
+    tap(64, 20);
+    move_finger(280, 66);
+    move_finger(280, 219, 90);
+    lift_finger(280, 219);
+    expect(model.view.app_order[5] == 1, "Holding a drag at the lower edge reaches the last row");
+    expect_text("Switch app");
+    tap(27, 19);
+}
+
+void check_power_readings(bool settings)
+{
+    struct PowerCase {
+        power_state_t state;
+        const char *level, *detail, *source, *status;
+    };
+    const PowerCase samples[] = {
+        {power_decode(-1,-1,-1,-1,-1,false), "Batt. ?", "Source unknown", "Unknown", "Batt. ?"},
+        {power_decode(0x20,0x15,100,8,1,true), "No battery", "USB power", "USB", "No battery"},
+        {power_decode(0x28,0x14,100,8,1,false), "100%", "External / full", "External", "100% full"},
+        {power_decode(0x08,0x55,24,8,1,false), "24%", "Battery / discharging", "Battery", "24% discharging"},
+        {power_decode(0x28,0x32,73,8,1,true), "73%", "USB / charging", "USB", "73% charging"},
+    };
+    for (const auto &sample : samples) {
+        model.view.power = sample.state;
+        step(40);
+        expect_text(settings ? sample.source : sample.level);
+        expect_text(settings ? sample.status : sample.detail);
+    }
+}
+
+std::array<uint16_t, 144> glint_image()
+{
+    std::array<uint16_t, 144> sample{};
+    // Child at (106,0) inside the (172,8) landscape in the (12,44) clock.
+    for(int row = 0; row < 12; ++row) {
+        const auto *src = pixels.data() + (52 + row) * width + 290;
+        std::copy_n(src, 12, sample.begin() + 12 * row);
+    }
+    return sample;
+}
+
+void test_home_animation()
+{
+    auto &v = model.view;
+    const auto power = v.power;
+    const bool auto_dim = v.auto_dim;
+    const int64_t start = local_epoch();
+    v.auto_dim = true;
+    v.power.source = POWER_USB;
+    lv_display_trigger_activity(nullptr);
+    step(40);
+    lv_refr_now(nullptr);
+    auto before = glint_image();
+    auto start_pixels = flushed_pixels;
+    step(1000);
+    lv_refr_now(nullptr);
+    expect(glint_image() != before, "Daylight sun glint changes after one second");
+    expect(flushed_pixels - start_pixels <= 144, "Glint redraw stays inside its 12x12 pixels");
+
+    clock_base = 21 * 3600 + 41 * 60;
+    clock_set_ms = now_ms;
+    step(40);
+    lv_refr_now(nullptr);
+    before = glint_image();
+    step(1000);
+    lv_refr_now(nullptr);
+    expect(glint_image() != before, "Night sky twinkle changes");
+    step(60000);
+    lv_refr_now(nullptr);
+    before = glint_image();
+    start_pixels = flushed_pixels;
+    step(4000);
+    lv_refr_now(nullptr);
+    expect(glint_image() == before && flushed_pixels == start_pixels, "Dimmed Home stays still");
+
+    v.auto_dim = false;
+    step(4000);
+    lv_refr_now(nullptr);
+    before = glint_image();
+    step(1000);
+    lv_refr_now(nullptr);
+    expect(glint_image() == before, "Idle clock uses slower motion");
+    step(3000);
+    lv_refr_now(nullptr);
+    expect(glint_image() != before, "Visible idle clock advances after four seconds");
+
+    v.auto_dim = true;
+    v.power.source = POWER_BATTERY;
+    lv_display_trigger_activity(nullptr);
+    step(12000);
+    lv_refr_now(nullptr);
+    before = glint_image();
+    step(1000);
+    lv_refr_now(nullptr);
+    expect(glint_image() == before, "Unattended battery-powered Home conserves refreshes");
+    step(3000);
+    lv_refr_now(nullptr);
+    expect(glint_image() != before, "Battery-powered Home still moves before dimming");
+    v.alarm_ringing = true;
+    step(40);
+    lv_refr_now(nullptr);
+    start_pixels = flushed_pixels;
+    step(4000);
+    lv_refr_now(nullptr);
+    expect(flushed_pixels == start_pixels, "No animation flush underneath the alarm");
+    v.alarm_ringing = false;
+
+    v.power = power;
+    v.auto_dim = auto_dim;
+    clock_base = start;
+    clock_set_ms = now_ms;
+    lv_display_trigger_activity(nullptr);
+    step(40);
+}
+
+lv_obj_t *find_label(lv_obj_t *obj, const char *text)
+{
+    if (lv_obj_check_type(obj, &lv_label_class) && !std::strcmp(lv_label_get_text(obj), text)) return obj;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
+        if (auto *child=find_label(lv_obj_get_child(obj, i), text)) return child;
+    return nullptr;
+}
+
+lv_obj_t *find_class(lv_obj_t *obj, const lv_obj_class_t *cls)
+{
+    if (lv_obj_check_type(obj, cls)) return obj;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
+        if (auto *child=find_class(lv_obj_get_child(obj, i), cls)) return child;
+    return nullptr;
+}
+
+lv_obj_t *wait_label(const char *text)
+{
+    auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
+    do {
+        if (auto *obj=find_label(lv_screen_active(), text)) return obj;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        step(20);
+    } while (std::chrono::steady_clock::now()<deadline);
+    throw std::runtime_error(std::string("Missing UI label: ")+text);
+}
+
+void tap_label(const char *name)
+{
+    auto *obj=wait_label(name);
+    while (obj && !lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE)) obj=lv_obj_get_parent(obj);
+    if(!obj)throw std::runtime_error(std::string("Missing touch target: ")+name);
+    lv_obj_scroll_to_view_recursive(obj, LV_ANIM_OFF);
+    lv_obj_update_layout(lv_screen_active());
+    lv_area_t bounds;lv_obj_get_coords(obj,&bounds);
+    tap((bounds.x1+bounds.x2)/2,(bounds.y1+bounds.y2)/2);
+}
+
+void from_home(unsigned id)
+{
+    expect_text("Daylight");
+    tap(65,20);
+    tap_label("Library");
+    const char *group=library_group(id),*app=library_name(id);
+    if (!has_text(lv_screen_active(),app)) {
+        if (!has_text(lv_screen_active(),group)) tap(25,20);
+        tap_label(group);
+    }
+    expect(icons_drawn_true(lv_screen_active()) > 0, "Library rows show their double-size icons");
+    tap_label(app);
+}
+
+void leave_program(unsigned id)
+{
+    if(id==1){expect_text("Daylight");return;}
+    for(unsigned depth=0;depth<9 && !has_text(lv_screen_active(),"Library");++depth) tap(26,20);
+    expect_text("Library");
+    press_system_key();press_system_key();expect_text("Daylight");
+}
+
+void all_programs(const std::filesystem::path &directory)
+{
+    std::set<std::string> groups;
+    unsigned count=0;
+    for(unsigned id=1;id<=100;++id){
+        if(!library_available(id))continue;
+        from_home(id);
+        ++count;groups.insert(library_group(id));
+        if(id>=31&&id<=33)wait_label("New");
+        if(id!=1 && id!=2 && id!=11 && id!=12 && id!=13 && id!=51) {
+            expect_text(library_name(id));
+            lv_obj_t *screen=lv_screen_active();
+            auto *content=lv_obj_get_child(screen,-1);
+            expect(content&&lv_obj_get_child_count(content)>0,"Program content missing");
+        }
+        char name[36];std::snprintf(name,sizeof(name),"app-%03u.png",id);save_png(directory/name);
+        leave_program(id);
+    }
+    expect(count==31 && groups.size()==7,"Curated catalog coverage");
+    std::printf("Launched %u programs in %zu categories through the touch Library.\n",count,groups.size());
+}
+
+void fill_text(const char *value)
+{
+    auto *box=find_class(lv_screen_active(),&lv_textarea_class);
+    expect(box!=nullptr,"Text area missing");
+    lv_textarea_set_text(box,value);
+}
+
+// The shared keyboard draws its keys itself, so tests ask it where a key is and
+// then touch that spot like a finger would.
+lv_point_t key_point(uint32_t key)
+{
+    lv_point_t at;
+    if (!keyboard_key_point(key, &at)) {
+        char name[48];
+        std::snprintf(name, sizeof(name), "Keyboard page has no key %u '%c'", unsigned(key), key >= 32 ? char(key) : '?');
+        throw std::runtime_error(name);
+    }
+    return at;
+}
+
+void tap_key(uint32_t key)
+{
+    auto at = key_point(key);
+    touch(at.x, at.y, true);
+    step(30);
+    touch(at.x, at.y, false);
+    step(30);
+}
+
+void hold_key(uint32_t key, int milliseconds)
+{
+    auto at = key_point(key);
+    touch(at.x, at.y, true);
+    for (int spent = 0; spent < milliseconds; spent += 15) step(15);
+    touch(at.x, at.y, false);
+    step(30);
+}
+
+// Types the way a person would: Shift for a capital, the symbol pages for
+// anything the letters do not carry, then back to the letters.
+void type_keys(const char *text)
+{
+    lv_point_t unused;
+    for (const char *c = text; *c; ++c) {
+        uint32_t key = uint8_t(*c);
+        if (*c >= 'A' && *c <= 'Z') {
+            tap_key(KEYBOARD_SHIFT);
+            tap_key(key + 32);
+        } else if (keyboard_key_point(key, &unused)) tap_key(key);
+        else {
+            tap_key(KEYBOARD_SYMBOLS);
+            if (!keyboard_key_point(key, &unused)) tap_key(KEYBOARD_MORE);
+            tap_key(key);
+            tap_key(KEYBOARD_LETTERS);
+        }
+    }
+}
+
+void expect_typed(const char *wanted, const char *what)
+{
+    if (std::strcmp(keyboard_text(), wanted))
+        throw std::runtime_error(std::string(what) + ": field holds \"" + keyboard_text() + "\", expected \"" + wanted + "\"");
+}
+
+void test_keyboard(const std::filesystem::path &directory)
+{
+    char report[160] = "";
+    expect(keyboard_selftest(report, sizeof(report)), report);
+    expect(apps_selftest(report, sizeof(report)), report);
+    expect(kit_selftest(report, sizeof(report)), report);
+    expect(events_selftest(report, sizeof(report)), report);
+    expect(settings_selftest(report, sizeof(report)), report);
+    expect(worker_selftest(report, sizeof(report)), report);
+    expect(wifi_app_selftest(), "Wi-Fi returns to the previous network, or the strongest saved one");
+
+    from_home(21);tap_label("Internal");tap_label("Menu");tap_label("New folder");
+    expect(keyboard_is_open(), "Files opens the shared keyboard");
+    lv_point_t none;
+    // The stock LVGL keyboard is not even compiled in (LV_USE_KEYBOARD 0).
+
+    // Capitals, digits and punctuation without leaving the field.
+    type_keys("Trip 2026, ok!");
+    expect_typed("Trip 2026, ok!", "Letters, Shift and the symbol page");
+    save_png(directory/"keyboard-text.png");
+
+    // Shift is for one letter; tapped twice it locks until tapped again.
+    for (int i = 0; i < 14; ++i) tap_key(KEYBOARD_ERASE);
+    tap_key(KEYBOARD_SHIFT);tap_key('a');tap_key('b');
+    expect_typed("Ab", "Shift lasts one letter");
+    tap_key(KEYBOARD_SHIFT);tap_key(KEYBOARD_SHIFT);tap_key('c');tap_key('d');
+    tap_key(KEYBOARD_SHIFT);tap_key('e');
+    expect_typed("AbCDe", "A second tap on Shift locks capitals");
+
+    // Holding a key types the character in its corner.
+    auto q = key_point('q'), w = key_point('w'), space = key_point(' ');
+    touch(q.x, q.y, true);
+    for (int spent = 0; spent < 450; spent += 15) step(15);
+    save_png(directory/"keyboard-hold.png");
+    touch(q.x, q.y, false);step(30);
+    hold_key('h', 450);
+    expect_typed("AbCDe1-", "Holding q and h types 1 and -");
+
+    // A press that slides to the neighbour types the neighbour; one that
+    // slides up out of the keys types nothing.
+    touch(q.x, q.y, true);step(30);
+    for (int x = q.x; x <= w.x; x += 8) {touch(x, q.y, true);step(15);}
+    touch(w.x, w.y, true);step(15);touch(w.x, w.y, false);step(30);
+    expect_typed("AbCDe1-w", "Sliding to the next key corrects a miss");
+    touch(q.x, q.y, true);step(30);
+    for (int y = q.y; y > q.y - 60; y -= 10) {touch(q.x, y, true);step(15);}
+    touch(q.x, q.y - 60, false);step(30);
+    expect_typed("AbCDe1-w", "Sliding off the keys cancels the press");
+
+    // The edge of a short row still belongs to its end keys.
+    auto a = key_point('a'), l = key_point('l');
+    touch(2, a.y, true);step(30);touch(2, a.y, false);step(30);
+    touch(317, l.y, true);step(30);touch(317, l.y, false);step(30);
+    expect_typed("AbCDe1-wal", "Row edges type the end keys");
+
+    // Dragging along the space bar moves the cursor instead of typing a space.
+    touch(space.x, space.y, true);step(30);
+    for (int x = space.x; x >= space.x - 30; x -= 5) {touch(x, space.y, true);step(15);}
+    touch(space.x - 30, space.y, false);step(30);
+    tap_key('x');
+    expect_typed("AbCDe1-xwal", "Space-bar drag moves the cursor three places");
+    tap_key(' ');
+    expect_typed("AbCDe1-x wal", "A plain tap on the space bar still types a space");
+
+    // A tap in the text puts the cursor there.
+    auto *field = find_class(lv_screen_active(), &lv_textarea_class);
+    tap(9, 48);tap_key('z');
+    expect_typed("zAbCDe1-x wal", "Tapping the start of the text moves the cursor there");
+    lv_textarea_set_cursor_pos(field, 1);tap_key(KEYBOARD_ERASE);
+    // Holding Erase repeats, then stops when the finger lifts.
+    lv_textarea_set_cursor_pos(field, LV_TEXTAREA_CURSOR_LAST);
+    hold_key(KEYBOARD_ERASE, 900);
+    size_t left = std::strlen(keyboard_text());
+    expect(left >= 4 && left <= 8, "Holding Erase removes several characters, not one or all");
+    for (int i = 0; i < 20; ++i) step(15);
+    expect(std::strlen(keyboard_text()) == left, "Erase stops when released");
+
+    // A refused name keeps the keyboard and what was typed, with the reason on top.
+    fill_text("a/b");tap_label("Save");
+    wait_label("Use a short name without / or special characters");
+    expect_typed("a/b", "A refused name stays for correcting");
+    save_png(directory/"keyboard-refused.png");
+    tap_key(KEYBOARD_ERASE);wait_label("New folder");
+    expect(find_class(lv_screen_active(), &lv_textarea_class) == field, "The same keyboard stays open after a refusal");
+
+    // Reopening with the text the keyboard itself holds keeps that text, and
+    // the keyboard goes when its owner does.
+    fill_text("Carried over");
+    {
+        keyboard_t again{};
+        again.title = "Again";again.value = keyboard_text();again.limit = 20;again.kind = KEYS_TEXT;
+        lv_obj_t *owner = lv_obj_create(lv_screen_active());
+        expect(keyboard_open(owner, &again) != nullptr, "Keyboard reopens on its own text");
+        expect_typed("Carried over", "Text handed back to keyboard_open survives the reopen");
+        lv_obj_delete(owner);
+        expect(!keyboard_is_open(), "Deleting the owner closes the keyboard");
+    }
+    tap(26, 20);wait_label("Menu");tap_label("Menu");tap_label("New folder");
+    // The app's page going away takes the keyboard with it.
+    tap_label("Cancel");wait_label("Menu");
+    expect(!keyboard_is_open(), "Cancel closes the keyboard");
+    tap_label("Menu");tap_label("New folder");expect(keyboard_is_open(), "Keyboard reopens");
+    press_system_key();press_system_key();expect_text("Daylight");
+    expect(!keyboard_is_open(), "Leaving the app closes the keyboard");
+
+    // Sentences start with a capital, and Enter adds a line in a long text.
+    from_home(24);tap_label("Quick note");wait_label("Edit draft");
+    type_keys("hi. ok");tap_key(KEYBOARD_ENTER);type_keys("go");
+    expect_typed("Hi. Ok\nGo", "Sentence capitals and a new line");
+    save_png(directory/"keyboard-note.png");
+    tap_label("Cancel");
+    for (unsigned depth = 0; depth < 4 && !has_text(lv_screen_active(), "Library"); ++depth) {
+        if (has_text(lv_screen_active(), "Discard")) tap_label("Discard"); else tap(26, 20);
+    }
+    leave_program(24);
+
+    // A field that only takes an address gets the pad: no letters to mistype.
+    from_home(71);tap_label("IP and DNS");tap_label("DNS  Auto");wait_label("DNS server");
+    expect(!keyboard_key_point('q', &none) && !keyboard_key_point(KEYBOARD_SHIFT, &none), "Address fields use the number pad");
+    tap_key('9');tap_key('.');tap_key('9');tap_key('.');tap_key('9');tap_key('.');tap_key('9');
+    save_png(directory/"keyboard-pad.png");
+    for (int i = 0; i < 12; ++i) tap_key('8');
+    expect_typed("9.9.9.988888888", "The pad stops at the length an address can have");
+    tap_label("Cancel");wait_label("DNS  Auto");leave_program(71);
+    std::puts("Shared keyboard passed: capitals, hold, slide, cursor drag, repeat, refusal, pads and clean-up.");
+}
+
+uint16_t ink565(uint32_t rgb)
+{
+    return uint16_t(((rgb >> 19) & 31) << 11 | ((rgb >> 10) & 63) << 5 | ((rgb >> 3) & 31));
+}
+
+void expect_pixel(int x, int y, uint32_t rgb, const char *what)
+{
+    lv_refr_now(nullptr);
+    if (pixels[y * width + x] != ink565(rgb)) {
+        char note[160];
+        std::snprintf(note, sizeof(note), "%s: pixel %d,%d is %04x, expected %04x", what, x, y,
+                      unsigned(pixels[y * width + x]), unsigned(ink565(rgb)));
+        throw std::runtime_error(note);
+    }
+}
+
+// Wi-Fi, Bluetooth and the battery are one block of icons, the same on Home
+// and in app headers.
+struct StatusSpots { int dot_x, dot_y, inner_x, inner_y, outer_x, outer_y, rune_x, rune_y, shell_x, shell_y, charge_x, charge_y, bolt_x, bolt_y; lv_area_t wifi, bluetooth, battery; };
+StatusSpots status_spots()
+{
+    StatusSpots s{};
+    expect(status_icons_places(&s.wifi, &s.bluetooth, &s.battery), "Status icons are on screen");
+    s.dot_x = s.wifi.x1 + 6;s.dot_y = s.wifi.y1 + 10;
+    s.inner_x = s.wifi.x1 + 6;s.inner_y = s.wifi.y1 + 4;
+    s.outer_x = s.wifi.x1 + 6;s.outer_y = s.wifi.y1;
+    s.rune_x = s.bluetooth.x1 + 4;s.rune_y = s.bluetooth.y1;
+    s.shell_x = s.battery.x1;s.shell_y = s.battery.y1;
+    s.charge_x = s.battery.x1 + 3;s.charge_y = s.battery.y1 + 3;
+    s.bolt_x = s.battery.x1 + 6;s.bolt_y = s.battery.y1 + 5; // the bolt's bar
+    return s;
+}
+
+// Bringing a page up to date keeps its place: same objects, same scroll
+// position, and only what changed is painted.
+void test_in_place()
+{
+    from_home(3);
+    auto *name=wait_label("Metronome");
+    auto *row=lv_obj_get_parent(name),*list=lv_obj_get_parent(row);
+    auto *pin=lv_obj_get_child(list,static_cast<int32_t>(lv_obj_get_index(row))+1);
+    lv_obj_scroll_to_view_recursive(pin,LV_ANIM_OFF);lv_obj_update_layout(lv_screen_active());step(40);
+    int scrolled=lv_obj_get_scroll_y(list);
+    expect(scrolled>100,"The app list scrolled down to Metronome");
+    auto tap_pin=[&]{lv_area_t at;lv_obj_get_coords(pin,&at);tap((at.x1+at.x2)/2,(at.y1+at.y2)/2);};
+    tap_pin();
+    expect(lv_obj_get_parent(wait_label("Metronome"))==row && lv_obj_get_parent(row)==list,"Pinning kept the same row");
+    expect(lv_obj_get_scroll_y(list)==scrolled,"Pinning kept the list where it was");
+    expect(!std::strcmp(lv_label_get_text(lv_obj_get_child(pin,0)),"Unpin"),"The button now says Unpin");
+    auto did=kit_last();
+    expect(did.reused>60 && did.made==0 && did.removed==0 && did.repainted==1,"Pinning repainted one button");
+    tap_pin();
+    expect(!std::strcmp(lv_label_get_text(lv_obj_get_child(pin,0)),"Pin") && lv_obj_get_scroll_y(list)==scrolled,"Unpinning restores the button");
+    // A search is a different page: it starts again from the top.
+    tap_label("Favorites");
+    auto *short_list=lv_obj_get_parent(lv_obj_get_parent(wait_label("Show all")));
+    expect(find_label(short_list,"Metronome")==nullptr,"Favorites lists only pinned apps");
+    tap_label("Show all");
+    name=wait_label("Metronome");
+    expect(lv_obj_get_scroll_y(lv_obj_get_parent(lv_obj_get_parent(name)))==0,"A new list starts at the top");
+    leave_program(3);
+    std::puts("In-place updates passed: same objects, scroll position kept, one repaint, held press survives.");
+}
+
+void test_status_icons(const std::filesystem::path &directory)
+{
+    enum { OFF = 0x5574A8, IDLE = 0x94B0FF, PAPER = 0xFCFFFF, YELLOW = 0xFFEB58, INK = 0x060810 };
+    expect_text("Daylight");
+    auto usual = model.view.power;
+    status_icons_pretend(RADIO_WIFI_OFF, RADIO_BT_OFF);step(40);
+    auto s = status_spots();
+    expect_pixel(s.dot_x, s.dot_y, OFF, "Wi-Fi off is grey");
+    expect_pixel(s.rune_x, s.rune_y, OFF, "Bluetooth off is grey");
+    save_png(directory/"status-radios-off.png");
+    status_icons_pretend(RADIO_WIFI_IDLE, RADIO_BT_OFF);step(40);
+    expect_pixel(s.outer_x, s.outer_y, IDLE, "Wi-Fi on but not joined is light blue");
+    status_icons_pretend(RADIO_WIFI_BUSY, RADIO_BT_OFF);step(40);
+    expect_pixel(s.dot_x, s.dot_y, YELLOW, "Wi-Fi joining lights its dot yellow");
+    expect_pixel(s.outer_x, s.outer_y, IDLE, "Wi-Fi joining keeps its arcs light blue");
+    status_icons_pretend(RADIO_WIFI_WEAK, RADIO_BT_OFF);step(40);
+    expect_pixel(s.dot_x, s.dot_y, PAPER, "A weak signal lights the dot");
+    expect_pixel(s.inner_x, s.inner_y, OFF, "A weak signal leaves the inner arc grey");
+    status_icons_pretend(RADIO_WIFI_FAIR, RADIO_BT_OFF);step(40);
+    expect_pixel(s.inner_x, s.inner_y, PAPER, "A fair signal lights the inner arc");
+    expect_pixel(s.outer_x, s.outer_y, OFF, "A fair signal leaves the outer arc grey");
+    status_icons_pretend(RADIO_WIFI_STRONG, RADIO_BT_OFF);step(40);
+    expect_pixel(s.outer_x, s.outer_y, PAPER, "A strong signal lights both arcs");
+    save_png(directory/"status-wifi-joined.png");
+    status_icons_pretend(RADIO_WIFI_HOTSPOT, RADIO_BT_OFF);step(40);
+    expect_pixel(s.outer_x, s.outer_y, YELLOW, "A hotspot is yellow");
+    status_icons_pretend(RADIO_WIFI_OFF, RADIO_BT_READY);step(40);
+    expect_pixel(s.rune_x, s.rune_y, IDLE, "Bluetooth on with nothing linked is light blue");
+    expect_pixel(s.dot_x, s.dot_y, OFF, "Wi-Fi is grey while Bluetooth has the radio");
+    status_icons_pretend(RADIO_WIFI_OFF, RADIO_BT_BUSY);step(40);
+    expect_pixel(s.rune_x, s.rune_y, YELLOW, "Bluetooth searching or visible is yellow");
+    status_icons_pretend(RADIO_WIFI_OFF, RADIO_BT_LINKED);step(40);
+    expect_pixel(s.rune_x, s.rune_y, PAPER, "A Bluetooth link is white");
+    save_png(directory/"status-bluetooth-linked.png");
+
+    // The battery fills with its charge, warns in yellow and shows charging.
+    expect_pixel(s.shell_x, s.shell_y, PAPER, "A measured battery has a white shell");
+    expect_pixel(s.charge_x, s.charge_y, IDLE, "73% is light blue");
+    expect_pixel(s.bolt_x, s.bolt_y, YELLOW, "Charging puts a bolt on the battery");
+    model.view.power = power_decode(0x08,0x55,24,8,1,false);step(40);s = status_spots();
+    expect_pixel(s.charge_x, s.charge_y, IDLE, "24% is still light blue");
+    expect_pixel(s.charge_x + 2, s.charge_y, IDLE, "24% fills three pixels");
+    expect_pixel(s.charge_x + 3, s.charge_y, INK, "24% fills no more than three pixels");
+    expect_pixel(s.bolt_x + 5, s.bolt_y, INK, "No bolt while discharging");
+    model.view.power = power_decode(0x08,0x55,12,8,1,false);step(40);s = status_spots();
+    expect_pixel(s.charge_x, s.charge_y, YELLOW, "12% is yellow");
+    model.view.power = power_decode(0x28,0x14,100,8,1,false);step(40);s = status_spots();
+    expect_pixel(s.charge_x + 11, s.charge_y + 5, IDLE, "100% fills the battery");
+    lv_area_t text;lv_obj_get_coords(wait_label("100%"), &text);
+    expect(s.battery.x2 + 5 == text.x1 && text.x2 == 307 && s.wifi.x1 >= 175, "The icons stay four pixels left of the longest reading");
+    model.view.power = power_decode(0x20,0x15,100,8,1,true);step(40);s = status_spots();
+    expect_pixel(s.shell_x, s.shell_y, OFF, "No battery leaves a grey shell");
+    lv_obj_update_layout(lv_screen_active());lv_obj_get_coords(wait_label("No battery"), &text);
+    expect(s.battery.x2 + 5 == text.x1 && text.x2 <= 307, "A reading in words keeps the same line");
+    save_png(directory/"status-no-battery.png");
+    model.view.power = usual;step(40);s = status_spots();
+
+    // Touching the radio icons opens the app for the radio in use; touching
+    // the battery still opens Quick controls.
+    tap((s.wifi.x1 + s.bluetooth.x2) / 2, 20);wait_label("Find devices");
+    auto in_app = status_spots();
+    expect(in_app.battery.x2 == 287 && in_app.wifi.y1 == 14, "App headers carry the icons before the app icon");
+    expect_pixel(in_app.rune_x, in_app.rune_y, PAPER, "The Bluetooth app header shows the link");
+    expect_pixel(in_app.charge_x, in_app.charge_y, IDLE, "The app header shows the battery");
+    save_png(directory/"status-app-header.png");
+    leave_program(73);
+    status_icons_pretend(RADIO_WIFI_STRONG, RADIO_BT_OFF);step(40);
+    tap((s.wifi.x1 + s.bluetooth.x2) / 2, 20);wait_label("Find Wi-Fi networks");
+    in_app = status_spots();
+    expect_pixel(in_app.outer_x, in_app.outer_y, PAPER, "The Wi-Fi app header shows the signal");
+    leave_program(71);
+    tap(s.battery.x1 + 10, 12);wait_label("Quick controls");press_system_key();expect_text("Daylight");
+
+    // No app title runs under the icons.
+    for (unsigned id = 1; id <= 100; ++id) {
+        if (!library_available(id)) continue;
+        lv_point_t size;
+        lv_text_get_size(&size, library_name(id), &day_pixel_title, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (52 + size.x > 277 - STATUS_ICONS_WIDE - 4)
+            throw std::runtime_error(std::string("Title too long for the header icons: ") + library_name(id));
+    }
+
+    // Without the test override the icons follow the radios themselves.
+    status_icons_pretend(-1, -1);step(40);s = status_spots();
+    expect_pixel(s.rune_x, s.rune_y, OFF, "Bluetooth starts off");
+    from_home(73);tap_label("Turn Bluetooth on");wait_label("Turn Bluetooth off");
+    for (int i = 0; i < 60; ++i) step(40);
+    in_app = status_spots();
+    expect_pixel(in_app.rune_x, in_app.rune_y, IDLE, "Turning Bluetooth on lights the header icon");
+    tap_label("Turn Bluetooth off");wait_label("Turn Bluetooth on");
+    for (int i = 0; i < 60; ++i) step(40);
+    expect_pixel(in_app.rune_x, in_app.rune_y, OFF, "Turning Bluetooth off greys the header icon");
+    leave_program(73);
+    std::puts("Status icons passed: every Wi-Fi, Bluetooth and battery state, on Home and in app headers.");
+}
+
+void pick_file(const char *name)
+{
+    tap_label("Open file");tap_label("Internal");tap_label(name);
+}
+
+void test_storage_navigation(const std::filesystem::path &directory)
+{
+    from_home(21);
+    tap_label("Internal");tap_label("Menu");tap_label("New folder");
+    fill_text("UX shelf");tap_label("Save");tap_label("[+] UX shelf");
+    tap_label("Menu");tap_label("New file");fill_text("field-note.txt");tap_label("Save");
+    tap_label("field-note.txt");tap_label("Rename");fill_text("short-note.txt");tap_label("Save");
+    tap_label("Menu");tap_label("Filter");fill_text("short-note");tap_label("Save");
+    wait_label("short-note.txt");tap_label("Menu");tap_label("Sort");tap_label("Size");wait_label("short-note.txt");
+    save_png(directory/"files-browser.png");tap_label("Menu");tap_label("Clear filter");wait_label("short-note.txt");
+    tap(27,20);wait_label("[+] UX shelf");tap(27,20);wait_label("Choose storage");leave_program(21);
+
+    from_home(22);tap_label("Mount");wait_label("Browse");tap_label("Browse");wait_label("Drives");
+    tap(27,20);wait_label("Eject");tap_label("Eject");wait_label("Eject SD card?");tap_label("Cancel");
+    wait_label("CARD ONLINE");save_png(directory/"sd-card-mounted.png");leave_program(22);
+}
+
+void test_document_tools(const std::filesystem::path &directory)
+{
+    from_home(24);tap_label("Open file");tap_label("Cancel");wait_label("New file");
+    tap_label("New file");tap_label("Internal");tap_label("Choose");
+    fill_text("field.txt");tap_label("Next");wait_label("Edit draft");
+    // Exercise a real touch on the keyboard before entering the test text.
+    save_png(directory/"editor-keyboard.png");
+    tap_key('n');
+    expect(!std::strcmp(keyboard_text(),"N"),"Touch keyboard did not add its key");
+    fill_text("First observation");tap_label("Apply");tap_label("Undo");expect_text("(empty)");
+    tap_label("Edit");fill_text("Second observation");tap_label("Apply");tap_label("Save file");
+    wait_label("Back");tap_label("Back");leave_program(24);
+    from_home(24);pick_file("field.txt");wait_label("Second observation");
+    tap_label("More");tap_label("Find");fill_text("observation");tap_label("Find");
+    wait_label("Match at byte 8\n\nobservation");tap_label("Back");save_png(directory/"editor-document.png");
+    leave_program(24);
+    from_home(27);pick_file("field.txt");wait_label("No expected digest");tap_label("More");tap_label("Save .sha256");
+    wait_label("Companion .sha256 saved");tap_label("Back");tap_label("More");tap_label("Load .sha256");wait_label("Match");
+    leave_program(27);
+    from_home(24);pick_file("field.txt");wait_label("Saved on disk");tap_label("Edit");
+    fill_text("Second Observation");tap_label("Apply");tap_label("Save file");wait_label("Back");tap_label("Back");leave_program(24);
+    from_home(27);pick_file("field.txt");wait_label("Mismatch");tap_label("More");tap_label("Load .sha256");
+    wait_label("Mismatch");save_png(directory/"integrity-mismatch.png");leave_program(27);
+    const char *root=nullptr;
+    expect(files_access_begin(0,0,&root),"Simulator Internal unavailable");
+    // This is the simulator's fresh private test directory for this process.
+    const auto book=std::filesystem::path(root)/"walk.md";
+    std::ofstream output(book);output<<std::string(383,'a')<<"€Second page";output.close();
+    files_access_end(0);
+    from_home(30);pick_file("walk.md");wait_label("1 / 2");tap_label("Next");wait_label("Second page");
+    tap_label("More");tap_label("Mark page");wait_label("Bookmark saved");tap_label("Back");
+    tap_label("Prev");wait_label("1 / 2");leave_program(30);
+    from_home(30);tap_label("Continue");wait_label("1 / 2");tap_label("More");tap_label("Bookmarks");tap_label("Page 2");
+    wait_label("Second page");save_png(directory/"reader-bookmark.png");leave_program(30);
+    char report[192];expect(file_tools_selftest(report,sizeof(report)),report);expect(organizer_selftest(report,sizeof(report)),report);
+    std::puts("Touch keyboard, editor undo/find/save/reopen, changed digest, and bookmark reopen passed.");
+}
+
+void form_field(const char *label,const char *value)
+{
+    tap_label(label);fill_text(value);tap_label("Done");
+}
+
+void inspect_editors(const std::filesystem::path &directory)
+{
+    from_home(3);tap_label("Search apps");fill_text("timer");save_png(directory/"finder-search.png");
+    tap_label("Search");wait_label("Multi-Timer");tap_label("Multi-Timer");wait_label("Edit timer");
+    tap_label("Edit timer");tap_label("00:01:00");fill_text("1:30");tap_label("Use");
+    wait_label("00:01:30");save_png(directory/"timer-editor.png");tap_label("Save timer");
+    tap_label("Start");tap_label("Pause");wait_label("Resume");tap_label("Reset");leave_program(15);
+    from_home(14);tap_label("Start");step(500);tap_label("Lap");tap_label("Pause");
+    tap_label("Reset");wait_label("Reset stopwatch?");tap_label("Keep laps");wait_label("Resume");leave_program(14);
+    from_home(41);tap_label("AC");tap_label("7");tap_label("*");tap_label("(");
+    tap_label("4");tap_label("+");tap_label("2");tap_label(")");tap_label("=");wait_label("42");
+    save_png(directory/"calculator-result.png");tap_label("History");wait_label("7*(4+2)");wait_label("42");
+    tap_label("Done");tap_label("42");save_png(directory/"calculator-editor.png");tap_label("Cancel");leave_program(41);
+    from_home(42);wait_label("0 C");tap_label("Swap");wait_label("32 F");
+    tap_label("Temperature");tap_label("Length");tap_label("mm");tap_label("m");
+    tap_label("cm");tap_label("km");tap_label("0");fill_text("2500");tap_label("Convert");wait_label("2.5 km");
+    save_png(directory/"converter-editor.png");leave_program(42);
+    from_home(5);tap_label("Power history");wait_label("Live");tap_label("Live");leave_program(5);
+    from_home(6);tap_label("Memory history");wait_label("Live");tap_label("Live");leave_program(6);
+    from_home(71);tap_label("IP and DNS");tap_label("DNS  Auto");wait_label("DNS server");save_png(directory/"wifi-address-editor.png");
+    tap_key('1');tap_label("Done");wait_label("DNS  1");leave_program(71);
+    from_home(72);tap_label("Set host");save_png(directory/"network-host-editor.png");leave_program(72);
+    from_home(80);tap_label("Time zone");save_png(directory/"clock-timezone-editor.png");leave_program(80);
+    from_home(21);tap_label("Internal");tap_label("Menu");tap_label("New folder");save_png(directory/"files-name-editor.png");tap_label("Cancel");leave_program(21);
+    from_home(31);wait_label("New");tap_label("New");tap_label("Priority 1-3: 2");tap_label("1 / High");
+    tap_label("Priority 1-3: 1");tap_label("2 / Normal");tap_label("Task: Tap to enter");fill_text("Charge recorder");
+    save_png(directory/"tasks-editor.png");tap_label("Done");form_field("Due YYYY-MM-DD: -","2025-12-01");
+    tap_label("Save");tap_label("Charge recorder");tap_label("Mark complete");wait_label("No active tasks");
+    tap_label("Options");tap_label("Completed");wait_label("Charge recorder");save_png(directory/"tasks-completed.png");leave_program(31);
+    from_home(32);wait_label("New");tap_label("New");form_field("Item: Tap to enter","Microphone");
+    form_field("Kit: Tap to enter","Field kit");tap_label("Save");tap_label("Microphone");tap_label("Pack item");
+    wait_label("Packed   /   Field kit   /   Qty 1");tap_label("Options");tap_label("New trip");tap_label("Reset marks");
+    wait_label("To pack   /   Field kit   /   Qty 1");save_png(directory/"packing-trip.png");leave_program(32);
+    from_home(33);wait_label("New");tap_label("New");form_field("Purchase: Tap to enter","Test");
+    tap_label("Save");wait_label("Enter a category");wait_label("Purchase: Test");
+    tap_label("Cancel");wait_label("New");
+    for(const auto &purchase: {std::pair{"Tea","3.25"},std::pair{"Lunch","4.75"}}){
+        tap_label("New");form_field("Purchase: Tap to enter",purchase.first);form_field("Category: Tap to enter","Meals");
+        form_field("Amount: Tap to enter",purchase.second);save_png(directory/"expenses-form.png");tap_label("Save");wait_label("New");
+    }
+    tap_label("Options");tap_label("Category filter");tap_label("Meals");tap_label("Options");tap_label("Totals");
+    wait_label("Totals / Meals\n\nUSD  8.00\n");save_png(directory/"expenses-total.png");leave_program(33);
+    std::puts("Search, timer, calculator, Wi-Fi and network editors, tasks, trip reset and expense entry/totals passed.");
+}
+
+void test_media_browsers(const std::filesystem::path &directory)
+{
+    const char *root=nullptr;
+    expect(files_access_begin(0,0,&root),"Simulator Internal unavailable");
+    std::filesystem::path fsroot(root);files_access_end(0);
+    std::filesystem::create_directory(fsroot/"Studio");
+    std::ofstream wave(fsroot/"Studio"/"sample.wav",std::ios::binary);
+    auto little=[&](unsigned n,unsigned bytes){while(bytes--){wave.put(static_cast<char>(n&255));n>>=8;}};
+    wave.write("RIFF",4);little(16036,4);wave.write("WAVEfmt ",8);little(16,4);little(1,2);little(1,2);
+    little(8000,4);little(16000,4);little(2,2);little(16,2);wave.write("data",4);little(16000,4);
+    for(int i=0;i<8000;++i)little(0,2);
+    wave.close();expect(wave.good(),"Writing simulator WAV fixture");
+    from_home(52);tap_label("Browse");tap_label("Cancel");tap_label("Browse");tap_label("Internal");tap_label("[+] Studio");
+    tap_label("sample.wav");wait_label("sample.wav");wait_label("0 / 1 s    Queue off");save_png(directory/"audio-selected.png");leave_program(52);
+    from_home(59);
+    const std::array<const char *,16> scene={
+        "0000000000000000","0010000000330000","0000000003333000","0000010003330000",
+        "0000000000330000","0000000000000000","0000500000050000","0005550000555000",
+        "0055555005555500","0556665555666550","5566666556666655","6666666666666666",
+        "4444666666664444","4444444444444444","0044444774444400","0004444774444000"};
+    unsigned brush=1;
+    for(unsigned color:{1u,3u,5u,6u,4u,7u}){
+        while(brush!=color){tap_label("Color");brush=(brush+1)%8;}
+        for(int y=0;y<16;++y)for(int x=0;x<16;){
+            if(scene[y][x]-'0'!=(int)color){++x;continue;}
+            int end=x;while(end+1<16&&scene[y][end+1]-'0'==(int)color)++end;
+            int start_x=25+8*x,stop_x=25+8*end,py=54+8*y;
+            move_finger(start_x,py);if(end>x)move_finger(stop_x,py);
+            lift_finger(stop_x,py);x=end+1;
+        }
+    }
+    save_png(directory/"pixel-paint-art.png");
+    tap_label("Export BMP");std::string art;
+    for(const auto &entry:std::filesystem::directory_iterator(fsroot)) {
+        if(entry.path().extension()==".BMP" && entry.path().filename().string().rfind("PX",0)==0)art=entry.path().filename().string();
+    }
+    expect(!art.empty(),"Pixel Paint export missing from Files Internal");
+    wait_label(("Internal / "+art).c_str());leave_program(59);
+    from_home(58);tap_label("Browse");tap_label("Internal");tap_label(art.c_str());wait_label((art+"   16x16").c_str());
+    tap_label("Zoom");save_png(directory/"image-export-reopened.png");leave_program(58);
+    std::puts("Media picker cancel, nested WAV selection, pixel painting, BMP export and viewer reopen passed.");
+}
+
+#include "launcher_workflows.inc"
+#include "everyday_files_media.inc"
+#include "utility_workflows.inc"
+#include "bluetooth_workflow.inc"
+
+void screenshots(const std::filesystem::path &directory)
+{
+    char code[9];
+    wf_phone_password(code, 17);
+    expect(std::strcmp(code, "00000017") == 0, "Phone hotspot password must retain all eight digits");
+    wf_phone_password(code, 99999999);
+    expect(std::strcmp(code, "99999999") == 0, "Eight-digit hotspot password upper bound");
+    std::filesystem::create_directories(directory);
+    setup(9 * 3600 + 41 * 60);
+    expect_text("Daylight");
+    check_power_readings(false);
+    save_png(directory / "home.png");
+    test_home_animation();
+    launcher_workflows(directory);
+    tap(76, 210);
+    expect_text("Start session");
+    tap(60, 155);
+    expect(model.view.focus_preset == 5, "5-minute preset");
+    tap(160, 155);
+    tap(115, 207);
+    expect(model.view.focus_state == FOCUS_RUNNING, "Start from touchscreen");
+    step(378000);
+    save_png(directory / "focus.png");
+    tap(115, 207);
+    expect_text("Resume");
+    tap(115, 207);
+    expect_text("Pause");
+    step(1500000);
+    expect_text("SESSION COMPLETE");
+    expect(model.view.session_count == 1, "Single completion");
+    tap(270, 207);
+    expect(model.view.focus_state == FOCUS_IDLE, "Reset focus");
+    tap(27, 21);
+    tap(160, 160);
+    expect(model.view.focus_state == FOCUS_RUNNING && last_action == ACT_RECOMMENDED, "Suggested session tile");
+    tap(27, 21);
+    // Present two example entries to test navigation without touching the host microphone.
+    model.view.has_memo = true;
+    model.view.memo_index = 2;
+    model.view.memo_count = 2;
+    std::snprintf(model.view.memo_detail, sizeof(model.view.memo_detail), "Ready to play");
+    tap(240, 210);
+    expect_text("Note 2 of 2");
+    expect(last_action == ACT_MEMO_REFRESH, "Entering notes refreshes storage");
+    save_png(directory / "notes.png");
+    model.view.memo_index=1;
+    step(40);tap_label("Latest");
+    expect(last_action==ACT_MEMO_LATEST,"Jump directly from an older note to the latest");
+    model.view.memo_index=2;step(40);
+    tap(31, 159);
+    expect(last_action == ACT_MEMO_PREV, "Previous note");
+    tap(289, 159);
+    expect(last_action == ACT_MEMO_NEXT, "Next note");
+    tap(230, 207);
+    expect(last_action == ACT_MEMO_PLAY, "Play selected note");
+    tap_label("Delete");
+    expect_text("Delete this note?");
+    save_png(directory / "delete-confirmation.png");
+    tap(90, 165);
+    expect(last_action == ACT_MEMO_PLAY, "Cancel delete leaves selected note intact");
+    tap_label("Delete");
+    tap(226, 165);
+    expect(last_action == ACT_MEMO_DELETE, "Explicitly confirmed delete dispatches");
+    model.view.memo_state = MEMO_PLAYING;
+    step(40);
+    expect_text("Stop");
+    tap(86,207);
+    expect(last_action == ACT_MEMO_DELETE, "Play mode disables recording");
+    tap(230,207);
+    expect(last_action == ACT_MEMO_STOP, "Playback stops from its own button");
+    model.view.memo_state = MEMO_IDLE;
+    model.view.has_memo = false;
+    model.view.memo_count = model.view.memo_index = 0;
+    step(40);
+    tap(230,207);
+    tap(31,159);
+    expect(last_action == ACT_MEMO_STOP, "Empty recorder disables play and previous");
+    tap(86, 207);
+    expect(last_action == ACT_MEMO_RECORD, "Record action");
+    model.view.memo_state = MEMO_RECORDING;
+    step(40);
+    expect_text("Stop + save");
+    tap(86,207);
+    expect(last_action == ACT_MEMO_STOP, "Recording stops from its own button");
+    model.view.memo_state = MEMO_IDLE;
+    tap(27, 21);
+    tap(160, 88);
+    expect_text("Set time");
+    save_png(directory / "clock.png");
+    tap(200,90);
+    tap(260,68); // Three is an invalid first hour digit.
+    expect_text("--:--");
+    tap(158,68); // 2
+    tap(52,114); // 4 is unavailable after 2.
+    expect_text("2-:--");
+    tap(260,68); // 3
+    tap(158,114); // 5
+    tap(260,163); // 9
+    expect_text("23:59");
+    save_png(directory / "time-keypad.png");
+    press_system_key();
+    tap_label("Switch app");
+    tap_label("Recent");
+    save_png(directory / "recent.png");
+    tap_label("Clock");
+    expect_text("23:59");
+    expect(!has_text(lv_screen_active(), "Switch app"), "Reselecting current recent app resumes the keypad");
+    press_system_key();
+    tap(205,124);
+    tap(26,20);
+    expect_text("23:59");
+    tap(260,209);
+    expect(model.view.edit_hour==23 && model.view.edit_minute==59,"Time keypad validates and applies four digits");
+    tap(27,21);
+    expect_text("Discard edits?");
+    tap(84,160);
+    expect_text("Save time");
+    tap(27,21);
+    tap(231,160);
+    expect_text("Daylight");
+    tap(160,88);
+    int before_hold=model.view.edit_minute;
+    move_finger(272,157,80);
+    lift_finger(272,157);
+    expect(model.view.edit_minute!=(before_hold+1)%60 && model.view.edit_minute!=before_hold,"Holding the minute stepper repeats");
+    int previous = model.view.edit_hour;
+    tap(120, 158);
+    expect(model.view.edit_hour == (previous + 1) % 24, "Change clock hour");
+    tap(160, 207);
+    expect(model.view.hour == model.view.edit_hour, "Save clock");
+    tap_label("Alarm");
+    expect_text("Daily alarm");
+    int original_alarm_minute=model.view.alarm_minute;
+    tap(275,158);
+    expect_text("Revert time");
+    tap(241,207);
+    expect(model.view.edit_minute==original_alarm_minute,"Revert keeps stored alarm");
+    tap(275, 158);
+    tap(85, 207);
+    expect_text("Alarm set");
+    expect(model.view.alarm_minute == 1, "Save alarm time");
+    tap(246, 207);
+    expect(!model.view.alarm_enabled, "Disable daily alarm");
+    tap(246, 207);
+    expect(model.view.alarm_enabled, "Enable daily alarm");
+    save_png(directory / "alarm.png");
+    int32_t seconds_to_alarm = model.view.alarm_hour * 3600 + model.view.alarm_minute * 60 -
+        static_cast<int32_t>(local_epoch() % 86400);
+    if (seconds_to_alarm <= 0) seconds_to_alarm += 86400;
+    step(static_cast<uint32_t>(seconds_to_alarm) * 1000);
+    expect_text("Dismiss alarm");
+    save_png(directory / "alarm-ringing.png");
+    tap(160, 177);
+    expect(last_action == ACT_ALARM_DISMISS && !model.view.alarm_ringing, "Dismiss ringing alarm");
+    step(1000);
+    expect(!has_text(lv_layer_top(), "Dismiss alarm"), "Alarm overlay removed");
+    tap_label("Clock");
+    expect_text("Set time");
+    tap(27, 21);
+    open_settings();
+    expect_text("Auto-dim display");
+    check_power_readings(true);
+    int initial_brightness = model.view.brightness;
+    tap_label("Brightness");tap_label("20%");
+    expect(model.view.brightness==20,"Brightness preset applies immediately");
+    tap_label("Brightness");tap_label("100%");
+    expect(model.view.brightness==100,"Full brightness preset");
+    model.view.brightness=initial_brightness;step(40);
+    tap(161, 70);
+    expect(model.view.brightness == initial_brightness - 10, "Brightness down");
+    tap(282, 70);
+    expect(model.view.brightness == initial_brightness, "Brightness up");
+    tap(100, 120);
+    expect(!model.view.auto_dim, "Dim toggle off");
+    tap(100, 120);
+    save_png(directory / "settings.png");
+    tap(27, 21);
+    expect_text("Daylight");
+    test_controls(directory);
+    test_switcher(directory);
+    char core_report[160];
+    expect(ui_check_core(core_report,sizeof(core_report)),core_report);
+    std::puts(core_report);
+    step(40);
+    all_programs(directory);
+    test_storage_navigation(directory);
+    test_document_tools(directory);
+    test_keyboard(directory);
+    test_status_icons(directory);
+    test_in_place();
+    inspect_editors(directory);
+    utility_workflows();
+    bluetooth_workflow(directory);
+    test_media_browsers(directory);
+    test_everyday_files_media();
+    std::puts("Touch navigation, quick controls, app reordering, power states, day/night motion and idle checks passed.");
+}
+
+void interact()
+{
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
+    auto *window = SDL_CreateWindow("Daylight · CoreS3", SDL_WINDOWPOS_CENTERED,
+                                    SDL_WINDOWPOS_CENTERED, width * scale, height * scale, 0);
+    if (!window) throw std::runtime_error(SDL_GetError());
+    auto *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+    if (!renderer) throw std::runtime_error(SDL_GetError());
+    auto *texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB565,
+                                      SDL_TEXTUREACCESS_STREAMING, width, height);
+    if (!texture) throw std::runtime_error(SDL_GetError());
+    std::time_t time = std::time(nullptr);
+    const std::tm *local = std::localtime(&time);
+    setup(local->tm_hour * 3600 + local->tm_min * 60 + local->tm_sec);
+
+    auto then = std::chrono::steady_clock::now();
+    bool running = true;
+    while (running) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)) {
+                running = false;
+            } else if (event.type == SDL_KEYDOWN && !event.key.repeat && event.key.keysym.sym == SDLK_p) {
+                ui_system_button();
+            } else if ((event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) &&
+                       event.button.button == SDL_BUTTON_LEFT) {
+                touch(event.button.x / scale, event.button.y / scale, event.type == SDL_MOUSEBUTTONDOWN);
+            } else if (event.type == SDL_MOUSEMOTION && pressed) {
+                touch(event.motion.x / scale, event.motion.y / scale, true);
+            } else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_EXPOSED) {
+                dirty = true;
+            }
+        }
+        auto current = std::chrono::steady_clock::now();
+        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(current - then);
+        then += elapsed;
+        step(static_cast<uint32_t>(elapsed.count()));
+        if (dirty) {
+            SDL_UpdateTexture(texture, nullptr, pixels.data(), width * sizeof(uint16_t));
+            SDL_RenderCopy(renderer, texture, nullptr, nullptr);
+            SDL_RenderPresent(renderer);
+            dirty = false;
+        }
+        SDL_Delay(12);
+    }
+    SDL_DestroyTexture(texture);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    try {
+        if (argc == 1) interact();
+        else if (argc == 3 && std::strcmp(argv[1], "--screenshots") == 0) screenshots(argv[2]);
+        else if (argc == 4 && std::strcmp(argv[1], "--open") == 0) {
+            // Opens one app over and over, for a profiler: daylight-sim --open ID TIMES
+            setup(7 * 3600 + 60);
+            auto started = std::chrono::steady_clock::now();
+            int times = std::atoi(argv[3]);
+            for (int i = 0; i < times; ++i) {
+                ui_check_launch(static_cast<unsigned>(std::atoi(argv[2])));
+                ui_check_launch(1);
+            }
+            auto spent = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started);
+            std::printf("%d opens, %.1f us each\n", times, times ? spent.count() / double(times) : 0.0);
+        }
+        else throw std::runtime_error("Usage: daylight-sim [--screenshots DIR | --open ID TIMES]");
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "%s\n", error.what());
+        return 1;
+    }
+    return 0;
+}

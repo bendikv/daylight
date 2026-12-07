@@ -1,0 +1,33 @@
+cmake_minimum_required(VERSION 3.20)
+project(daylight_desktop LANGUAGES C CXX)
+
+set(LVGL_DIR "${CMAKE_CURRENT_LIST_DIR}/../managed_components/lvgl__lvgl" CACHE PATH "LVGL 9.4 source directory")
+if(NOT EXISTS "${LVGL_DIR}/lvgl.h")
+    message(FATAL_ERROR "Build the device target first or provide -DLVGL_DIR=/path/to/lvgl-9.4.0")
+endif()
+
+set(LV_BUILD_CONF_PATH "${CMAKE_CURRENT_LIST_DIR}/lv_conf.h" CACHE PATH "" FORCE)
+set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
+set(CONFIG_LV_USE_THORVG_INTERNAL OFF CACHE BOOL "" FORCE)
+add_subdirectory("${LVGL_DIR}" lvgl EXCLUDE_FROM_ALL)
+find_package(SDL2 CONFIG REQUIRED)
+find_package(PNG REQUIRED)
+
+add_executable(daylight-sim simulator.cpp ../main/ui.c ../main/kit.c ../main/settings.c ../main/worker.c ../main/events.c ../main/header.c ../main/apps.c ../main/model.c ../main/pixel_font.c
+    ../main/app_icons.c ../main/home_launcher.c ../main/app_list.c ../main/touch_input.c ../main/library.c
+    ../main/files_app.c ../main/files_store.c ../main/file_tools.c
+    ../main/file_tools_data.c ../main/file_tools_ui.c ../main/keyboard.c ../main/status_icons.c ../main/organizer.c ../main/organizer_data.c
+    ../main/programs.c ../main/calculators.c ../main/calculator_page.c ../main/instruments.c
+    ../main/instruments_audio.c ../main/instruments_media.c ../main/instruments_image.c
+    ../main/wifi_app.c ../main/wifi_service.c ../main/ble_app.c ../main/ble_service.c ../main/network_tools.c ../main/network_tools_io.c
+    ../main/network_tools_transfer.c ../main/network_tools_check.c ../main/network_tools_ui.c guest_adapter.c)
+find_package(Threads REQUIRED)
+target_link_libraries(daylight-sim PRIVATE Threads::Threads)
+if(NOT APPLE)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_link_libraries(daylight-sim PRIVATE OpenSSL::Crypto)
+endif()
+target_compile_features(daylight-sim PRIVATE cxx_std_17)
+target_include_directories(daylight-sim PRIVATE ../main)
+target_link_libraries(daylight-sim PRIVATE lvgl::lvgl SDL2::SDL2 PNG::PNG)

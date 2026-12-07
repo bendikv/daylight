@@ -1,0 +1,48 @@
+// The simulator makes a fresh private Internal volume for each run.
+void test_everyday_files_media()
+{
+    from_home(21);tap_label("Internal");tap_label("Find");fill_text("field");
+    tap_label("Save");wait_label("field.txt");tap_label("Clear");wait_label("Find");leave_program(21);
+    from_home(22);tap_label("SD Trash");wait_label("SD / Trash");leave_program(22);
+
+    from_home(24);tap_label("Quick note");fill_text("Meeting at ten");
+    tap_label("Apply");tap_label("Save file");wait_label("Saved to Internal/Note-0001.txt");
+    tap_label("Back");leave_program(24);
+    from_home(24);tap_label("Quick note");fill_text("Second note");
+    tap_label("Apply");tap_label("Save file");wait_label("Saved to Internal/Note-0002.txt");leave_program(24);
+    from_home(24);tap_label("Open file");tap_label("Internal");tap_label("Find");fill_text("Note-0001");
+    tap_label("Save");tap_label("Note-0001.txt");wait_label("Meeting at ten");leave_program(24);
+    from_home(27);tap_label("Open file");tap_label("Internal");tap_label("Find");fill_text("field.txt");
+    tap_label("Save");tap_label("field.txt");wait_label("Mismatch");leave_program(27);
+    from_home(30);tap_label("Continue");wait_label("2 / 2");tap_label("2 / 2");
+    fill_text("1");tap_label("Go");wait_label("1 / 2");leave_program(30);
+
+    from_home(31);tap_label("New");tap_label("Tomorrow");tap_label("Today");
+    tap_label("No date");wait_label("Due YYYY-MM-DD: -");tap_label("Cancel");leave_program(31);
+    from_home(32);tap_label("To pack");tap_label("Pack");wait_label("Everything packed");
+    tap_label("All items");wait_label("Microphone");tap_label("Undo");leave_program(32);
+    from_home(33);tap_label("Tea");tap_label("Repeat purchase");wait_label("Purchase: Tea");
+    form_field("Amount: 3.25","2.00");tap_label("Save");tap_label("Totals");wait_label("Totals / All categories\n\nUSD  10.00\n");
+    leave_program(33);
+
+    from_home(52);wait_label("sample.wav");leave_program(52);
+    from_home(53);tap_label("Step 5");tap_label("+1 BPM");wait_label("121 BPM");tap_label("-1 BPM");
+    tap_label("Step 1");wait_label("+5 BPM");leave_program(53);
+
+    const char *root=nullptr;
+    expect(files_access_begin(0,0,&root),"Internal media fixture access");
+    const auto volume=std::filesystem::path(root);files_access_end(0);
+    std::filesystem::path bitmap;
+    for(const auto &entry:std::filesystem::directory_iterator(volume))
+        if(entry.path().extension()==".BMP"){bitmap=entry.path();break;}
+    expect(!bitmap.empty(),"Missing exported simulator bitmap");
+    for(const char *name:{"frame-1.bmp","frame-2.bmp"})std::filesystem::copy_file(bitmap,volume/"Studio"/name);
+    from_home(58);tap_label("Browse");tap_label("Internal");tap_label("[+] Studio");tap_label("frame-1.bmp");
+    wait_label("frame-1.bmp   16x16");tap_label("Next file");wait_label("frame-2.bmp   16x16");
+    tap_label("Previous");wait_label("frame-1.bmp   16x16");leave_program(58);
+    from_home(59);
+    // Start two new strokes on empty cells in the top row of the earlier art fixture.
+    tap(25,54);tap(33,54);tap_label("Undo");tap_label("Undo");
+    tap_label("Redo");wait_label("Stroke restored");tap_label("Redo");leave_program(59);
+    std::puts("Storage search, quick notes, automatic digest, page jumps, organizer shortcuts, media resume, sibling browsing and paint history passed.");
+}
