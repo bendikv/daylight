@@ -28,7 +28,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-KEY = Path.home() / ".daylight" / "update-key.pem"
+KEY = ROOT / ".update-key.pem"  # in the project folder, ignored by git
 KEY_HEADER = ROOT / "main" / "update_key.h"
 FIXTURE = ROOT / "main" / "netupdate_fixture.h"
 MANIFEST = "daylight-update.txt"
@@ -264,7 +264,7 @@ def keygen() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--key", type=Path, default=KEY, help="the signing key (default: ~/.daylight/update-key.pem)")
+    parser.add_argument("--key", type=Path, default=KEY, help="the signing key (default: .update-key.pem in the project folder, ignored by git)")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("keygen")
     making = actions.add_parser("make")

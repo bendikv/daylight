@@ -6,6 +6,9 @@ dist/
 .DS_Store
 __pycache__/
 .token
+# The release signing key (tools/release.py). Never commit it.
+.update-key.pem
+*.pem
 
 /backups/
 /daylight-flash-backup.bin
