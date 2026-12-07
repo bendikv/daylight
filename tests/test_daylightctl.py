@@ -304,6 +304,15 @@ class ScreenTest(unittest.TestCase):
             with self.subTest(words=words), self.assertRaises(SystemExit):
                 self.run_cli(words, reply)
 
+    def test_cat_commands(self):
+        state = "CAT on=1 shown=1 doing=idle x=192 y=84 food=80 play=70 company=80 asks=- pile=0 needs=1 sounds=quiet coat=white rest=0"
+        self.assertEqual(self.run_cli(["cat"], f"DL {state}\n".encode()), (0, "cat", state + "\n"))
+        self.assertEqual(self.run_cli(["cat", "do", "yarn"], f"DL {state}\n".encode())[:2], (0, "cat do yarn"))
+        self.assertEqual(self.run_cli(["cat", "say", "meow"], b"DL CAT said=meow played=1\n"), (0, "cat say meow", "CAT said=meow played=1\n"))
+        for words, reply in ((["cat", "do"], b""), (["cat", "do", "Fly!"], b""), (["cat", "do", "fly"], b"DL ERR The cat is off or dozing, or does not know that\n")):
+            with self.subTest(words=words), self.assertRaises(SystemExit):
+                self.run_cli(words, reply)
+
     def test_notice_command(self):
         self.assertEqual(self.run_cli(["notice", "!Battery 15%"], b"DL NOTICE shown\n"), (0, "notice !Battery 15%", "NOTICE shown\n"))
         self.assertEqual(self.run_cli(["notice", "\u041f\u0440\u0438\u0432\u0456\u0442"], b"DL NOTICE shown\n")[0], 0)

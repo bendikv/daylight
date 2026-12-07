@@ -263,7 +263,7 @@ def main(argv=None):
     actions.add_parser("status", help="Show live device status")
     actions.add_parser("audio-test", help="Check the speaker acoustically using two tones and the onboard mic")
     checks = actions.add_parser("check", help="Run a device qualification check")
-    checks.add_argument("stage", choices=("card","sd","sd-files","files","wifi","radio","guest","programs","launcher","network","core","journeys","home","sd-pin","ble","keyboard","statusbar","system","lock"))
+    checks.add_argument("stage", choices=("card","sd","sd-files","files","wifi","radio","guest","programs","launcher","network","core","journeys","home","sd-pin","ble","keyboard","statusbar","system","lock","cat"))
     checks.add_argument("hold", nargs="?", choices=("hold",), help="With lock: leave the device locked with the check's PIN, 2580, until unlock or restart")
     bluetooth=actions.add_parser("ble",help="Drive Bluetooth: on, off, scan, near, connect N, tree, read N, show, status ...")
     bluetooth.add_argument("words",nargs="+")
@@ -298,6 +298,8 @@ def main(argv=None):
     pin.add_argument("words", nargs="*")
     opener = actions.add_parser("unlock", help="Open a locked device with its PIN; a wrong PIN counts as one on the screen does")
     opener.add_argument("pin")
+    pet = actions.add_parser("cat", help="Say how the cat on the clock card is; 'do NAME' starts an activity (swish wash tummy eat poop claws peek sneeze rub sleep yarn down) or makes it ask (hungry bored lonely); 'say NAME' plays one of its sounds (meow trill purr sneeze crunch scratch)")
+    pet.add_argument("words", nargs="*")
     news = actions.add_parser("notice", help="Show a line of news at the foot of the display; start it with ! for a warning")
     news.add_argument("text")
     idle = actions.add_parser("standby", help="Report display and sleep counters, or turn the display off for N seconds ('N sleep' also lets the processor sleep, dropping USB meanwhile)")
@@ -441,6 +443,14 @@ def main(argv=None):
                 if not re.fullmatch(r"[0-9]{4,8}", args.pin):
                     raise DeviceError("A PIN is 4 to 8 digits.")
                 print(next(request(port, "unlock " + args.pin)))
+            elif args.action == "cat":
+                command = " ".join(["cat"] + args.words)
+                if not re.fullmatch(r"cat( (do|say) [a-z]{2,8})?", command):
+                    raise DeviceError("Use: cat, cat do NAME, or cat say NAME.")
+                reply = next(request(port, command))
+                if not reply.startswith("CAT "):
+                    raise DeviceError("Unexpected cat reply.")
+                print(reply)
             elif args.action == "notice":
                 text = args.text.strip()
                 if not text or len(text.encode("utf-8")) > 60 or any(ord(c) < 32 or ord(c) == 127 for c in text):

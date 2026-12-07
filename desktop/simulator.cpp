@@ -14,6 +14,8 @@ extern "C" {
 #include "app_icons.h"
 #include "keyboard.h"
 #include "lock.h"
+#include "cat.h"
+#include "cat_voice.h"
 #include "status_icons.h"
 #include "apps.h"
 #include "settings.h"
@@ -1202,6 +1204,215 @@ void type_pad(const char *digits)
     for (const char *c = digits; *c; ++c) tap_key(uint8_t(*c));
 }
 
+// The cat on the clock card (cat.h).
+int cat_said = -1, cat_said_count = 0;
+void cat_hears(cat_says_t sound, cat_volume_t) { cat_said = sound; ++cat_said_count; }
+std::string cat_field(const char *name)
+{
+    char report[260];
+    cat_report(report, sizeof(report));
+    std::string all = std::string(" ") + report + " ", key = std::string(" ") + name + "=";
+    auto at = all.find(key);
+    if (at == std::string::npos) return "";
+    at += key.size();
+    return all.substr(at, all.find(' ', at) - at);
+}
+int cat_number(const char *name) { return std::stoi(cat_field(name)); }
+void cat_ticks(int count) { for (int i = 0; i < count; ++i) step(125); }
+// Runs until the cat sits idle again; frames along the way go to directory/cat.
+void cat_until_idle(const std::filesystem::path &directory, const char *name, int every)
+{
+    for (int tick = 0; tick < 1200; ++tick) {
+        if (every && tick % every == 0) {
+            char file[64];
+            std::snprintf(file, sizeof(file), "%s-%03d.png", name, tick);
+            save_png(directory / "cat" / file);
+        }
+        cat_ticks(1);
+        if (cat_field("doing") == "idle") return;
+    }
+    expect(false, (std::string("The cat never finished: ") + name).c_str());
+}
+void test_cat(const std::filesystem::path &directory)
+{
+    char report[200] = "";
+    expect(cat_voice_selftest(report, sizeof(report)), report);
+    expect(cat_selftest(report, sizeof(report)), report);
+    std::filesystem::create_directories(directory / "cat");
+    cat_set_voice(cat_hears);
+    expect_text("Daylight");
+    // An earlier check left a Focus session running, and the cat keeps quiet during one.
+    const focus_state_t focus_before = model.view.focus_state;
+    model.view.focus_state = FOCUS_IDLE;
+    step(40);
+    expect(model.view.hour >= 7 && model.view.hour < 22, "The cat's checks need the simulator's clock in the daytime");
+    expect(cat_field("on") == "1" && cat_field("shown") == "1", "The cat lives on the first Home page");
+    cat_until_idle(directory, "start", 0);
+    save_png(directory / "cat-home.png");
+
+    // Everything it does, from the console's names, each to its end.
+    for (const char *name : {"swish", "wash", "tummy", "eat", "poop", "claws", "peek", "sneeze", "rub", "sleep", "yarn", "down"}) {
+        expect(cat_do(name), name);
+        cat_ticks(1);
+        expect(cat_field("doing") == name, (std::string("The cat starts: ") + name).c_str());
+        cat_until_idle(directory, name, 4);
+        expect(cat_field("y") == "84", (std::string("The cat is back on the card after: ") + name).c_str());
+    }
+    expect(cat_field("pile") == "1" && cat_number("food") >= 95 && cat_number("play") >= 98, "A meal, a game and a pile");
+    expect(!cat_do("fly"), "An unknown activity is refused");
+
+    // Touch. A tap on the pile cleans it up; a tap on the cat pets it and it purrs;
+    // a tap elsewhere on the card still opens the Clock.
+    tap(292, 42 + 78);
+    expect(cat_field("pile") == "0", "A tap on the pile cleans it up");
+    cat_until_idle(directory, "settle", 0);
+    int x = std::stoi(cat_field("x"));
+    cat_said = -1;
+    tap(x, 42 + 70);
+    expect(cat_field("doing") == "petted" && cat_said == CAT_SAYS_PURR, "A tap on the cat pets it");
+    cat_ticks(2);
+    save_png(directory / "cat-petted.png");
+    cat_until_idle(directory, "petted", 0);
+    expect(cat_number("company") >= 99, "Petting is company");
+    tap(60, 80);
+    expect(has_text(lv_screen_active(), "Set time"), "A tap beside the cat opens the Clock");
+    tap_label("<");
+    expect_text("Daylight");
+    // Four quick taps and it has had enough.
+    cat_until_idle(directory, "back", 0);
+    x = std::stoi(cat_field("x"));
+    for (int i = 0; i < 4; ++i) tap(x, 42 + 70);
+    expect(cat_field("doing") == "annoyed", "Four quick taps annoy the cat");
+    cat_ticks(3);
+    save_png(directory / "cat-annoyed.png");
+    cat_until_idle(directory, "annoyed", 0);
+
+    // Hungry: it comes forward, meows once, says so at the foot of the screen and waits under a "!".
+    cat_said_count = 0;
+    expect(cat_do("hungry"), "hungry");
+    for (int i = 0; i < 200 && cat_field("asks") != "food"; ++i) cat_ticks(1);
+    for (int i = 0; i < 80 && !*toast_text(); ++i) cat_ticks(1);
+    expect(cat_field("doing") == "ask" && std::string(toast_text()) == "The cat is hungry" && cat_said == CAT_SAYS_MEOW && cat_said_count == 1,
+           "A hungry cat asks once, with a meow and a line");
+    cat_ticks(9);
+    save_png(directory / "cat-ask.png");
+    x = std::stoi(cat_field("x"));
+    tap(x, 42 + 70);
+    expect(cat_field("doing") == "eat", "A tap on a hungry cat feeds it");
+    cat_until_idle(directory, "fed", 0);
+    expect(cat_number("food") >= 99, "Fed");
+    // During a Focus session it does not ask and makes no sound.
+    model.view.focus_state = FOCUS_RUNNING;
+    step(40);
+    cat_said_count = 0;
+    expect(cat_do("hungry"), "hungry");
+    cat_ticks(120);
+    expect(cat_field("asks") == "-" && cat_said_count == 0, "The cat keeps quiet during Focus");
+    model.view.focus_state = FOCUS_IDLE;
+    step(40);
+    for (int i = 0; i < 1200 && cat_field("doing") != "ask"; ++i) cat_ticks(1);
+    expect(cat_field("doing") == "ask" && cat_field("asks") == "food", "After Focus the hungry cat asks");
+    x = cat_number("x");
+    tap(x, 42 + 70);
+    expect(cat_field("doing") == "eat", "It is fed after Focus");
+    cat_until_idle(directory, "fed", 0);
+    // Bored: a tap brings the yarn.
+    expect(cat_do("bored"), "bored");
+    for (int i = 0; i < 200 && cat_field("doing") != "ask"; ++i) cat_ticks(1);
+    expect(cat_field("asks") == "play", "A bored cat asks to play");
+    x = cat_number("x");
+    tap(x, 42 + 70);
+    expect(cat_field("doing") == "yarn", "A tap on a bored cat brings the yarn");
+    cat_until_idle(directory, "played", 0);
+
+    // The display dims: it lies down and nothing moves; the light returns and it stretches.
+    cat_rest(1);
+    step(40);
+    std::string lying = cat_field("x");
+    cat_ticks(20);
+    expect(cat_field("doing") == "doze" && cat_field("x") == lying, "The cat lies still while the display is dimmed");
+    save_png(directory / "cat-doze.png");
+    cat_rest(0);
+    cat_ticks(1);
+    expect(cat_field("doing") == "stretch", "The cat gets up when the light returns");
+    cat_until_idle(directory, "stretch", 0);
+
+    // Settings > Cat.
+    open_settings();
+    expect_text("Cat");
+    save_png(directory / "settings.png");
+    tap_label("Cat");
+    expect(has_text(lv_screen_active(), "Needs attention") && has_text(lv_screen_active(), "Quiet") && has_text(lv_screen_active(), "White"),
+           "Settings has a page for the cat");
+    save_png(directory / "settings-cat.png");
+    cat_said = -1;
+    tap_label("Sounds");
+    expect(cat_volume() == CAT_NORMAL && cat_said == CAT_SAYS_MEOW && has_text(lv_screen_active(), "Normal"), "Sounds: Normal, and you hear it");
+    tap_label("Sounds");
+    cat_said = -1;
+    expect(cat_volume() == CAT_QUIET_OFF && has_text(lv_screen_active(), "Off"), "Sounds: Off");
+    tap_label("Sounds");
+    expect(cat_volume() == CAT_QUIET, "Sounds: Quiet again");
+    tap_label("Coat");
+    expect(cat_coat() == CAT_GINGER && has_text(lv_screen_active(), "Ginger"), "Coat: Ginger");
+    tap_label("Needs attention");
+    expect(!cat_needs_attention(), "Needs attention: Off");
+    tap_label("Needs attention");
+    tap_label("Name");
+    expect(keyboard_is_open() && has_text(lv_screen_active(), "The cat's name"), "The name is typed on the keyboard");
+    tap_key(KEYBOARD_SHIFT);
+    for (const char *c = "mishka"; *c; ++c) tap_key(uint8_t(*c));
+    tap_label("Save");
+    expect(!keyboard_is_open() && std::string(cat_name()) == "Mishka" && has_text(lv_screen_active(), "Mishka"), "The cat has a name");
+    save_png(directory / "settings-cat-named.png");
+    tap_label("<");
+    expect(has_text(lv_screen_active(), "PIN lock") && has_text(lv_screen_active(), "Brightness"), "Back from the Cat page is Settings");
+    tap_label("<");
+    expect_text("Daylight");
+    // Back from Settings is Home's last page; the Power key twice is the first, where the cat is.
+    press_system_key();
+    press_system_key();
+    expect(cat_field("shown") == "1", "The cat is on the first Home page");
+    cat_ticks(4);
+    save_png(directory / "cat-ginger.png");
+    expect(cat_do("lonely"), "lonely");
+    for (int i = 0; i < 300 && !*toast_text(); ++i) cat_ticks(1);
+    expect(std::string(toast_text()) == "Mishka wants company", "It asks by its name");
+    x = std::stoi(cat_field("x"));
+    tap(x, 42 + 70);
+    cat_until_idle(directory, "company", 0);
+    // Blue, for the picture; then off: nothing of it is left and nothing runs.
+    cat_set_coat(CAT_BLUE);
+    cat_ticks(2);
+    save_png(directory / "cat-blue.png");
+    open_settings();
+    tap_label("Cat");
+    tap(160, 62); // the first row: the page's title is "Cat" too
+    expect(!cat_enabled(), "Cat: Off");
+    save_png(directory / "settings-cat-off.png");
+    tap_label("<");
+    tap_label("<");
+    press_system_key();
+    press_system_key();
+    expect_text("Daylight");
+    expect(cat_field("on") == "0" && cat_field("shown") == "0" && !cat_do("swish"), "With the cat off nothing of it is on the page");
+    tap(188, 42 + 70);
+    expect(has_text(lv_screen_active(), "Set time"), "Without the cat its place opens the Clock");
+    tap_label("<");
+    save_png(directory / "home-no-cat.png");
+    // Back as it was for the checks that follow.
+    cat_set_enabled(true);
+    cat_set_coat(CAT_WHITE);
+    cat_set_name("");
+    cat_set_voice(nullptr);
+    model.view.focus_state = focus_before;
+    press_system_key();
+    press_system_key();
+    expect_text("Daylight");
+    expect(cat_field("shown") == "1", "Switched on again, the cat is back on its page");
+    std::puts("Cat passed: twelve activities, touches, asking, quiet in Focus, the dimmed display, and its settings.");
+}
+
 // A PIN to open the device: set in Settings, asked by the lock screen.
 void test_lock(const std::filesystem::path &directory)
 {
@@ -1764,6 +1975,7 @@ void screenshots(const std::filesystem::path &directory)
     test_notices(directory);
     test_letters(directory);
     test_lock(directory);
+    test_cat(directory);
     inspect_editors(directory);
     utility_workflows();
     bluetooth_workflow(directory);

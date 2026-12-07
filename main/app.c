@@ -1,4 +1,6 @@
 #include "board.h"
+#include "cat_voice.h"
+#include "cat.h"
 #include "update.h"
 #include "toast.h"
 #include "crashlog.h"
@@ -80,6 +82,13 @@ static void update_clock(uint64_t now, bool force)
         model.view.minute = epoch / 60 % 60;
         model.view.second = epoch % 60;
     }
+}
+
+/* The cat's sounds are made on the audio worker; one is dropped when the
+   speaker is busy with something else. */
+static void cat_speaks(cat_says_t sound, cat_volume_t volume)
+{
+    memos_short_sound(cat_voice_block, cat_voice_request(sound, volume));
 }
 
 static void on_touch(action_t action)
@@ -214,6 +223,7 @@ void app_main(void)
         board_display_unlock();
     }
     memos_init();
+    cat_set_voice(cat_speaks);
     peripherals = board_detect_peripherals();
 #if DAYLIGHT_STAGE >= 3
     guest_service_init();
@@ -301,6 +311,7 @@ void app_main(void)
                 /* With a PIN set, a display that went dark comes back locked. */
                 ui_lock();
             }
+            cat_rest(want == SCREEN_LIT ? 0 : want == SCREEN_DIM ? 1 : 2);
             ui_render(&model.view);
             board_display_unlock();
             standby_show(want, model.view.brightness);

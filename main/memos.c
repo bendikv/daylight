@@ -3,6 +3,7 @@
 #include "settings.h"
 #include "board.h"
 
+#include <stdatomic.h>
 #include <dirent.h>
 #include <errno.h>
 #include <math.h>
@@ -34,7 +35,7 @@
 #define MAX_BYTES (60u * RATE * sizeof(int16_t))
 #define LAST_NUMBER 9999999
 
-enum { SCAN = 1, RECORD = 2, PLAY = 4, CHIME = 8, BROWSE = 16, DELETE_NOTE = 32, AUDIO_TEST = 64, FLUSH = 128, STREAM = 256, LATEST = 512 };
+enum { SCAN = 1, RECORD = 2, PLAY = 4, CHIME = 8, BROWSE = 16, DELETE_NOTE = 32, AUDIO_TEST = 64, FLUSH = 128, STREAM = 256, LATEST = 512, SHORT = 1024 };
 static TaskHandle_t worker;
 static portMUX_TYPE guard = portMUX_INITIALIZER_UNLOCKED;
 static enum { OPEN, DRAINING, DRAINED, FLUSH_FAILED } shutdown_state;
@@ -284,6 +285,26 @@ static bool request_short_audio(unsigned command)
 }
 
 void memos_chime(void) { request_short_audio(CHIME); }
+
+static size_t (*short_block)(int16_t *, size_t, bool, int);
+static int short_request;
+static atomic_uint short_played;
+unsigned memos_short_sounds(void) { return atomic_load(&short_played); }
+bool memos_short_sound(size_t (*block)(int16_t *, size_t, bool, int), int request)
+{
+    if (!worker || !block) return false;
+    portENTER_CRITICAL(&guard);
+    bool accepted = shutdown_state == OPEN && state == MEMO_IDLE && !delete_target && !short_audio_busy;
+    if (accepted) {
+        short_audio_busy = true;
+        short_block = block;
+        short_request = request;
+        pending_commands |= SHORT;
+    }
+    portEXIT_CRITICAL(&guard);
+    if (accepted) xTaskNotify(worker, SHORT, eSetBits);
+    return accepted;
+}
 
 void memos_test_audio(void)
 {
@@ -558,6 +579,25 @@ static bool completion_chime(void)
             samples[i] = (int16_t)(6000.0f * envelope * sinf(j * hz * 6.2831853f / RATE));
         }
         ok = write_mono(samples, BLOCK);
+    }
+    return close_speaker(ok) && ok;
+}
+
+/* A sound of a few seconds at most, made block by block by whoever asked. */
+static bool short_sound(void)
+{
+    portENTER_CRITICAL(&guard);
+    size_t (*block)(int16_t *, size_t, bool, int) = short_block;
+    int request = short_request;
+    portEXIT_CRITICAL(&guard);
+    if (!block || !open_audio(false)) return false;
+    if (!amp_ready) { close_speaker(false); return false; }
+    bool ok = true;
+    size_t made = block(samples, BLOCK, true, request);
+    for (int blocks = 0; made && ok && blocks < 250; ++blocks) {
+        if (made < BLOCK) memset(samples + made, 0, (BLOCK - made) * sizeof(samples[0]));
+        ok = write_mono(samples, BLOCK);
+        made = made < BLOCK ? 0 : block(samples, BLOCK, false, request);
     }
     return close_speaker(ok) && ok;
 }
@@ -1092,9 +1132,10 @@ static void audio_task(void *arg)
             state = MEMO_IDLE;
             portEXIT_CRITICAL(&guard);
         }
-        if (commands & (AUDIO_TEST | CHIME)) {
+        if (commands & (AUDIO_TEST | CHIME | SHORT)) {
             if (commands & AUDIO_TEST) test_audio_paths();
-            else completion_chime();
+            else if (commands & CHIME) completion_chime();
+            else if (short_sound()) atomic_fetch_add(&short_played, 1);
             portENTER_CRITICAL(&guard);
             short_audio_busy = false;
             portEXIT_CRITICAL(&guard);

@@ -26,6 +26,8 @@
 #include "organizer.h"
 #include "keyboard.h"
 #include "lock.h"
+#include "cat.h"
+#include "cat_voice.h"
 #include "status_icons.h"
 #include "ui.h"
 #include "board.h"
@@ -198,6 +200,50 @@ static void interpret(const char *line)
         if (answer == LOCK_RIGHT) puts("DL LOCK open");
         else if (lock_wait_s()) printf("DL ERR wrong PIN: wait %u s\n", lock_wait_s());
         else puts("DL ERR wrong PIN");
+        return;
+    }
+    if (!strncmp(line, "cat say ", 8)) {
+        /* One of the cat's sounds now, to hear it: meow trill purr sneeze crunch
+           scratch. played=1 when the speaker took it to the end. */
+        unsigned before = memos_short_sounds();
+        bool ok = board_display_lock(2000);
+        if (ok) {
+            ok = cat_say(line + 8);
+            board_display_unlock();
+        }
+        for (int i = 0; ok && i < 50 && memos_short_sounds() == before; ++i) vTaskDelay(pdMS_TO_TICKS(100));
+        if (ok) printf("DL CAT said=%s played=%d\n", line + 8, memos_short_sounds() != before);
+        else puts("DL ERR Not one of the cat's sounds, or the display is busy");
+        return;
+    }
+    if (!strcmp(line, "cat") || !strncmp(line, "cat do ", 7)) {
+        /* "cat": how the cat on the clock card is. "cat do NAME": an activity
+           (swish wash tummy eat poop claws peek sneeze rub sleep yarn down),
+           or hungry, bored, lonely to make it ask. */
+        char msg[260] = "Display busy";
+        bool ok = board_display_lock(2000);
+        if (ok) {
+            ok = !line[3] || cat_do(line + 7);
+            if (ok) cat_report(msg, sizeof(msg));
+            else snprintf(msg, sizeof(msg), "The cat is off or dozing, or does not know that");
+            board_display_unlock();
+        }
+        printf("DL %s %s\n", ok ? "CAT" : "ERR", msg);
+        return;
+    }
+    if (!strcmp(line, "check cat")) {
+        /* Its rules and its sounds, then on the first Home page: a tap through
+           the touch path pets it, a touch beside it is the clock's, and how
+           long its frames take. Its needs are put back; nothing is written. */
+        char msg[200] = "Display busy", voice[80] = "";
+        bool ok = cat_voice_selftest(voice, sizeof(voice));
+        if (!ok) snprintf(msg, sizeof(msg), "%s", voice);
+        if (ok && (ok = board_display_lock(2000))) {
+            ok = cat_selftest(msg, sizeof(msg));
+            if (ok) ok = ui_check_launch(1) && cat_devicecheck(msg, sizeof(msg));
+            board_display_unlock();
+        }
+        printf("DL CHECK %s %s\n", ok ? "ok" : "failed", msg);
         return;
     }
     if (!strcmp(line, "check lock hold")) {

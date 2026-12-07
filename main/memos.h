@@ -10,6 +10,13 @@ void memos_play(void);
 void memos_stop(void);
 void memos_rescan(void);
 void memos_chime(void);
+// A sound of at most five seconds made by block, 22.05 kHz mono, on the audio
+// worker: block fills out and returns how many samples it made; fewer than
+// capacity ends the sound. first is true on the first call. False, and nothing
+// plays, while a note is recorded or played or another short sound is on.
+bool memos_short_sound(size_t (*block)(int16_t *out, size_t capacity, bool first, int request), int request);
+// How many of them the speaker has taken to the end.
+unsigned memos_short_sounds(void);
 void memos_test_audio(void);
 void memos_set_volume(int percent);
 // Foreground instruments use the same exclusive codec worker, 22.05 kHz mono.

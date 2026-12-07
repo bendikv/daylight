@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "cat.h"
 #include "lock.h"
 #include "worker.h"
 #ifdef ESP_PLATFORM
@@ -48,7 +49,8 @@ enum {
     NAV_SYSTEM, NAV_SWITCHER, NAV_RESTART, NAV_POWER_OFF, NAV_CANCEL_POWER, NAV_CONFIRM_POWER, NAV_LIBRARY, NAV_ALARM_ALTERNATE, NAV_TYPE_TIME,
     NAV_TIME_CANCEL, NAV_TIME_APPLY, NAV_TIME_DELETE, NAV_KEEP_EDITS, NAV_DISCARD_EDITS,
     NAV_RECENT, NAV_RECENT_FIRST, NAV_RECENT_LAST = NAV_RECENT_FIRST + 3, NAV_DIGIT_0, NAV_CLOCK_SYNC = NAV_DIGIT_0 + 10, NAV_BRIGHT_LEVELS, NAV_BRIGHT_CANCEL, NAV_BRIGHT_20,
-    NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO, NAV_PIN, NAV_LOCK
+    NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO, NAV_PIN, NAV_LOCK,
+    NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME
 };
 
 /* The pages the shell draws itself, by Library number. Every other app
@@ -86,6 +88,7 @@ static struct {
     int status_x, glint_phase;
     uint32_t glint_tick;
     bool loaded, awaiting_clock_save, power_wide;
+    bool cat_page; /* Settings is showing its Cat page */
     uint32_t focus_reset_tick;
     bool reset_armed, time_edited;
     int discard_route;
@@ -113,6 +116,7 @@ static void brightness_levels(void);
 static void confirm_power(action_t action);
 static void confirm_discard(int route);
 static void ask_pin(void);
+static void ask_cat_name(void);
 
 static lv_color_t colour(int rgb)
 {
@@ -236,6 +240,12 @@ static void activate(int id)
         case NAV_TYPE_TIME: open_time_pad(); return;
         case NAV_BRIGHT_LEVELS: brightness_levels(); return;
         case NAV_PIN: ask_pin(); return;
+        case NAV_CAT: ui.cat_page = true; break;
+        case NAV_CAT_ON: cat_set_enabled(!cat_enabled()); break;
+        case NAV_CAT_NEEDS: cat_set_needs_attention(!cat_needs_attention()); break;
+        case NAV_CAT_SOUNDS: cat_set_volume((cat_volume_t)((cat_volume() + 1) % (CAT_NORMAL + 1))); break;
+        case NAV_CAT_COAT: cat_set_coat((cat_coat_t)((cat_coat() + 1) % CAT_COATS)); break;
+        case NAV_CAT_NAME: ask_cat_name(); return;
         case NAV_LOCK:
             close_controls();
             ui_lock();
@@ -292,6 +302,10 @@ static void activate(int id)
                 open_drawer();
                 return;
             }
+            if(ui.page == SETTINGS && ui.cat_page) { /* from the Cat page back to Settings */
+                ui.cat_page = false;
+                break;
+            }
             if(ui.from_finder) {
                 ui.from_finder = false;
                 ui.active_id = APP_FINDER;
@@ -334,7 +348,10 @@ static void activate(int id)
             ui.dispatch(ACT_ALARM_EDIT);
             ui.page = ALARM;
             break;
-        case NAV_SETTINGS: ui.page = SETTINGS; break;
+        case NAV_SETTINGS:
+            ui.page = SETTINGS;
+            ui.cat_page = false;
+            break;
         case NAV_SUGGESTION:
             if(ui.view.focus_state == FOCUS_IDLE) ui.dispatch(ACT_RECOMMENDED);
             ui.page = FOCUS;
@@ -619,6 +636,7 @@ static void classic_home(lv_obj_t *page)
 {
     if(!page) {
         ui.tag = ui.value = ui.art = ui.glint = ui.caption = ui.secondary = NULL;
+        cat_attach(NULL);
         return;
     }
     lv_obj_t *hero = box(page, 12, 2, 296, 84, KIT_ROYAL, 1);
@@ -645,6 +663,8 @@ static void classic_home(lv_obj_t *page)
     button(page, 164, 134, 144, 36, KIT_DEEP, KIT_PAPER, "Voice notes", NAV_NOTES, NULL);
     ui.artwork_state = -1;
     if(ui.loaded) home_values();
+    /* The cat lives on this page, in front of everything on it (cat.h). */
+    cat_attach(page);
 }
 
 #if DAYLIGHT_STAGE >= 4
@@ -878,8 +898,44 @@ static void ask_pin(void)
                   .accept = on ? "Turn off" : "Next", .limit = LOCK_PIN_MOST, .kind = KEYS_DIGITS, .secret = true,
                   .done = pin_typed, .context = (void *)(intptr_t)(on ? 0 : 1)});
 }
+/* Settings > Cat: five rows, each changed by a tap. */
+static void cat_named(const char *text, void *context)
+{
+    (void)context;
+    if(text) cat_set_name(text);
+    paint_page();
+}
+static void ask_cat_name(void)
+{
+    keyboard_open(ui.screen, &(keyboard_t){.title = "The cat's name", .value = cat_name(), .hint = "Shown when it asks for you",
+                  .accept = "Save", .limit = CAT_NAME_MOST, .done = cat_named});
+}
+static void cat_row(int n, const char *name, const char *value, int nav, bool live)
+{
+    lv_obj_t *row = box(ui.screen, 12, 45 + n * 39, 296, 35, KIT_PANEL, 10);
+    clickable(row, nav);
+    lv_obj_align(label(row, 0, 0, name, body_font, live ? KIT_PAPER : KIT_LINE), LV_ALIGN_LEFT_MID, 11, 0);
+    lv_obj_t *shown = kit_fitted(row, 0, 0, 150, value, body_font, live ? KIT_SKY : KIT_LINE);
+    lv_obj_set_style_text_align(shown, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(shown, LV_ALIGN_RIGHT_MID, -12, 0);
+}
+static void cat_settings(void)
+{
+    static const char *const volumes[] = {"Off", "Quiet", "Normal"}, *const coats[] = {"White", "Ginger", "Blue"};
+    bool on = cat_enabled();
+    page_header(ui.screen, (header_t){.title = "Cat"});
+    cat_row(0, "Cat", on ? "On" : "Off", NAV_CAT_ON, true);
+    cat_row(1, "Needs attention", cat_needs_attention() ? "On" : "Off", NAV_CAT_NEEDS, on);
+    cat_row(2, "Sounds", volumes[cat_volume()], NAV_CAT_SOUNDS, on);
+    cat_row(3, "Coat", coats[cat_coat()], NAV_CAT_COAT, on);
+    cat_row(4, "Name", cat_name()[0] ? cat_name() : "None", NAV_CAT_NAME, on);
+}
 static void settings_page(void)
 {
+    if(ui.cat_page) {
+        cat_settings();
+        return;
+    }
     page_header(ui.screen, (header_t){.title = "Settings", .action = {
         ACTION("System", KIT_PANEL, KIT_SKY, NAV_SYSTEM)}});
     lv_obj_t *light = box(ui.screen, 12, 45, 296, 47, KIT_PANEL, 10);
@@ -899,11 +955,16 @@ static void settings_page(void)
     ui.secondary = label(dimmer, 0, 0, "", body_font, KIT_SKY);
     lv_obj_align(ui.secondary, LV_ALIGN_RIGHT_MID, -12, 0);
 
-    lv_obj_t *pin = box(ui.screen, 12, 145, 296, 41, KIT_PANEL, 10);
+    lv_obj_t *pin = box(ui.screen, 12, 145, 144, 41, KIT_PANEL, 10);
     clickable(pin, NAV_PIN);
     label(pin, 11, 3, "PIN lock", body_font, KIT_PAPER);
-    label(pin, 11, 24, "ASKED AT START AND AFTER DISPLAY OFF", small_font, KIT_MUTED);
-    lv_obj_align(label(pin, 0, 0, lock_enabled() ? "On" : "Off", body_font, KIT_SKY), LV_ALIGN_RIGHT_MID, -12, 0);
+    label(pin, 11, 24, "START, DISPLAY OFF", small_font, KIT_MUTED);
+    lv_obj_align(label(pin, 0, 0, lock_enabled() ? "On" : "Off", body_font, KIT_SKY), LV_ALIGN_TOP_RIGHT, -10, 3);
+    lv_obj_t *pet = box(ui.screen, 164, 145, 144, 41, KIT_PANEL, 10);
+    clickable(pet, NAV_CAT);
+    label(pet, 11, 3, "Cat", body_font, KIT_PAPER);
+    label(pet, 11, 24, "ON THE CLOCK CARD >", small_font, KIT_MUTED);
+    lv_obj_align(label(pet, 0, 0, cat_enabled() ? "On" : "Off", body_font, KIT_SKY), LV_ALIGN_TOP_RIGHT, -10, 3);
 
     lv_obj_t *health = box(ui.screen, 12, 192, 296, 39, KIT_PANEL, 10);
     label(health, 11, 6, "POWER", small_font, KIT_MUTED);
@@ -1345,6 +1406,7 @@ static void render_values(void)
             }
             break;
         case SETTINGS:
+            if(ui.cat_page) break;
             disabled(ui.previous, v->brightness <= 20);
             disabled(ui.next, v->brightness >= 100);
             snprintf(buf, sizeof(buf), "%d%%", v->brightness);
@@ -1599,6 +1661,9 @@ void ui_render(const view_t *view)
     controls_values();
     alarm_alert();
     lock_refresh(view->clock_valid, view->hour, view->minute, measured ? power->battery_pct : -1);
+    cat_world(&(cat_world_t){.uptime_s = view->uptime_seconds, .clock_valid = view->clock_valid, .hour = view->hour, .minute = view->minute,
+                             .focus = view->focus_state == FOCUS_RUNNING, .alarm = view->alarm_ringing,
+                             .audio = view->memo_state != MEMO_IDLE});
     if(ui.page != HOME || !ui.glint || ui.controls || ui.drawer || ui.alarm_overlay || ui.delete_overlay) return;
     uint32_t idle = lv_display_get_inactive_time(NULL);
     if(ui.view.auto_dim && idle >= 60000) return;
