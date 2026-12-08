@@ -1,128 +1,122 @@
 #include "cat_voice.h"
+#include "cat_sounds.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define TAU 6.2831853f
+/* The peak of each sound beside the ceiling. A recording's peaks stand well
+   above the rest of it, so at the same peak these are no louder than a tone:
+   only the purr, the evenest of them, is held back a little. */
+static const float loudness[CAT_SOUNDS] = {1.0f, 1.0f, 0.9f, 1.0f, 1.0f, 1.0f};
+/* Positions in a take are counted in 65536ths of a recorded sample. A sound
+   left to itself is played up to a 25th faster or slower than recorded. */
+enum { ONE = 1 << 16, DRIFT = ONE / 25 };
 
-typedef struct { float b0, a1, a2, x1, x2, y1, y2; } band_t; /* a band-pass filter */
 static struct {
-    cat_says_t sound;
+    const cat_take_t *take;
     float gain;
-    uint32_t at, seed;
-    float phase;
-    band_t band;
+    uint64_t at;       /* where in the take the next sample out lies */
+    uint32_t step;     /* how far one sample out moves on */
+    uint32_t have;     /* recorded samples unpacked so far */
+    int before, after; /* the last two of them: the sample out lies between */
 } voice;
+static uint32_t chance = 0x1234567u;
+static uint8_t last_take[CAT_SOUNDS];
 
-/* How long each sound lasts, and how loud it is beside the others. */
-static const float seconds[CAT_SOUNDS] = {0.55f, 0.22f, 2.2f, 0.16f, 0.37f, 0.51f};
-static const float loudness[CAT_SOUNDS] = {0.9f, 0.6f, 0.6f, 1.0f, 0.7f, 0.5f};
-/* What brings each recipe's own peak to 1, measured by the self-test. */
-static const float levelled[CAT_SOUNDS] = {1.893f, 2.016f, 2.290f, 1.267f, 1.279f, 1.290f};
-
-static void tune(band_t *band, float hz, float q)
+/* One sample of G.711 mu-law. */
+static int unpack(uint8_t byte)
 {
-    float w = TAU * hz / CAT_VOICE_RATE, alpha = sinf(w) / (2 * q), a0 = 1 + alpha;
-    band->b0 = alpha / a0;
-    band->a1 = -2 * cosf(w) / a0;
-    band->a2 = (1 - alpha) / a0;
+    byte = (uint8_t)~byte;
+    int value = ((((byte & 0x0F) << 3) + 0x84) << ((byte & 0x70) >> 4)) - 0x84;
+    return byte & 0x80 ? -value : value;
 }
-static float through(band_t *band, float x)
+int cat_voice_takes(cat_says_t sound)
 {
-    float y = band->b0 * (x - band->x2) - band->a1 * band->y1 - band->a2 * band->y2;
-    band->x2 = band->x1;
-    band->x1 = x;
-    band->y2 = band->y1;
-    band->y1 = y;
-    return y;
-}
-static float noise(void)
-{
-    voice.seed = voice.seed * 1664525u + 1013904223u;
-    return (int32_t)(voice.seed >> 8 & 0xFFFF) / 32768.0f - 1;
-}
-static float between(float a, float b, float part)
-{
-    return a + (b - a) * (part < 0 ? 0 : part > 1 ? 1 : part);
-}
-/* A voiced call: a buzz that rises and falls, through a mouth that opens and closes. */
-static float call(float t, float length, float from, float peak, float to)
-{
-    float part = t / length;
-    float hz = part < 0.35f ? between(from, peak, part / 0.35f) : between(peak, to, (part - 0.35f) / 0.65f);
-    voice.phase += hz / CAT_VOICE_RATE;
-    voice.phase -= floorf(voice.phase);
-    if (voice.at % 32 == 0)
-        tune(&voice.band, part < 0.4f ? between(900, 1900, part / 0.4f) : between(1900, 1100, (part - 0.4f) / 0.6f), 3);
-    float loud = t < 0.05f ? t / 0.05f : part < 0.7f ? between(1, 0.7f, (t - 0.05f) / (0.7f * length - 0.05f)) : between(0.7f, 0, (part - 0.7f) / 0.3f);
-    return through(&voice.band, 2 * voice.phase - 1) * loud;
-}
-/* count short bursts of hiss, one every gap seconds, each fading over burst seconds. */
-static float bursts(float t, int count, float gap, float burst, float hz)
-{
-    if (voice.at == 0) tune(&voice.band, hz, 1.2f);
-    int which = gap > 0 ? (int)(t / gap) : 0;
-    float into = t - which * gap, hiss = through(&voice.band, noise());
-    return which < count && into < burst ? hiss * (1 - into / burst) : 0;
-}
-static float sample(float t)
-{
-    switch (voice.sound) {
-    case CAT_SAYS_MEOW: return call(t, seconds[CAT_SAYS_MEOW], 520, 780, 430);
-    case CAT_SAYS_TRILL: return call(t, seconds[CAT_SAYS_TRILL], 600, 900, 820);
-    case CAT_SAYS_PURR: { /* a low rattle, 24 beats a second, fading in and out */
-        if (voice.at == 0) tune(&voice.band, 420, 1.0f);
-        float beat = t * 24 - floorf(t * 24), edge = fminf(1, fminf(t / 0.25f, (seconds[CAT_SAYS_PURR] - t) / 0.4f));
-        return through(&voice.band, noise()) * (1 - beat) * (1 - beat) * edge;
-    }
-    case CAT_SAYS_SNEEZE: return bursts(t, 1, 0, 0.16f, 3200);
-    case CAT_SAYS_CRUNCH: return bursts(t, 3, 0.16f, 0.05f, 1800);
-    case CAT_SAYS_SCRATCH: return bursts(t, 4, 0.14f, 0.09f, 2600);
-    default: return 0;
-    }
+    return (int)sound < CAT_SOUNDS ? cat_take_first[sound + 1] - cat_take_first[sound] : 0;
 }
 size_t cat_voice_block(int16_t *out, size_t capacity, bool first, int request)
 {
     if (first) {
+        int sound = request & 0xFF, volume = request >> 8 & 0xFF, named = request >> 16 & 0xFF;
+        if (sound >= CAT_SOUNDS) sound = CAT_SAYS_TRILL;
+        int count = cat_voice_takes((cat_says_t)sound), which = 0;
         memset(&voice, 0, sizeof(voice));
-        int sound = request & 0xFF, volume = request >> 8;
-        voice.sound = (cat_says_t)(sound < CAT_SOUNDS ? sound : CAT_SAYS_TRILL);
-        voice.gain = loudness[voice.sound] * levelled[voice.sound] * (volume >= CAT_NORMAL ? CAT_VOICE_CEILING : CAT_VOICE_CEILING / 4);
-        voice.seed = 0x1234567u;
+        voice.step = ONE;
+        if (named) which = (named - 1) % count;
+        else {
+            chance = chance * 1664525u + 1013904223u;
+            if (count > 1) which = (int)((last_take[sound] + 1 + (chance >> 24) % (uint32_t)(count - 1)) % (uint32_t)count);
+            last_take[sound] = (uint8_t)which;
+            voice.step = ONE - DRIFT + (chance >> 8) % (2 * DRIFT + 1);
+        }
+        voice.take = &cat_takes[cat_take_first[sound] + which];
+        voice.gain = loudness[sound] * (volume >= CAT_NORMAL ? CAT_VOICE_CEILING : CAT_VOICE_CEILING / 4) / voice.take->peak;
     }
-    uint32_t end = (uint32_t)(seconds[voice.sound] * CAT_VOICE_RATE);
+    if (!voice.take) return 0;
     size_t made = 0;
-    for (; made < capacity && voice.at < end; ++made, ++voice.at) {
-        float value = sample((float)voice.at / CAT_VOICE_RATE) * voice.gain;
+    for (; made < capacity; ++made, voice.at += voice.step) {
+        uint32_t whole = (uint32_t)(voice.at >> 16);
+        if (whole >= voice.take->samples) break;
+        while (voice.have < whole + 2) {
+            voice.before = voice.after;
+            voice.after = voice.have < voice.take->samples ? unpack(voice.take->data[voice.have]) : 0;
+            ++voice.have;
+        }
+        float value = (voice.before + (voice.after - voice.before) * (float)(voice.at & (ONE - 1)) / ONE) * voice.gain;
         if (value > CAT_VOICE_CEILING) value = CAT_VOICE_CEILING;
         if (value < -CAT_VOICE_CEILING) value = -CAT_VOICE_CEILING;
-        out[made] = (int16_t)value;
+        out[made] = (int16_t)lrintf(value);
     }
     return made;
 }
-bool cat_voice_selftest(char *message, size_t capacity)
+
+/* Plays one request to its end: how many samples, and the loudest. */
+static size_t play(int request, int *peak)
 {
     int16_t block[441];
+    size_t total = 0;
+    *peak = 0;
+    for (size_t made = cat_voice_block(block, 441, true, request); made; made = cat_voice_block(block, 441, false, 0)) {
+        for (size_t n = 0; n < made; ++n)
+            if (abs(block[n]) > *peak) *peak = abs(block[n]);
+        if ((total += made) > 5 * CAT_VOICE_RATE) break;
+    }
+    return total;
+}
+bool cat_voice_selftest(char *message, size_t capacity)
+{
     for (int sound = 0; sound < CAT_SOUNDS; ++sound) {
-        int peaks[2] = {0, 0};
-        size_t total = 0;
-        for (int volume = CAT_QUIET; volume <= CAT_NORMAL; ++volume) {
-            total = 0;
-            for (size_t made = cat_voice_block(block, 441, true, cat_voice_request((cat_says_t)sound, (cat_volume_t)volume)); made;
-                 made = cat_voice_block(block, 441, false, 0)) {
-                for (size_t n = 0; n < made; ++n)
-                    if (abs(block[n]) > peaks[volume - CAT_QUIET]) peaks[volume - CAT_QUIET] = abs(block[n]);
-                if ((total += made) > 3 * CAT_VOICE_RATE) break;
-            }
-        }
-        int wanted = (int)(loudness[sound] * CAT_VOICE_CEILING);
-        if (total != (size_t)(seconds[sound] * CAT_VOICE_RATE) || peaks[1] > CAT_VOICE_CEILING || abs(peaks[1] - wanted) > wanted / 8 ||
-            abs(peaks[0] * 4 - peaks[1]) > peaks[1] / 16 + 8) {
-            snprintf(message, capacity, "Sound %d: %u samples, peaks %d and %d, wanted %d", sound, (unsigned)total, peaks[0], peaks[1], wanted);
+        int count = cat_voice_takes((cat_says_t)sound), wanted = (int)(loudness[sound] * CAT_VOICE_CEILING), peaks[2];
+        if (count < 1) {
+            snprintf(message, capacity, "Sound %d has no take", sound);
             return false;
         }
+        for (int take = 0; take < count; ++take) {
+            uint32_t samples = cat_takes[cat_take_first[sound] + take].samples;
+            size_t quiet = play(cat_voice_request_take((cat_says_t)sound, CAT_QUIET, take), &peaks[0]);
+            size_t total = play(cat_voice_request_take((cat_says_t)sound, CAT_NORMAL, take), &peaks[1]);
+            if (total != samples || quiet != samples || total > 3 * CAT_VOICE_RATE || peaks[1] > CAT_VOICE_CEILING ||
+                abs(peaks[1] - wanted) > wanted / 8 || abs(peaks[0] * 4 - peaks[1]) > peaks[1] / 16 + 8) {
+                snprintf(message, capacity, "Sound %d take %d: %u samples of %u, peaks %d and %d, wanted %d", sound, take, (unsigned)total,
+                         (unsigned)samples, peaks[0], peaks[1], wanted);
+                return false;
+            }
+        }
+        /* Left to itself: another take each time, a little faster or slower, and still under the ceiling. */
+        const cat_take_t *before = NULL;
+        for (int n = 0; n < 8; ++n) {
+            size_t total = play(cat_voice_request((cat_says_t)sound, CAT_NORMAL), &peaks[1]);
+            uint64_t length = (uint64_t)voice.take->samples * ONE;
+            if ((count > 1 && voice.take == before) || total < length / (ONE + DRIFT) || total > length / (ONE - DRIFT) + 1 ||
+                peaks[1] > CAT_VOICE_CEILING || peaks[1] < wanted / 2) {
+                snprintf(message, capacity, "Sound %d by itself: %u samples of %u, peak %d, the same take twice %d", sound, (unsigned)total,
+                         (unsigned)voice.take->samples, peaks[1], voice.take == before);
+                return false;
+            }
+            before = voice.take;
+        }
     }
-    snprintf(message, capacity, "cat sounds=%d ceiling=%d", CAT_SOUNDS, CAT_VOICE_CEILING);
+    snprintf(message, capacity, "cat sounds=%d takes=%d ceiling=%d", CAT_SOUNDS, CAT_TAKES, CAT_VOICE_CEILING);
     return true;
 }
