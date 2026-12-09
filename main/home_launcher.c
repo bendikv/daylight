@@ -72,7 +72,7 @@ static struct {
     bool armed, dragging, animating;
     struct { int x; uint32_t tick; } trail[4];
     void (*classic)(lv_obj_t *);
-    bool (*held)(lv_point_t); /* the first scenic page's own use of a held finger */
+    bool (*held)(lv_point_t); /* the first page's own use of a held finger */
     lv_indev_t *pointer;
     uint32_t child_count;
     lv_point_t start;
@@ -837,8 +837,10 @@ static void follow(lv_point_t point,bool pressed)
                 ui_cancel_touch();
                 if(lv_indev_get_state(home.pointer)==LV_INDEV_STATE_PRESSED)lv_indev_wait_release(home.pointer);
                 if(home.pressed && lv_obj_is_valid(home.pressed))lv_obj_remove_state(home.pressed,LV_STATE_PRESSED);
-                if(scenic()){if(!(home.held && !home.page && home.held(home.start)))command(OPEN_STYLE);}
-                else home_launcher_edit();
+                if(!(home.held && !home.page && home.held(home.start))) {
+                    if(scenic())command(OPEN_STYLE);
+                    else home_launcher_edit();
+                }
             }
             return;
         }

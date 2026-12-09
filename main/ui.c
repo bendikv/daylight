@@ -757,7 +757,7 @@ static void classic_home(lv_obj_t *page)
 /* The five apps along the foot of the page, by Library number. */
 static const uint8_t dock_apps[] = {13, 51, 31, 12, 21};
 static const cat_place_t on_the_ground = {.floor = HOME_SCENE_TALL - 3, .ground = HOME_SCENE_TALL - 3, .left = 14, .right = 306, .home_x = 262, .rub_x = 70,
-                                          .pile_x = 296, .bowl_x = 190, .tall = HOME_SCENE_TALL};
+                                          .pile_x = 296, .bowl_x = 190, .tall = HOME_SCENE_TALL, .around = 16};
 static void horizon_values(void);
 static void duration(char *out, size_t size, int seconds);
 static lv_obj_t *touch_zone(lv_obj_t *parent, int x, int y, int w, int h, int id)
@@ -835,11 +835,13 @@ static void horizon_values(void)
     else cat_sky(0, 0, 0, NULL);
 }
 static void open_docked(int place) { resume_or_open(dock_apps[place]); }
-/* A finger held on the sun or the moon sends the cat up to it. */
-static bool held_on_horizon(lv_point_t at)
+/* A finger held on the cat is a hand on the cat, in either Home. Held on the
+   sun or the moon it sends the cat up there. */
+static bool held_on_home(lv_point_t at)
 {
-    enum { AROUND = 12 }; /* a finger is wider than the disc */
+    enum { AROUND = 26 }; /* a fingertip is some 60 pixels across, three times the disc's radius */
     int x, y, radius;
+    if(cat_held(at.x, at.y)) return true;
     if(!ui.horizon || !ui.scene || lv_obj_has_flag(ui.scene, LV_OBJ_FLAG_HIDDEN) || !home_scene_light(&x, &y, &radius)) return false;
     int dx = at.x - x, dy = at.y - y;
     return dx * dx + dy * dy <= (radius + AROUND) * (radius + AROUND) && cat_to_the_sky();
@@ -884,7 +886,7 @@ static void home_page(void)
     bool scenic = home_launcher_scenic();
     if(scenic) scenic_status();
     else home_header();
-    home_launcher_on_hold(held_on_horizon);
+    home_launcher_on_hold(held_on_home);
     home_launcher_open(ui.screen, open_home_tile, paint_page, &ui.view, scenic ? horizon_home : classic_home);
     /* The icons lie over the pages that slide beneath them. */
     if(scenic) lv_obj_move_foreground(ui.status_zone);

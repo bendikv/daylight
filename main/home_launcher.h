@@ -23,9 +23,9 @@ unsigned home_launcher_page(void);
 bool home_launcher_set_style(int style);
 /* True when Home is to be drawn scenic now: that style, and its pages showing. */
 bool home_launcher_scenic(void);
-/* A finger held on a scenic page opens the choice of Home, unless it is the
-   first page and held takes it: true when the finger at that point was for
-   something on the page. */
+/* A finger held on a page opens the choice of Home or, in Cards, the editor,
+   unless it is the first page and held takes it: true when the finger at
+   that point was for something on the page. */
 void home_launcher_on_hold(bool (*held)(lv_point_t point));
 /* The checks were written for the cards: they see those whatever is kept. */
 void home_launcher_cards_only(bool on);

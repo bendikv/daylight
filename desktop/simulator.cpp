@@ -1181,6 +1181,7 @@ void test_in_place()
 }
 
 // A stroke from the left edge goes Back; a finger resting on Home opens its editor.
+int cat_number(const char *name);
 void test_gestures(const std::filesystem::path &directory)
 {
     auto shows=[](const char *text){return has_text(lv_screen_active(),text);};
@@ -1234,12 +1235,14 @@ void test_gestures(const std::filesystem::path &directory)
     leave_program(3);
 
     // A finger resting on a Home page opens that page for editing, and launches nothing.
+    // Not on the cat, wherever it has got to: a finger resting on the cat is the cat's.
     expect_text("Daylight");
-    move_finger(160,120,30);
+    int rest = cat_number("x") > 160 ? 70 : 250;
+    move_finger(rest,120,30);
     expect(!shows("Edit page 1 / 3"),"Under half a second is still a tap in the making");
-    move_finger(161,121,16);
+    move_finger(rest+1,121,16);
     expect(shows("Edit page 1 / 3"),"Holding a Home page opens its editor");
-    lift_finger(161,121);step(60);
+    lift_finger(rest+1,121);step(60);
     expect(shows("Edit page 1 / 3"),"Lifting the finger presses nothing in the editor");
     tap_label("Cancel");expect_text("Daylight");
     std::puts("Gestures passed: edge stroke goes Back, short or returned strokes do not, lists and keys keep theirs, hold edits Home.");
@@ -2429,11 +2432,33 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect(home_launcher_page() == 3, "A stroke taken back leaves the page");
     while (home_launcher_page()) drag(60, 260, 120);
 
-    // A finger held on the sun sends the cat up to it, seen from behind: up, paw over paw, down again
-    // with its claws in the disc, and the marks stay a while.
+    // The cat is smaller than a fingertip: a tap a little beside it or over its head is still the cat's,
+    // and so is a finger that rests on it, which is not a question about Home.
     at_time(15, 0);
+    for (int side = -1; side <= 1; ++side) {
+        expect(cat_do("swish"), "The cat sits and swishes its tail");
+        int cx = cat_number("x"), cy = cat_number("y");
+        if (side) tap(cx + side * 42, cy - 20);
+        else tap(cx, cy - 60);
+        expect(cat_field("doing") == "petted", "A tap near the cat pets it");
+        cat_ticks(40);
+    }
+    expect(cat_do("swish"), "The cat swishes again");
+    tap(cat_number("x") - 60, cat_number("y") - 20);
+    expect(cat_field("doing") == "swish", "A tap well away from the cat is not the cat's");
+    hold_finger(cat_number("x") + 20, cat_number("y") - 24, 800);
+    expect(cat_field("doing") == "petted", "A finger resting on the cat pets it");
+    expect(home_launcher_scenic() && !has_text(lv_screen_active(), "Home style"), "A finger resting on the cat is not a question about Home");
+    cat_ticks(40);
+
+    // A finger held on the sun, or near it, sends the cat up to it, seen from behind: up, paw over paw,
+    // down again with its claws in the disc, and the marks stay a while.
     expect(home_scene_light(&x, &y, &radius), "The afternoon sun is within reach");
-    hold_finger(x + 6, y - 4, 800);
+    hold_finger(x + radius + 60, y, 800);
+    expect_text("Home style");
+    tap(160, 215);
+    expect(home_launcher_scenic() && cat_field("doing") != "sky", "A finger held well away from the sun asks about Home");
+    hold_finger(x + radius + 20, y - 8, 800);
     expect(home_launcher_scenic() && !has_text(lv_screen_active(), "Home style"), "A finger held on the sun is not a question about Home");
     expect(cat_field("doing") == "sky", "The cat goes for the sun it was shown");
     bool marked = false;
@@ -2470,7 +2495,7 @@ void test_scenic_home(const std::filesystem::path &directory)
 
     // A finger held on a page asks which Home; the cards have the same question on their last page.
     at_time(9, 41);
-    hold_finger(160, 130, 800);
+    hold_finger(160, 114, 800); // above the cat's reach, wherever it is
     expect_text("Home style");
     expect_text("Scenic");
     expect_text("Cards");

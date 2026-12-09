@@ -831,13 +831,15 @@ static void tick(void)
 /* ---- touch ---- */
 static bool on_pile(int x, int y)
 {
-    return cat.pile >= 0 && abs(x - (int)cat.things[cat.pile].x) < U(14) && y > FLOOR - U(22) && y < FLOOR + 6;
+    return cat.pile >= 0 && abs(x - (int)cat.things[cat.pile].x) < U(14) + place.around && y > FLOOR - U(22) - place.around && y < FLOOR + 6;
 }
 static bool on_cat(int x, int y)
 {
-    /* The frame it is drawn in, no wider: the time beside it stays the clock's. */
-    int reach = cat.act == A_ASK && cat.mark >= 0 ? U(48) : CAT_ART_H * CELL; /* the "!" over its head is the cat too */
-    return !cat.hidden && fabsf(x - cat.x) <= CAT_ART_W * CELL / 2 && y <= cat.y + 4 && y >= cat.y - reach;
+    /* The frame it is drawn in, and no wider on the clock card, where the time beside it stays the clock's.
+       On open ground a finger is wider than the cat, and what is near it counts. */
+    int tall = cat.act == A_ASK && cat.mark >= 0 ? U(48) : CAT_ART_H * CELL; /* the "!" over its head is the cat too */
+    return !cat.hidden && fabsf(x - cat.x) <= CAT_ART_W * CELL / 2 + place.around && y <= cat.y + 4 + place.around &&
+           y >= cat.y - tall - place.around;
 }
 /* A touch at (x, y) on the page; true when it was the cat's. */
 static bool touched(int x, int y)
@@ -1005,6 +1007,17 @@ static void tapped(lv_event_t *event)
     lv_indev_get_point(pointer, &at);
     lv_obj_get_coords(cat.stage, &page);
     if (touched(at.x - page.x1, at.y - page.y1)) show();
+}
+bool cat_held(int x, int y)
+{
+    if (!cat.on || !cat.stage || cat.rest) return false;
+    lv_area_t page;
+    lv_obj_get_coords(cat.stage, &page);
+    x -= page.x1;
+    y -= page.y1;
+    if (y < 0 || y >= place.tall || !(on_pile(x, y) || on_cat(x, y))) return false;
+    if (touched(x, y)) show();
+    return true;
 }
 static void gone(lv_event_t *event)
 {
