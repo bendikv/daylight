@@ -17,7 +17,7 @@ find_package(PNG REQUIRED)
 add_executable(daylight-sim simulator.cpp ../main/ui.c ../main/kit.c ../main/settings.c ../main/worker.c ../main/crashlog.c ../main/toast.c ../main/events.c ../main/header.c ../main/apps.c ../main/model.c ../main/pixel_font.c
     ../main/app_icons.c ../main/home_launcher.c ../main/app_list.c ../main/touch_input.c ../main/library.c
     ../main/files_app.c ../main/files_store.c ../main/file_tools.c
-    ../main/file_tools_data.c ../main/file_tools_ui.c ../main/keyboard.c ../main/lock.c ../main/netupdate.c ../main/update.c ../main/cat.c ../main/cat_art.c ../main/cat_voice.c ../main/cat_sounds.c ../main/status_icons.c ../main/organizer.c ../main/organizer_data.c
+    ../main/file_tools_data.c ../main/file_tools_ui.c ../main/keyboard.c ../main/lock.c ../main/netupdate.c ../main/update.c ../main/cat.c ../main/cat_art.c ../main/lang.c ../main/lang_ru.c ../main/cat_voice.c ../main/cat_sounds.c ../main/status_icons.c ../main/organizer.c ../main/organizer_data.c
     ../main/programs.c ../main/calculators.c ../main/calculator_page.c ../main/instruments.c
     ../main/instruments_audio.c ../main/instruments_media.c ../main/instruments_image.c
     ../main/wifi_app.c ../main/wifi_service.c ../main/ble_app.c ../main/ble_service.c ../main/network_tools.c ../main/network_tools_io.c

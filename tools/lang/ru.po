@@ -1,0 +1,5670 @@
+# Daylight in Russian. tools/lang.py reads this file; see main/lang.h.
+msgid ""
+msgstr ""
+"Language: ru\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+# ---- main/app.c ----
+
+#: main/app.c
+msgid "Finish or cancel the file operation"
+msgstr "Завершите или отмените работу с файлами"
+
+#: main/app.c
+msgid "Audio busy or note could not be saved"
+msgstr "Звук занят или заметка не сохранена"
+
+#: main/app.c
+msgid "Could not save settings"
+msgstr "Не удалось сохранить настройки"
+
+#: main/app.c
+msgid "Power controller did not respond"
+msgstr "Контроллер питания не ответил"
+
+#: main/app.c
+msgid "Device is still powered"
+msgstr "Устройство всё ещё включено"
+
+#: main/app.c
+msgid "Restart failed"
+msgstr "Перезапуск не удался"
+
+#: main/app.c
+msgid "Safe start: card, Wi-Fi and Home layout are off"
+msgstr "Безопасный старт: карта, Wi-Fi и раскладка выкл."
+
+#: main/app.c
+msgid "New firmware: on trial for half a minute"
+msgstr "Новая прошивка: проба полминуты"
+
+#: main/app.c
+msgid "Restarted after a fault"
+msgstr "Перезапуск после сбоя"
+
+#: main/app.c
+msgid "New firmware confirmed"
+msgstr "Новая прошивка принята"
+
+# ---- main/app_list.c ----
+
+#: main/app_list.c main/ui.c
+msgid "Alarm"
+msgstr "Сигнал"
+
+#: main/app_list.c main/library.c main/ui.c
+msgid "Clock"
+msgstr "Часы"
+
+#: main/app_list.c main/ui.c
+msgid "Focus timer"
+msgstr "Таймер фокуса"
+
+#: main/app_list.c main/ui.c
+msgid "Home"
+msgstr "Домой"
+
+#: main/app_list.c main/home_launcher.c main/lang.c main/library.c main/ui.c
+msgid "Settings"
+msgstr "Настройки"
+
+#: main/app_list.c main/ui.c
+msgid "Voice notes"
+msgstr "Диктофон"
+
+#: main/app_list.c main/ui.c
+msgid "OPEN"
+msgstr "ОТКРЫТО"
+
+# ---- main/ble_app.c ----
+
+#: main/ble_app.c main/file_tools.c main/files_app.c main/home_launcher.c main/network_tools.c main/organizer.c main/wifi_app.c
+msgid "Back"
+msgstr "Назад"
+
+#: main/ble_app.c main/wifi_app.c
+msgid "Busy / try again"
+msgstr "Занято / повторите"
+
+#: main/ble_app.c
+msgid "%s device"
+msgstr "Устройство %s"
+
+#: main/ble_app.c
+msgid "Unnamed device"
+msgstr "Без имени"
+
+#: main/ble_app.c
+msgid "Custom %.8s"
+msgstr "Своя %.8s"
+
+#: main/ble_app.c
+msgid "Custom %s"
+msgstr "Своя %s"
+
+#: main/ble_app.c
+msgid "read  "
+msgstr "чтение  "
+
+#: main/ble_app.c
+msgid "write  "
+msgstr "запись  "
+
+#: main/ble_app.c
+msgid "live updates  "
+msgstr "слежение  "
+
+#: main/ble_app.c
+msgid "/ on"
+msgstr "/ вкл"
+
+#: main/ble_app.c
+msgid "no access"
+msgstr "нет доступа"
+
+#: main/ble_app.c
+msgid "%u bpm"
+msgstr "%u уд/мин"
+
+#: main/ble_app.c
+msgid "Wi-Fi is on / one radio at a time"
+msgstr "Wi-Fi включён / радио одно"
+
+#: main/ble_app.c
+msgid "Find devices or let a phone connect"
+msgstr "Найдите устройства или впустите телефон"
+
+#: main/ble_app.c
+msgid "One moment..."
+msgstr "Минутку..."
+
+#: main/ble_app.c
+msgid "Cancel connecting"
+msgstr "Отменить подключение"
+
+#: main/ble_app.c
+msgid "Open %.24s"
+msgstr "Открыть %.24s"
+
+#: main/ble_app.c
+msgid "phone link"
+msgstr "связь с телефоном"
+
+#: main/ble_app.c
+msgid "Disconnect"
+msgstr "Отключить"
+
+#: main/ble_app.c
+msgid "Show nearby devices"
+msgstr "Устройства рядом"
+
+#: main/ble_app.c
+msgid "Turn Wi-Fi off"
+msgstr "Выключить Wi-Fi"
+
+#: main/ble_app.c
+msgid "Find devices"
+msgstr "Найти устройства"
+
+#: main/ble_app.c
+msgid "Let a phone connect"
+msgstr "Впустить телефон"
+
+#: main/ble_app.c
+msgid "Phone link / visible"
+msgstr "Телефон / виден"
+
+#: main/ble_app.c
+msgid "Paired devices / %u"
+msgstr "Связанные / %u"
+
+#: main/ble_app.c main/wifi_app.c
+msgid "Turn Bluetooth off"
+msgstr "Выключить Bluetooth"
+
+#: main/ble_app.c
+msgid "Turn Bluetooth on"
+msgstr "Включить Bluetooth"
+
+#: main/ble_app.c
+msgid "Nearby devices"
+msgstr "Рядом"
+
+#: main/ble_app.c main/wifi_app.c
+msgid "Rescan"
+msgstr "Снова"
+
+#: main/ble_app.c main/instruments_media.c main/ui.c
+msgid "Stop"
+msgstr "Стоп"
+
+#: main/ble_app.c
+msgid "%s signal  /  %d dBm%s"
+msgstr "Сигнал %s  /  %d dBm%s"
+
+#: main/ble_app.c
+msgid "Good"
+msgstr "хороший"
+
+#: main/ble_app.c
+msgid "Strong"
+msgstr "сильный"
+
+#: main/ble_app.c
+msgid "Weak"
+msgstr "слабый"
+
+#: main/ble_app.c
+msgid "  /  broadcast only"
+msgstr "  /  только вещает"
+
+#: main/ble_app.c
+msgid "Scanning..."
+msgstr "Поиск..."
+
+#: main/ble_app.c
+msgid "Still scanning..."
+msgstr "Поиск продолжается..."
+
+#: main/ble_app.c
+msgid "Tap a device to connect."
+msgstr "Нажмите устройство для связи."
+
+#: main/ble_app.c
+msgid "No devices found. Rescan with the device awake."
+msgstr "Ничего нет. Разбудите устройство и ищите снова."
+
+#: main/ble_app.c
+msgid "No services listed."
+msgstr "Служб нет."
+
+#: main/ble_app.c
+msgid "Reading services..."
+msgstr "Чтение служб..."
+
+#: main/ble_app.c
+msgid "More services exist than fit here."
+msgstr "Служб больше, чем помещается."
+
+#: main/ble_app.c
+msgid "Connecting..."
+msgstr "Подключение..."
+
+#: main/ble_app.c
+msgid "Keep the device awake and close by."
+msgstr "Держите устройство рядом и не спящим."
+
+#: main/ble_app.c main/calculator_page.c main/file_tools.c main/files_app.c main/guest_app.c main/home_launcher.c main/keyboard.c main/organizer.c main/programs.c main/ui.c main/wifi_app.c
+msgid "Cancel"
+msgstr "Отмена"
+
+#: main/ble_app.c
+msgid "Encrypted"
+msgstr "Шифр"
+
+#: main/ble_app.c
+msgid "Pair"
+msgstr "Связать"
+
+#: main/ble_app.c
+msgid "Paired"
+msgstr "Связано"
+
+#: main/ble_app.c
+msgid "Nothing to show in this service."
+msgstr "В этой службе пусто."
+
+#: main/ble_app.c
+msgid "Reading this service..."
+msgstr "Чтение службы..."
+
+#: main/ble_app.c
+msgid "More values exist than fit here."
+msgstr "Значений больше, чем помещается."
+
+#: main/ble_app.c
+msgid "%u byte%s  "
+msgid_plural "%u bytes%s  "
+msgstr[0] "%u байт%s  "
+msgstr[1] "%u байта%s  "
+msgstr[2] "%u байт%s  "
+
+#: main/ble_app.c
+msgid "No value yet"
+msgstr "Значения пока нет"
+
+#: main/ble_app.c
+msgid "Read"
+msgstr "Читать"
+
+#: main/ble_app.c
+msgid "Write"
+msgstr "Писать"
+
+#: main/ble_app.c
+msgid "Live: off"
+msgstr "Слежу: нет"
+
+#: main/ble_app.c
+msgid "Live: on"
+msgstr "Слежу: да"
+
+#: main/ble_app.c
+msgid "This value cannot be read or changed."
+msgstr "Значение не прочесть и не изменить."
+
+#: main/ble_app.c
+msgid "Pair with %.30s"
+msgstr "Связь с %.30s"
+
+#: main/ble_app.c
+msgid "Code shown on %.24s"
+msgstr "Код с %.24s"
+
+#: main/ble_app.c
+msgid "Does the other device show the same code?"
+msgstr "На том устройстве тот же код?"
+
+#: main/ble_app.c
+msgid "No"
+msgstr "Нет"
+
+#: main/ble_app.c
+msgid "Yes, pair"
+msgstr "Да, связать"
+
+#: main/ble_app.c
+msgid "Type this code on the other device."
+msgstr "Введите этот код на том устройстве."
+
+#: main/ble_app.c
+msgid "This screen closes when pairing finishes."
+msgstr "Экран закроется по завершении."
+
+#: main/ble_app.c
+msgid "Paired devices"
+msgstr "Связанные"
+
+#: main/ble_app.c
+msgid "Connected now"
+msgstr "Подключено"
+
+#: main/ble_app.c
+msgid "Pairings are kept until you forget them."
+msgstr "Связи хранятся, пока вы их не забудете."
+
+#: main/ble_app.c
+msgid "Nothing paired yet. Connect, then choose Pair."
+msgstr "Связей нет. Подключитесь и нажмите Связать."
+
+#: main/ble_app.c
+msgid "Forget pairing?"
+msgstr "Забыть связь?"
+
+#: main/ble_app.c
+msgid "The devices will need to pair again."
+msgstr "Устройства придётся связать заново."
+
+#: main/ble_app.c main/home_launcher.c main/ui.c
+msgid "Keep"
+msgstr "Оставить"
+
+#: main/ble_app.c main/wifi_app.c
+msgid "Forget"
+msgstr "Забыть"
+
+#: main/ble_app.c
+msgid "Keys for this device are stored on the CoreS3."
+msgstr "Ключи устройства хранятся на CoreS3."
+
+#: main/ble_app.c main/wifi_app.c
+msgid "Connect"
+msgstr "Подключить"
+
+#: main/ble_app.c
+msgid "Phone link"
+msgstr "Телефон"
+
+#: main/ble_app.c main/ble_service.c
+msgid "Connected"
+msgstr "Подключено"
+
+#: main/ble_app.c
+msgid "Connected / encrypted"
+msgstr "Подключено / шифр"
+
+#: main/ble_app.c
+msgid "Visible / waiting for a phone to connect"
+msgstr "Виден / ждёт телефон"
+
+#: main/ble_app.c
+msgid "Hidden"
+msgstr "Скрыт"
+
+#: main/ble_app.c
+msgid "Last message: %s"
+msgstr "Последнее: %s"
+
+#: main/ble_app.c
+msgid "No message yet"
+msgstr "Сообщений пока нет"
+
+#: main/ble_app.c
+msgid "Received %lu  /  sent %lu  /  read %lu"
+msgstr "Принято %lu  /  отправлено %lu  /  прочитано %lu"
+
+#: main/ble_app.c
+msgid "Send message"
+msgstr "Сообщение"
+
+#: main/ble_app.c
+msgid "Browse the phone's services"
+msgstr "Службы телефона"
+
+#: main/ble_app.c
+msgid "Become visible"
+msgstr "Стать видимым"
+
+#: main/ble_app.c
+msgid "Stop being visible"
+msgstr "Скрыться"
+
+#: main/ble_app.c
+msgid "On the phone, use a Bluetooth LE app and"
+msgstr "На телефоне откройте программу Bluetooth LE"
+
+#: main/ble_app.c
+msgid "connect to the name above. Service a8ff0001."
+msgstr "и выберите имя выше. Служба a8ff0001."
+
+#: main/ble_app.c
+msgid "Message to phone"
+msgstr "Сообщение телефону"
+
+#: main/ble_app.c
+msgid "New value"
+msgstr "Новое значение"
+
+#: main/ble_app.c
+msgid "Send"
+msgstr "Послать"
+
+#: main/ble_app.c
+msgid "Text, or 0x.. for bytes"
+msgstr "Текст или 0x.. для байт"
+
+#: main/ble_app.c
+msgid "Type something first"
+msgstr "Сначала введите что-нибудь"
+
+#: main/ble_app.c
+msgid "Use text, or 0x and hex pairs"
+msgstr "Текст или 0x и пары hex"
+
+#: main/ble_app.c
+msgid "The code has six digits."
+msgstr "В коде шесть цифр."
+
+#: main/ble_app.c
+msgid "This device only broadcasts."
+msgstr "Это устройство только вещает."
+
+#: main/ble_app.c
+msgid "Turning Wi-Fi off"
+msgstr "Выключаю Wi-Fi"
+
+#: main/ble_app.c
+msgid "Wi-Fi is busy / try again"
+msgstr "Wi-Fi занят / повторите"
+
+#: main/ble_app.c
+msgid "Already paired with this device."
+msgstr "Связь уже есть."
+
+#: main/ble_app.c
+msgid "This link is already encrypted."
+msgstr "Связь уже шифруется."
+
+#: main/ble_app.c
+msgid "Not enough memory for Bluetooth"
+msgstr "Не хватает памяти для Bluetooth"
+
+# ---- main/ble_service.c ----
+
+#: main/ble_service.c
+msgid "Bluetooth off"
+msgstr "Bluetooth выключен"
+
+#: main/ble_service.c
+msgid "Ready"
+msgstr "Готов"
+
+#: main/ble_service.c main/wifi_service.c
+msgid "Scanning"
+msgstr "Поиск"
+
+#: main/ble_service.c
+msgid "Starting"
+msgstr "Запуск"
+
+#: main/ble_service.c
+msgid "Connecting"
+msgstr "Подключение"
+
+#: main/ble_service.c
+msgid "Stopping"
+msgstr "Остановка"
+
+#: main/ble_service.c
+msgid "Visible to phones"
+msgstr "Виден телефонам"
+
+#: main/ble_service.c main/home_launcher.c main/wifi_service.c
+msgid "Unknown"
+msgstr "Неизвестно"
+
+#: main/ble_service.c
+msgid "Generic Access"
+msgstr "Общий доступ"
+
+#: main/ble_service.c
+msgid "Generic Attribute"
+msgstr "Общие атрибуты"
+
+#: main/ble_service.c
+msgid "Immediate Alert"
+msgstr "Срочный сигнал"
+
+#: main/ble_service.c
+msgid "Current Time"
+msgstr "Текущее время"
+
+#: main/ble_service.c
+msgid "Link Loss"
+msgstr "Потеря связи"
+
+#: main/ble_service.c
+msgid "Tx Power"
+msgstr "Мощность"
+
+#: main/ble_service.c
+msgid "Device Information"
+msgstr "Об устройстве"
+
+#: main/ble_service.c
+msgid "Health Thermometer"
+msgstr "Термометр"
+
+#: main/ble_service.c
+msgid "Heart Rate"
+msgstr "Пульс"
+
+#: main/ble_service.c main/home_launcher.c main/ui.c
+msgid "Battery"
+msgstr "Батарея"
+
+#: main/ble_service.c
+msgid "Blood Pressure"
+msgstr "Давление крови"
+
+#: main/ble_service.c
+msgid "Keyboard or mouse"
+msgstr "Клавиатура или мышь"
+
+#: main/ble_service.c
+msgid "Cycling Power"
+msgstr "Вело: мощность"
+
+#: main/ble_service.c
+msgid "Cycling Speed"
+msgstr "Вело: скорость"
+
+#: main/ble_service.c
+msgid "Environment"
+msgstr "Среда"
+
+#: main/ble_service.c
+msgid "Fitness Machine"
+msgstr "Тренажёр"
+
+#: main/ble_service.c
+msgid "User Data"
+msgstr "Данные о вас"
+
+#: main/ble_service.c
+msgid "Weight Scale"
+msgstr "Весы"
+
+#: main/ble_service.c
+msgid "Appearance"
+msgstr "Вид устройства"
+
+#: main/ble_service.c
+msgid "Connection Settings"
+msgstr "Параметры связи"
+
+#: main/ble_service.c
+msgid "Device Name"
+msgstr "Имя устройства"
+
+#: main/ble_service.c
+msgid "Alert Level"
+msgstr "Уровень сигнала"
+
+#: main/ble_service.c
+msgid "Service Changed"
+msgstr "Службы изменились"
+
+#: main/ble_service.c
+msgid "Tx Power Level"
+msgstr "Уровень мощности"
+
+#: main/ble_service.c
+msgid "Battery Level"
+msgstr "Заряд батареи"
+
+#: main/ble_service.c
+msgid "Model Number"
+msgstr "Модель"
+
+#: main/ble_service.c
+msgid "Temperature Reading"
+msgstr "Показание температуры"
+
+#: main/ble_service.c
+msgid "Firmware Version"
+msgstr "Версия прошивки"
+
+#: main/ble_service.c
+msgid "Hardware Version"
+msgstr "Версия платы"
+
+#: main/ble_service.c
+msgid "Serial Number"
+msgstr "Серийный номер"
+
+#: main/ble_service.c
+msgid "Manufacturer"
+msgstr "Изготовитель"
+
+#: main/ble_service.c
+msgid "Software Version"
+msgstr "Версия программ"
+
+#: main/ble_service.c
+msgid "Heart Rate Reading"
+msgstr "Показание пульса"
+
+#: main/ble_service.c
+msgid "Input Report"
+msgstr "Ввод"
+
+#: main/ble_service.c
+msgid "Sensor Location"
+msgstr "Место датчика"
+
+#: main/ble_service.c
+msgid "PnP ID"
+msgstr "PnP ID"
+
+#: main/ble_service.c
+msgid "Pressure"
+msgstr "Давление"
+
+#: main/ble_service.c main/calculator_page.c
+msgid "Temperature"
+msgstr "Температура"
+
+#: main/ble_service.c
+msgid "Address Resolution"
+msgstr "Разбор адресов"
+
+#: main/ble_service.c
+msgid "Client Features"
+msgstr "Возможности клиента"
+
+#: main/ble_service.c
+msgid "Humidity"
+msgstr "Влажность"
+
+#: main/ble_service.c
+msgid "Database Hash"
+msgstr "Сумма базы"
+
+#: main/ble_service.c
+msgid "Server Features"
+msgstr "Возможности сервера"
+
+#: main/ble_service.c
+msgid "Daylight link"
+msgstr "Связь Daylight"
+
+#: main/ble_service.c
+msgid "Daylight message"
+msgstr "Сообщение Daylight"
+
+#: main/ble_service.c
+msgid "Daylight paired message"
+msgstr "Закрытое сообщение Daylight"
+
+#: main/ble_service.c
+msgid "Serial link"
+msgstr "Последовательная связь"
+
+#: main/ble_service.c
+msgid "Serial link / send"
+msgstr "Посл. связь / отправка"
+
+#: main/ble_service.c
+msgid "Serial link / receive"
+msgstr "Посл. связь / приём"
+
+#: main/ble_service.c
+msgid "This value cannot be read"
+msgstr "Значение нельзя прочесть"
+
+#: main/ble_service.c
+msgid "This value cannot be written"
+msgstr "Значение нельзя записать"
+
+#: main/ble_service.c
+msgid "Pair with the device first"
+msgstr "Сначала свяжите устройства"
+
+#: main/ble_service.c
+msgid "The device rejected that length"
+msgstr "Устройство не приняло длину"
+
+#: main/ble_service.c
+msgid "The device did not answer"
+msgstr "Устройство не ответило"
+
+#: main/ble_service.c
+msgid "Message received"
+msgstr "Сообщение принято"
+
+#: main/ble_service.c
+msgid "Paired message received"
+msgstr "Закрытое сообщение принято"
+
+#: main/ble_service.c
+msgid "Phones can connect to %.20s"
+msgstr "Телефоны видят %.20s"
+
+#: main/ble_service.c
+msgid "Could not become visible"
+msgstr "Не удалось стать видимым"
+
+#: main/ble_service.c
+msgid "Could not read the services"
+msgstr "Не прочесть службы"
+
+#: main/ble_service.c
+msgid "Choose a service"
+msgstr "Выберите службу"
+
+#: main/ble_service.c
+msgid "This device offers no services"
+msgstr "У устройства нет служб"
+
+#: main/ble_service.c
+msgid "Could not read this service"
+msgstr "Не прочесть службу"
+
+#: main/ble_service.c
+msgid "Choose a value"
+msgstr "Выберите значение"
+
+#: main/ble_service.c
+msgid "This service has no values"
+msgstr "В службе нет значений"
+
+#: main/ble_service.c
+msgid "Value read"
+msgstr "Прочитано"
+
+#: main/ble_service.c
+msgid "Could not read the value"
+msgstr "Не прочесть значение"
+
+#: main/ble_service.c
+msgid "Could not write the value"
+msgstr "Не записать значение"
+
+#: main/ble_service.c
+msgid "Value written"
+msgstr "Записано"
+
+#: main/ble_service.c
+msgid "Live updates off"
+msgstr "Слежение выключено"
+
+#: main/ble_service.c
+msgid "Live updates on"
+msgstr "Слежение включено"
+
+#: main/ble_service.c
+msgid "Could not change live updates"
+msgstr "Не изменить слежение"
+
+#: main/ble_service.c
+msgid "This value has no live updates"
+msgstr "За значением нельзя следить"
+
+#: main/ble_service.c
+msgid "The other device disconnected"
+msgstr "То устройство отключилось"
+
+#: main/ble_service.c main/wifi_service.c
+msgid "Disconnected"
+msgstr "Отключено"
+
+#: main/ble_service.c
+msgid "Connection lost"
+msgstr "Связь потеряна"
+
+#: main/ble_service.c
+msgid "Pairing is out of date / forget it and pair again"
+msgstr "Связь устарела / забудьте и свяжите снова"
+
+#: main/ble_service.c
+msgid "Pairing was refused"
+msgstr "В связи отказано"
+
+#: main/ble_service.c
+msgid "No devices found nearby"
+msgstr "Рядом ничего нет"
+
+#: main/ble_service.c
+msgid "Tap a device to connect"
+msgstr "Нажмите устройство для связи"
+
+#: main/ble_service.c
+msgid "A device connected"
+msgstr "Устройство подключилось"
+
+#: main/ble_service.c
+msgid "Connected / reading services"
+msgstr "Подключено / чтение служб"
+
+#: main/ble_service.c
+msgid "Connection canceled"
+msgstr "Подключение отменено"
+
+#: main/ble_service.c
+msgid "Could not connect"
+msgstr "Не подключиться"
+
+#: main/ble_service.c
+msgid "Connected / services unavailable"
+msgstr "Подключено / службы недоступны"
+
+#: main/ble_service.c
+msgid "Link encrypted"
+msgstr "Связь шифруется"
+
+#: main/ble_service.c
+msgid "Paired / link encrypted"
+msgstr "Связано / шифр"
+
+#: main/ble_service.c
+msgid "Pairing did not finish"
+msgstr "Связывание не завершено"
+
+#: main/ble_service.c
+msgid "Type this code on the other device"
+msgstr "Введите этот код на том устройстве"
+
+#: main/ble_service.c
+msgid "Check that both codes match"
+msgstr "Сверьте оба кода"
+
+#: main/ble_service.c
+msgid "Enter the code from the other device"
+msgstr "Введите код с того устройства"
+
+#: main/ble_service.c
+msgid "This pairing method is not supported"
+msgstr "Такой способ связи не поддержан"
+
+#: main/ble_service.c
+msgid "The other device is listening for messages"
+msgstr "То устройство слушает сообщения"
+
+#: main/ble_service.c
+msgid "Bluetooth restarted"
+msgstr "Bluetooth перезапущен"
+
+#: main/ble_service.c main/wifi_app.c
+msgid "Bluetooth is busy / try again"
+msgstr "Bluetooth занят / повторите"
+
+#: main/ble_service.c
+msgid "Turn Wi-Fi off to use Bluetooth"
+msgstr "Для Bluetooth выключите Wi-Fi"
+
+#: main/ble_service.c
+msgid "Starting Bluetooth"
+msgstr "Запуск Bluetooth"
+
+#: main/ble_service.c
+msgid "Bluetooth could not start (%d)"
+msgstr "Bluetooth не запустился (%d)"
+
+#: main/ble_service.c
+msgid "Bluetooth did not start"
+msgstr "Bluetooth не запустился"
+
+#: main/ble_service.c
+msgid "Bluetooth services could not start"
+msgstr "Службы Bluetooth не запустились"
+
+#: main/ble_service.c
+msgid "Bluetooth ready"
+msgstr "Bluetooth готов"
+
+#: main/ble_service.c
+msgid "Disconnect before scanning"
+msgstr "Перед поиском отключитесь"
+
+#: main/ble_service.c
+msgid "The scan could not start"
+msgstr "Поиск не начался"
+
+#: main/ble_service.c
+msgid "Listening for nearby devices"
+msgstr "Слушаю устройства рядом"
+
+#: main/ble_service.c
+msgid "Scanning for nearby devices"
+msgstr "Ищу устройства рядом"
+
+#: main/ble_service.c
+msgid "Disconnect the current device first"
+msgstr "Сначала отключите устройство"
+
+#: main/ble_service.c
+msgid "The connection could not start"
+msgstr "Подключение не началось"
+
+#: main/ble_service.c
+msgid "Connect to a device first"
+msgstr "Сначала подключитесь"
+
+#: main/ble_service.c
+msgid "Still working / one moment"
+msgstr "Ещё работаю / минутку"
+
+#: main/ble_service.c
+msgid "The request could not start"
+msgstr "Запрос не начался"
+
+#: main/ble_service.c
+msgid "Reading services"
+msgstr "Чтение служб"
+
+#: main/ble_service.c
+msgid "Service unavailable"
+msgstr "Служба недоступна"
+
+#: main/ble_service.c
+msgid "Reading this service"
+msgstr "Чтение службы"
+
+#: main/ble_service.c
+msgid "Reading"
+msgstr "Чтение"
+
+#: main/ble_service.c main/network_tools_transfer.c
+msgid "Sent"
+msgstr "Отправлено"
+
+#: main/ble_service.c
+msgid "Writing"
+msgstr "Запись"
+
+#: main/ble_service.c
+msgid "Turning live updates off"
+msgstr "Выключаю слежение"
+
+#: main/ble_service.c
+msgid "Turning live updates on"
+msgstr "Включаю слежение"
+
+#: main/ble_service.c
+msgid "Pairing / watch both screens"
+msgstr "Связывание / смотрите оба экрана"
+
+#: main/ble_service.c
+msgid "Pairing could not start"
+msgstr "Связывание не началось"
+
+#: main/ble_service.c
+msgid "Nothing to confirm"
+msgstr "Подтверждать нечего"
+
+#: main/ble_service.c
+msgid "Finishing pairing"
+msgstr "Завершаю связывание"
+
+#: main/ble_service.c
+msgid "Pairing canceled"
+msgstr "Связывание отменено"
+
+#: main/ble_service.c
+msgid "Pairing could not continue"
+msgstr "Связывание прервано"
+
+#: main/ble_service.c
+msgid "Message sent"
+msgstr "Сообщение отправлено"
+
+#: main/ble_service.c
+msgid "Turn Bluetooth on first"
+msgstr "Сначала включите Bluetooth"
+
+#: main/ble_service.c
+msgid "Scan stopped"
+msgstr "Поиск остановлен"
+
+#: main/ble_service.c
+msgid "Canceling"
+msgstr "Отмена"
+
+#: main/ble_service.c
+msgid "Could not disconnect"
+msgstr "Не отключиться"
+
+#: main/ble_service.c
+msgid "Disconnecting"
+msgstr "Отключение"
+
+#: main/ble_service.c
+msgid "Hidden from phones"
+msgstr "Скрыт от телефонов"
+
+#: main/ble_service.c
+msgid "Could not remove the pairing"
+msgstr "Не убрать связь"
+
+#: main/ble_service.c
+msgid "Pairing removed"
+msgstr "Связь убрана"
+
+# ---- main/calculator_page.c ----
+
+#: main/calculator_page.c
+msgid "Area"
+msgstr "Площадь"
+
+#: main/calculator_page.c
+msgid "Length"
+msgstr "Длина"
+
+#: main/calculator_page.c
+msgid "Mass"
+msgstr "Масса"
+
+#: main/calculator_page.c
+msgid "Speed"
+msgstr "Скорость"
+
+#: main/calculator_page.c
+msgid "Volume"
+msgstr "Объём"
+
+#: main/calculator_page.c
+msgid "Swap"
+msgstr "Обмен"
+
+#: main/calculator_page.c
+msgid "AMOUNT"
+msgstr "ВЕЛИЧИНА"
+
+#: main/calculator_page.c
+msgid "RESULT"
+msgstr "ИТОГ"
+
+#: main/calculator_page.c
+msgid "History"
+msgstr "История"
+
+#: main/calculator_page.c main/organizer.c
+msgid "Amount"
+msgstr "Сумма"
+
+#: main/calculator_page.c
+msgid "Expression"
+msgstr "Выражение"
+
+#: main/calculator_page.c
+msgctxt "converter"
+msgid "Amount"
+msgstr "Величина"
+
+#: main/calculator_page.c
+msgid "Convert"
+msgstr "Перевести"
+
+#: main/calculator_page.c main/programs.c
+msgid "Use"
+msgstr "Взять"
+
+#: main/calculator_page.c
+msgid "Recent results"
+msgstr "Недавние итоги"
+
+#: main/calculator_page.c main/files_app.c main/keyboard.c main/network_tools.c main/organizer.c main/ui.c main/wifi_app.c
+msgid "Done"
+msgstr "Готово"
+
+#: main/calculator_page.c
+msgid "Completed calculations appear here."
+msgstr "Здесь появятся готовые расчёты."
+
+#: main/calculator_page.c
+msgid "Tap a result to use it again"
+msgstr "Нажмите итог, чтобы взять его снова"
+
+#: main/calculator_page.c
+msgid "From unit"
+msgstr "Из единицы"
+
+#: main/calculator_page.c
+msgid "Measurement"
+msgstr "Величина"
+
+#: main/calculator_page.c
+msgid "To unit"
+msgstr "В единицу"
+
+#: main/calculator_page.c
+msgid "Check expression"
+msgstr "Проверьте выражение"
+
+#: main/calculator_page.c
+msgid "Enter a number"
+msgstr "Введите число"
+
+# ---- main/calculators.c ----
+
+#: main/calculators.c
+msgid "Out of range"
+msgstr "Вне пределов"
+
+#: main/calculators.c
+msgid "Check the input format and values."
+msgstr "Проверьте запись и значения."
+
+#: main/calculators.c
+msgid "Centimeters"
+msgstr "Сантиметры"
+
+#: main/calculators.c
+msgid "Feet"
+msgstr "Футы"
+
+#: main/calculators.c
+msgid "Inches"
+msgstr "Дюймы"
+
+#: main/calculators.c
+msgid "Kilometers"
+msgstr "Километры"
+
+#: main/calculators.c
+msgid "Meters"
+msgstr "Метры"
+
+#: main/calculators.c
+msgid "Miles"
+msgstr "Мили"
+
+#: main/calculators.c
+msgid "Millimeters"
+msgstr "Миллиметры"
+
+#: main/calculators.c
+msgid "Celsius"
+msgstr "Цельсий"
+
+#: main/calculators.c
+msgid "Fahrenheit"
+msgstr "Фаренгейт"
+
+#: main/calculators.c
+msgid "Grams"
+msgstr "Граммы"
+
+#: main/calculators.c
+msgid "Kelvin"
+msgstr "Кельвин"
+
+#: main/calculators.c
+msgid "Kilograms"
+msgstr "Килограммы"
+
+#: main/calculators.c
+msgid "Ounces"
+msgstr "Унции"
+
+#: main/calculators.c
+msgid "Pounds"
+msgstr "Фунты"
+
+#: main/calculators.c
+msgid "Hectares"
+msgstr "Гектары"
+
+#: main/calculators.c
+msgid "Liters"
+msgstr "Литры"
+
+#: main/calculators.c
+msgid "Milliliters"
+msgstr "Миллилитры"
+
+#: main/calculators.c
+msgid "Square feet"
+msgstr "Кв. футы"
+
+#: main/calculators.c
+msgid "Square meters"
+msgstr "Кв. метры"
+
+#: main/calculators.c
+msgid "Kilometers/hour"
+msgstr "Километры в час"
+
+#: main/calculators.c
+msgid "Meters/second"
+msgstr "Метры в секунду"
+
+#: main/calculators.c
+msgid "Miles/hour"
+msgstr "Мили в час"
+
+# ---- main/cat.c ----
+
+#: main/cat.c
+msgid "is hungry"
+msgstr "хочет есть"
+
+#: main/cat.c
+msgid "wants company"
+msgstr "скучает"
+
+#: main/cat.c
+msgid "wants to play"
+msgstr "хочет играть"
+
+#: main/cat.c
+msgid "The cat"
+msgstr "Кот"
+
+# ---- main/console.c ----
+
+#: main/console.c
+msgid "Receiving new firmware"
+msgstr "Принимаю новую прошивку"
+
+#: main/console.c
+msgid "New firmware is ready: restart to try it"
+msgstr "Прошивка готова: перезапустите для пробы"
+
+#: main/console.c
+msgid "The update was not accepted"
+msgstr "Обновление не принято"
+
+# ---- main/file_tools.c ----
+
+#: main/file_tools.c
+msgid "Canceling..."
+msgstr "Отмена..."
+
+#: main/file_tools.c
+msgid "Reading file  %u%%"
+msgstr "Чтение файла  %u%%"
+
+#: main/file_tools.c
+msgid "File changed or unavailable. Your draft is still open."
+msgstr "Файл изменён или недоступен. Черновик открыт."
+
+#: main/file_tools.c
+msgid "Saved to Internal/Note-%04u.txt"
+msgstr "Сохранено в Память/Note-%04u.txt"
+
+#: main/file_tools.c
+msgid "Quick note names are full. Rename older notes in Files."
+msgstr "Имена заметок кончились. Переименуйте старые в Файлах."
+
+#: main/file_tools.c
+msgid "Companion .sha256 saved"
+msgstr "Файл .sha256 сохранён"
+
+#: main/file_tools.c
+msgid "No digest for this file in its companion."
+msgstr "В .sha256 нет суммы этого файла."
+
+#: main/file_tools.c
+msgid "Reading record unavailable. Open it again after checking Internal."
+msgstr "Нет записи о чтении. Проверьте Память и откройте снова."
+
+#: main/file_tools.c
+msgid "Cannot save reading position"
+msgstr "Не сохранить место чтения"
+
+#: main/file_tools.c
+msgid "Name already exists"
+msgstr "Имя уже занято"
+
+#: main/file_tools.c
+msgid "This page is not UTF-8 plain text"
+msgstr "Страница не текст UTF-8"
+
+#: main/file_tools.c
+msgid "Volume busy or card changed"
+msgstr "Том занят или карта сменилась"
+
+#: main/file_tools.c
+msgid "File or manifest missing"
+msgstr "Нет файла или .sha256"
+
+#: main/file_tools.c
+msgid "File position exceeds this filesystem limit"
+msgstr "Место в файле за пределом тома"
+
+#: main/file_tools.c
+msgid "Page outside this book"
+msgstr "Такой страницы нет"
+
+#: main/file_tools.c main/files_app.c main/files_store.c main/network_tools_check.c
+msgid "Canceled"
+msgstr "Отменено"
+
+#: main/file_tools.c
+msgid "Storage operation failed"
+msgstr "Сбой работы с памятью"
+
+#: main/file_tools.c
+msgid "Bookmark removed"
+msgstr "Закладка убрана"
+
+#: main/file_tools.c
+msgid "Bookmark saved"
+msgstr "Закладка сохранена"
+
+#: main/file_tools.c main/network_tools_transfer.c
+msgid "Saved"
+msgstr "Сохранено"
+
+#: main/file_tools.c
+msgid "Bookmarks saved"
+msgstr "Закладки сохранены"
+
+#: main/file_tools.c
+msgid "Not saved: %.48s"
+msgstr "Не сохранено: %.48s"
+
+#: main/file_tools.c main/files_app.c main/organizer.c
+msgid "Not enough memory"
+msgstr "Не хватает памяти"
+
+#: main/file_tools.c
+msgid "Worker unavailable"
+msgstr "Нет свободного исполнителя"
+
+#: main/file_tools.c
+msgid "Opening file..."
+msgstr "Открытие файла..."
+
+#: main/file_tools.c
+msgid "Saving..."
+msgstr "Сохранение..."
+
+#: main/file_tools.c main/ui.c
+msgid "Discard"
+msgstr "Бросить"
+
+#: main/file_tools.c
+msgid "Discard the unsaved draft?"
+msgstr "Бросить несохранённый черновик?"
+
+#: main/file_tools.c
+msgid "Keep draft"
+msgstr "Оставить"
+
+#: main/file_tools.c
+msgid "Edit draft"
+msgstr "Черновик"
+
+#: main/file_tools.c
+msgid "Expected SHA-256"
+msgstr "Ожидаемая SHA-256"
+
+#: main/file_tools.c
+msgid "Find text"
+msgstr "Найти текст"
+
+#: main/file_tools.c
+msgid "Go to page"
+msgstr "К странице"
+
+#: main/file_tools.c
+msgid "New file name"
+msgstr "Имя нового файла"
+
+#: main/file_tools.c
+msgid "Apply"
+msgstr "Принять"
+
+#: main/file_tools.c main/ui.c
+msgid "Check"
+msgstr "Проверить"
+
+#: main/file_tools.c main/files_app.c main/organizer.c
+msgid "Find"
+msgstr "Найти"
+
+#: main/file_tools.c
+msgid "Go"
+msgstr "Идти"
+
+#: main/file_tools.c main/files_app.c main/guest_app.c main/instruments_media.c main/organizer.c main/ui.c
+msgid "Next"
+msgstr "Далее"
+
+#: main/file_tools.c
+msgid "Check a file"
+msgstr "Проверка файла"
+
+#: main/file_tools.c
+msgid "Last book"
+msgstr "Последняя книга"
+
+#: main/file_tools.c
+msgid "Plain text"
+msgstr "Простой текст"
+
+#: main/file_tools.c
+msgid "Your reading list"
+msgstr "Ваше чтение"
+
+#: main/file_tools.c
+msgid "Edit UTF-8 files up to 2 KiB. Larger documents open for reading."
+msgstr "Правка файлов UTF-8 до 2 КиБ. Большие открываются для чтения."
+
+#: main/file_tools.c
+msgid "Compare a file with a trusted SHA-256 digest or its .sha256 companion."
+msgstr "Сверьте файл с надёжной суммой SHA-256 или его файлом .sha256."
+
+#: main/file_tools.c
+msgid "Open plain text or Markdown. Daylight remembers your page."
+msgstr "Откройте текст или Markdown. Daylight запомнит страницу."
+
+#: main/file_tools.c
+msgid "Quick notes save in Internal storage."
+msgstr "Быстрые заметки хранятся в Памяти."
+
+#: main/file_tools.c
+msgid "Quick note"
+msgstr "Быстрая заметка"
+
+#: main/file_tools.c main/files_app.c
+msgid "New file"
+msgstr "Новый файл"
+
+#: main/file_tools.c
+msgid "Open file"
+msgstr "Открыть файл"
+
+#: main/file_tools.c
+msgid "Continue"
+msgstr "Продолжить"
+
+#: main/file_tools.c
+msgid "Bookmarks"
+msgstr "Закладки"
+
+#: main/file_tools.c
+msgid "Page %llu"
+msgstr "Страница %llu"
+
+#: main/file_tools.c
+msgid "Remove"
+msgstr "Убрать"
+
+#: main/file_tools.c
+msgid "No bookmarks for this book"
+msgstr "В этой книге нет закладок"
+
+#: main/file_tools.c
+msgid "Discard draft"
+msgstr "Бросить черновик"
+
+#: main/file_tools.c
+msgid "Enter digest"
+msgstr "Ввести сумму"
+
+#: main/file_tools.c
+msgid "Load .sha256"
+msgstr "Взять .sha256"
+
+#: main/file_tools.c
+msgid "Save .sha256"
+msgstr "Записать .sha256"
+
+#: main/file_tools.c
+msgid "Mark page"
+msgstr "Закладка"
+
+#: main/file_tools.c
+msgid "Unmark page"
+msgstr "Снять закладку"
+
+#: main/file_tools.c main/files_app.c main/instruments_image.c
+msgid "Internal"
+msgstr "Память"
+
+#: main/file_tools.c
+msgid "More"
+msgstr "Ещё"
+
+#: main/file_tools.c
+msgid "Check .sha256 file"
+msgstr "Проверьте файл .sha256"
+
+#: main/file_tools.c
+msgid "Match"
+msgstr "Совпадает"
+
+#: main/file_tools.c
+msgid "Mismatch"
+msgstr "Не совпадает"
+
+#: main/file_tools.c
+msgid "No expected digest"
+msgstr "Нет ожидаемой суммы"
+
+#: main/file_tools.c
+msgid "Verify again"
+msgstr "Проверить снова"
+
+#: main/file_tools.c
+msgid "(empty)"
+msgstr "(пусто)"
+
+#: main/file_tools.c
+msgid "Saved on disk"
+msgstr "Сохранено на диске"
+
+#: main/file_tools.c
+msgid "Unsaved draft"
+msgstr "Черновик не сохранён"
+
+#: main/file_tools.c main/organizer.c
+msgid "Edit"
+msgstr "Править"
+
+#: main/file_tools.c main/instruments_image.c main/organizer.c
+msgid "Undo"
+msgstr "Вернуть"
+
+#: main/file_tools.c
+msgid "Save file"
+msgstr "Сохранить"
+
+#: main/file_tools.c main/files_app.c main/organizer.c
+msgid "Prev"
+msgstr "Пред."
+
+#: main/file_tools.c
+msgid "Insert the card containing this book"
+msgstr "Вставьте карту с этой книгой"
+
+#: main/file_tools.c
+msgid "Already saved"
+msgstr "Уже сохранено"
+
+#: main/file_tools.c
+msgid "Four bookmarks saved. Remove one in Bookmarks."
+msgstr "Закладок уже четыре. Уберите одну в Закладках."
+
+#: main/file_tools.c
+msgid "Use up to 2048 UTF-8 bytes"
+msgstr "До 2048 байт UTF-8"
+
+#: main/file_tools.c
+msgid "Enter a valid file name"
+msgstr "Введите верное имя файла"
+
+#: main/file_tools.c
+msgid "Enter 64 hex digits"
+msgstr "Введите 64 цифры hex"
+
+#: main/file_tools.c
+msgid "Enter 1 to 63 bytes"
+msgstr "От 1 до 63 байт"
+
+# ---- main/files_app.c ----
+
+#: main/files_app.c
+msgid "Simulator card / ejected"
+msgstr "Карта симулятора / извлечена"
+
+#: main/files_app.c
+msgid "Simulator card / mounted"
+msgstr "Карта симулятора / подключена"
+
+#: main/files_app.c
+msgid "Card changed"
+msgstr "Карта сменилась"
+
+#: main/files_app.c
+msgid "Internal volume unavailable"
+msgstr "Внутренняя память недоступна"
+
+#: main/files_app.c
+msgid "Card changed, removed or busy"
+msgstr "Карта сменилась, вынута или занята"
+
+#: main/files_app.c
+msgid "Files is busy"
+msgstr "Файлы заняты"
+
+#: main/files_app.c
+msgid "Another file job is running"
+msgstr "Идёт другая работа с файлами"
+
+#: main/files_app.c
+msgid "Source card changed"
+msgstr "Исходная карта сменилась"
+
+#: main/files_app.c
+msgid "Cannot start file job"
+msgstr "Не начать работу с файлами"
+
+#: main/files_app.c
+msgid "Date"
+msgstr "Дата"
+
+#: main/files_app.c main/ui.c
+msgid "Name"
+msgstr "Имя"
+
+#: main/files_app.c
+msgid "Size"
+msgstr "Размер"
+
+#: main/files_app.c
+msgid "Up"
+msgstr "Вверх"
+
+#: main/files_app.c
+msgid " / Trash"
+msgstr " / Корзина"
+
+#: main/files_app.c main/programs.c
+msgid "Clear"
+msgstr "Сброс"
+
+#: main/files_app.c
+msgid "Choose"
+msgstr "Выбрать"
+
+#: main/files_app.c
+msgid "Menu"
+msgstr "Меню"
+
+#: main/files_app.c
+msgid "Info"
+msgstr "Инфо"
+
+#: main/files_app.c
+msgid "Empty folder"
+msgstr "Пустая папка"
+
+#: main/files_app.c
+msgid "No matches"
+msgstr "Ничего не найдено"
+
+#: main/files_app.c
+msgid "Filter: %.45s  /  Sort: %s"
+msgstr "Фильтр: %.45s  /  Порядок: %s"
+
+#: main/files_app.c
+msgid "Open a folder, then tap Choose"
+msgstr "Откройте папку и нажмите Выбрать"
+
+#: main/files_app.c
+msgid "Tap a file to select it"
+msgstr "Нажмите файл, чтобы выбрать"
+
+#: main/files_app.c
+msgid "Sort: %s"
+msgstr "Порядок: %s"
+
+#: main/files_app.c
+msgid "Drives"
+msgstr "Диски"
+
+#: main/files_app.c
+msgid "Paste"
+msgstr "Вставить"
+
+#: main/files_app.c main/guest_app.c
+msgid "Refresh"
+msgstr "Обновить"
+
+#: main/files_app.c
+msgid "Choose a file"
+msgstr "Выберите файл"
+
+#: main/files_app.c
+msgid "Choose a folder"
+msgstr "Выберите папку"
+
+#: main/files_app.c
+msgid "Choose destination"
+msgstr "Выберите, куда"
+
+#: main/files_app.c
+msgid "Choose storage"
+msgstr "Выберите память"
+
+#: main/files_app.c main/home_launcher.c
+msgid "SD card"
+msgstr "Карта SD"
+
+#: main/files_app.c
+msgid "Device storage"
+msgstr "Память устройства"
+
+#: main/files_app.c
+msgid "SD manager"
+msgstr "Карта SD"
+
+#: main/files_app.c
+msgid "Clear selection"
+msgstr "Сбросить выбор"
+
+#: main/files_app.c
+msgid "%s / Sort: %s"
+msgstr "%s / Порядок: %s"
+
+#: main/files_app.c
+msgid "Folder"
+msgstr "Папка"
+
+#: main/files_app.c
+msgid "Trash"
+msgstr "Корзина"
+
+#: main/files_app.c
+msgid "Clear filter"
+msgstr "Без фильтра"
+
+#: main/files_app.c
+msgid "Filter"
+msgstr "Фильтр"
+
+#: main/files_app.c main/instruments_image.c main/instruments_media.c
+msgid "Browse"
+msgstr "Открыть"
+
+#: main/files_app.c
+msgid "Sort"
+msgstr "Порядок"
+
+#: main/files_app.c
+msgid "New folder"
+msgstr "Новая папка"
+
+#: main/files_app.c
+msgid "Paste as"
+msgstr "Вставить как"
+
+#: main/files_app.c
+msgid "%s  %llu bytes%s"
+msgstr "%s  %llu байт%s"
+
+#: main/files_app.c
+msgid "File"
+msgstr "Файл"
+
+#: main/files_app.c
+msgid "Purge"
+msgstr "Стереть"
+
+#: main/files_app.c
+msgid "Restore"
+msgstr "Вернуть"
+
+#: main/files_app.c
+msgid "Copy"
+msgstr "Копия"
+
+#: main/files_app.c main/home_launcher.c
+msgid "Move"
+msgstr "Перенос"
+
+#: main/files_app.c
+msgid "Open text"
+msgstr "Читать"
+
+#: main/files_app.c
+msgid "Rename"
+msgstr "Имя"
+
+#: main/files_app.c
+msgid "To trash"
+msgstr "В корзину"
+
+#: main/files_app.c
+msgid "Sort by"
+msgstr "Порядок"
+
+#: main/files_app.c
+msgid "CARD ONLINE"
+msgstr "КАРТА ПОДКЛЮЧЕНА"
+
+#: main/files_app.c
+msgid "CARD STATUS"
+msgstr "СОСТОЯНИЕ КАРТЫ"
+
+#: main/files_app.c
+msgid "%llu.%llu GiB capacity"
+msgstr "Объём %llu.%llu ГиБ"
+
+#: main/files_app.c
+msgid "Eject"
+msgstr "Извлечь"
+
+#: main/files_app.c
+msgid "Mount"
+msgstr "Подключить"
+
+#: main/files_app.c
+msgid "SD Trash"
+msgstr "Корзина SD"
+
+#: main/files_app.c
+msgid "Edit text"
+msgstr "Править текст"
+
+#: main/files_app.c main/home_launcher.c main/organizer.c main/ui.c
+msgid "Save"
+msgstr "Сохранить"
+
+#: main/files_app.c
+msgid "Eject SD card?"
+msgstr "Извлечь карту SD?"
+
+#: main/files_app.c
+msgid "Move to Trash?"
+msgstr "В Корзину?"
+
+#: main/files_app.c
+msgid "Permanently delete?"
+msgstr "Удалить навсегда?"
+
+#: main/files_app.c main/organizer.c main/ui.c
+msgid "Delete"
+msgstr "Удалить"
+
+#: main/files_app.c main/library.c
+msgid "Files"
+msgstr "Файлы"
+
+#: main/files_app.c
+msgid "Working..."
+msgstr "Работаю..."
+
+#: main/files_app.c
+msgid "Copy or move an item first"
+msgstr "Сначала скопируйте или перенесите объект"
+
+#: main/files_app.c
+msgid "Invalid or long destination name"
+msgstr "Неверное или длинное имя"
+
+#: main/files_app.c
+msgid "Path is too long"
+msgstr "Слишком длинный путь"
+
+#: main/files_app.c
+msgid "Sorted by date"
+msgstr "Порядок: по дате"
+
+#: main/files_app.c
+msgid "Sorted by name"
+msgstr "Порядок: по имени"
+
+#: main/files_app.c
+msgid "Sorted by size"
+msgstr "Порядок: по размеру"
+
+#: main/files_app.c
+msgid "Choose a folder or Drives, then Paste"
+msgstr "Выберите папку или Диски, затем Вставить"
+
+#: main/files_app.c
+msgid "Edited text exceeds byte limit"
+msgstr "Текст больше допустимого"
+
+#: main/files_app.c
+msgid "Use up to 47 bytes for the filter"
+msgstr "Фильтр - до 47 байт"
+
+#: main/files_app.c
+msgid "Use a short name without / or special characters"
+msgstr "Короткое имя без / и особых знаков"
+
+# ---- main/files_store.c ----
+
+#: main/files_store.c
+msgid "Incomplete copy %.8s"
+msgstr "Неполная копия %.8s"
+
+#: main/files_store.c
+msgid "%u entry unavailable"
+msgid_plural "%u entries unavailable"
+msgstr[0] "%u запись недоступна"
+msgstr[1] "%u записи недоступны"
+msgstr[2] "%u записей недоступно"
+
+#: main/files_store.c
+msgid "Binary preview - first %u bytes"
+msgstr "Двоичный файл - первые %u байт"
+
+#: main/files_store.c
+msgid "Preview - first %u bytes"
+msgstr "Просмотр - первые %u байт"
+
+#: main/files_store.c
+msgid "Copy verified. Source kept."
+msgstr "Копия проверена. Оригинал цел."
+
+#: main/files_store.c
+msgid "Saved. Earlier version in Trash."
+msgstr "Сохранено. Прежняя версия в Корзине."
+
+#: main/files_store.c
+msgid "Access denied"
+msgstr "Нет доступа"
+
+#: main/files_store.c
+msgid "Invalid name, path or operation"
+msgstr "Неверное имя, путь или действие"
+
+#: main/files_store.c
+msgid "Name or folder depth too long"
+msgstr "Слишком длинное имя или путь"
+
+#: main/files_store.c
+msgid "Name already in use"
+msgstr "Имя уже занято"
+
+#: main/files_store.c
+msgid "Item unavailable"
+msgstr "Объект недоступен"
+
+#: main/files_store.c main/memos.c
+msgid "Storage full"
+msgstr "Память заполнена"
+
+#: main/files_store.c
+msgid "Volume is read-only"
+msgstr "Том только для чтения"
+
+#: main/files_store.c
+msgid "File too large to edit"
+msgstr "Файл велик для правки"
+
+#: main/files_store.c
+msgid "Insufficient memory"
+msgstr "Не хватает памяти"
+
+#: main/files_store.c
+msgid "Folder unavailable"
+msgstr "Папка недоступна"
+
+#: main/files_store.c
+msgid "Storage I/O failed"
+msgstr "Сбой обмена с памятью"
+
+#: main/files_store.c
+msgid "Done. Trash index needs cleanup."
+msgstr "Готово. Корзину нужно почистить."
+
+# ---- main/guest_app.c ----
+
+#: main/guest_app.c
+msgid "Cannot read app on this card."
+msgstr "Не прочесть программу с карты."
+
+#: main/guest_app.c
+msgid "App checksum changed"
+msgstr "Сумма программы изменилась"
+
+#: main/guest_app.c
+msgid "Invalid shortcut. Pin the app again."
+msgstr "Ярлык неверен. Закрепите заново."
+
+#: main/guest_app.c
+msgid "App missing or invalid on this card."
+msgstr "Программы нет или она неверна."
+
+#: main/guest_app.c
+msgid "App changed. Pin the new version."
+msgstr "Программа изменилась. Закрепите заново."
+
+#: main/guest_app.c
+msgid "Copy apps to /DAYLIGHT/APPS"
+msgstr "Скопируйте программы в /DAYLIGHT/APPS"
+
+#: main/guest_app.c
+msgid "Copy packages to /DAYLIGHT/APPS"
+msgstr "Скопируйте пакеты в /DAYLIGHT/APPS"
+
+#: main/guest_app.c
+msgid "%u on this page / %u unsupported"
+msgstr "%u на странице / %u не подходит"
+
+#: main/guest_app.c
+msgid "Page %u / %u app"
+msgid_plural "Page %u / %u apps"
+msgstr[0] "Стр. %u / %u программа"
+msgstr[1] "Стр. %u / %u программы"
+msgstr[2] "Стр. %u / %u программ"
+
+#: main/guest_app.c
+msgid "Card changed. Tap Refresh."
+msgstr "Карта сменилась. Нажмите Обновить."
+
+#: main/guest_app.c
+msgid "Card unavailable. Tap Refresh."
+msgstr "Карта недоступна. Нажмите Обновить."
+
+#: main/guest_app.c
+msgid "Insert the SD card for this app."
+msgstr "Вставьте карту SD с этой программой."
+
+#: main/guest_app.c
+msgid "Search result changed. Browse again."
+msgstr "Найденное изменилось. Откройте снова."
+
+#: main/guest_app.c
+msgid "Package changed. Reopen to review."
+msgstr "Пакет изменился. Откройте заново."
+
+#: main/guest_app.c
+msgid "Unsigned app / No system permissions"
+msgstr "Без подписи / без прав системы"
+
+#: main/guest_app.c
+msgid "Pin to Home"
+msgstr "Закрепить на экране"
+
+#: main/guest_app.c
+msgid "Run once"
+msgstr "Запустить"
+
+#: main/guest_app.c
+msgid "Close app"
+msgstr "Закрыть"
+
+#: main/guest_app.c
+msgid "Reopen last app"
+msgstr "Последняя программа"
+
+#: main/guest_app.c
+msgid "App packages"
+msgstr "Пакеты программ"
+
+#: main/guest_app.c
+msgid "On this card"
+msgstr "На этой карте"
+
+#: main/guest_app.c main/instruments_image.c main/instruments_media.c
+msgid "Previous"
+msgstr "Назад"
+
+#: main/guest_app.c
+msgid "App service unavailable"
+msgstr "Служба программ недоступна"
+
+#: main/guest_app.c
+msgid "Reading app library..."
+msgstr "Чтение программ..."
+
+# ---- main/guest_vm.c ----
+
+#: main/guest_vm.c
+msgid "App stopped"
+msgstr "Программа остановлена"
+
+#: main/guest_vm.c
+msgid "Unsupported or invalid Daylight ABI 1 module"
+msgstr "Модуль не для Daylight ABI 1"
+
+#: main/guest_vm.c
+msgid "Runtime memory unavailable"
+msgstr "Нет памяти для запуска"
+
+#: main/guest_vm.c
+msgid "Unsupported app import type"
+msgstr "Программа просит неизвестное"
+
+#: main/guest_vm.c
+msgid "Missing Daylight ABI function"
+msgstr "Нет функции Daylight ABI"
+
+# ---- main/home_launcher.c ----
+
+#: main/home_launcher.c main/ui.c
+msgid "Focus session"
+msgstr "Сессия фокуса"
+
+#: main/home_launcher.c
+msgid "Local clock"
+msgstr "Часы"
+
+#: main/home_launcher.c
+msgid "Next alarm"
+msgstr "Будильник"
+
+#: main/home_launcher.c
+msgid "Voice memos"
+msgstr "Диктофон"
+
+#: main/home_launcher.c
+msgid "Open tasks"
+msgstr "Задачи"
+
+#: main/home_launcher.c
+msgid "Wi-Fi link"
+msgstr "Wi-Fi"
+
+#: main/home_launcher.c
+msgid "Packing"
+msgstr "Сборы"
+
+#: main/home_launcher.c
+msgid "Speaker volume"
+msgstr "Громкость"
+
+#: main/home_launcher.c
+msgid "%llu GB"
+msgstr "%llu ГБ"
+
+#: main/home_launcher.c
+msgid "Ejected"
+msgstr "Извлечена"
+
+#: main/home_launcher.c
+msgid "No card"
+msgstr "Нет карты"
+
+#: main/home_launcher.c main/network_tools.c
+msgid "Unavailable"
+msgstr "Недоступна"
+
+#: main/home_launcher.c
+msgid "Mounted"
+msgstr "Подключена"
+
+#: main/home_launcher.c
+msgid "Simulator card"
+msgstr "Карта симулятора"
+
+#: main/home_launcher.c main/ui.c
+msgid "Set time"
+msgstr "Время"
+
+#: main/home_launcher.c main/ui.c
+msgid "Local time"
+msgstr "Местное время"
+
+#: main/home_launcher.c
+msgid "Ringing"
+msgstr "Звонит"
+
+#: main/home_launcher.c main/organizer.c
+msgid "Today"
+msgstr "Сегодня"
+
+#: main/home_launcher.c main/organizer.c
+msgid "Tomorrow"
+msgstr "Завтра"
+
+#: main/home_launcher.c main/ui.c
+msgid "Off"
+msgstr "Выкл"
+
+#: main/home_launcher.c
+msgid "Set a daily alarm"
+msgstr "Задать будильник"
+
+#: main/home_launcher.c
+msgid "In focus"
+msgstr "В фокусе"
+
+#: main/home_launcher.c
+msgid "Paused"
+msgstr "Пауза"
+
+#: main/home_launcher.c
+msgid "%d min"
+msgstr "%d мин"
+
+#: main/home_launcher.c
+msgid "Ready to focus"
+msgstr "Готов к фокусу"
+
+#: main/home_launcher.c
+msgid "Session complete"
+msgstr "Сессия завершена"
+
+#: main/home_launcher.c
+msgid "%d memo"
+msgid_plural "%d memos"
+msgstr[0] "%d запись"
+msgstr[1] "%d записи"
+msgstr[2] "%d записей"
+
+#: main/home_launcher.c
+msgid "Playing"
+msgstr "Играет"
+
+#: main/home_launcher.c main/ui.c
+msgid "Recording"
+msgstr "Запись"
+
+#: main/home_launcher.c main/library.c
+msgid "Voice Notes"
+msgstr "Диктофон"
+
+#: main/home_launcher.c main/ui.c
+msgid "No battery"
+msgstr "Нет батареи"
+
+#: main/home_launcher.c main/library.c
+msgid "Wi-Fi Manager"
+msgstr "Wi-Fi"
+
+#: main/home_launcher.c
+msgid "Loading..."
+msgstr "Загрузка..."
+
+#: main/home_launcher.c
+msgid "Open to retry"
+msgstr "Открыть снова"
+
+#: main/home_launcher.c
+msgid "Open to view"
+msgstr "Открыть"
+
+#: main/home_launcher.c
+msgid "%u open"
+msgstr "%u открыто"
+
+#: main/home_launcher.c
+msgid "%u/%u packed"
+msgstr "%u/%u собрано"
+
+#: main/home_launcher.c
+msgid "All done"
+msgstr "Всё готово"
+
+#: main/home_launcher.c
+msgid "No items yet"
+msgstr "Вещей пока нет"
+
+#: main/home_launcher.c
+msgid "No tasks yet"
+msgstr "Задач пока нет"
+
+#: main/home_launcher.c
+msgid "Muted"
+msgstr "Без звука"
+
+#: main/home_launcher.c
+msgid "Edit page %u / %u"
+msgstr "Правка стр. %u / %u"
+
+#: main/home_launcher.c
+msgid "Move to page %u / %u"
+msgstr "Перенос на стр. %u / %u"
+
+#: main/home_launcher.c
+msgid "Pin on page %u / %u"
+msgstr "Закрепить на стр. %u / %u"
+
+#: main/home_launcher.c
+msgid "Add widget or app"
+msgstr "Добавить плитку"
+
+#: main/home_launcher.c
+msgid "Edit Home"
+msgstr "Правка экрана"
+
+#: main/home_launcher.c
+msgid "WIDGETS, APPS AND PAGES"
+msgstr "ВИДЖЕТЫ, ПРОГРАММЫ, СТРАНИЦЫ"
+
+#: main/home_launcher.c
+msgid "BRIGHTNESS, DIMMING AND POWER"
+msgstr "ЯРКОСТЬ, ЭКРАН И ПИТАНИЕ"
+
+#: main/home_launcher.c
+msgid "Classic Home"
+msgstr "Классический экран"
+
+#: main/home_launcher.c
+msgid "Clock, focus and voice notes"
+msgstr "Часы, фокус и диктофон"
+
+#: main/home_launcher.c
+msgid "Customize the tiles"
+msgstr "Настроить плитки"
+
+#: main/home_launcher.c
+msgid "Tap the destination tile"
+msgstr "Нажмите плитку назначения"
+
+#: main/home_launcher.c
+msgid "Tap to edit / drag to swap"
+msgstr "Нажать - правка / тянуть - обмен"
+
+#: main/home_launcher.c
+msgid "+ Add tile"
+msgstr "+ Плитка"
+
+#: main/home_launcher.c
+msgid "Move here"
+msgstr "Сюда"
+
+#: main/home_launcher.c
+msgid "Pin here"
+msgstr "Сюда"
+
+#: main/home_launcher.c
+msgid "Cancel move"
+msgstr "Отменить перенос"
+
+#: main/home_launcher.c
+msgid "Cancel pin"
+msgstr "Отменить"
+
+#: main/home_launcher.c
+msgid "Pages"
+msgstr "Страницы"
+
+#: main/home_launcher.c
+msgid "Add a tile"
+msgstr "Новая плитка"
+
+#: main/home_launcher.c
+msgid "Add widget"
+msgstr "Виджет"
+
+#: main/home_launcher.c
+msgid "Add app"
+msgstr "Программа"
+
+#: main/home_launcher.c main/keyboard.c
+msgid "Hide"
+msgstr "Скрыть"
+
+#: main/home_launcher.c
+msgid "Choose a widget"
+msgstr "Выберите виджет"
+
+#: main/home_launcher.c
+msgid "Choose an app"
+msgstr "Выберите программу"
+
+#: main/home_launcher.c
+msgid "Choose from SD card"
+msgstr "Выбрать с карты SD"
+
+#: main/home_launcher.c
+msgid "Page %u of %u"
+msgstr "Страница %u из %u"
+
+#: main/home_launcher.c
+msgid "New page"
+msgstr "Новая страница"
+
+#: main/home_launcher.c
+msgid "Remove page"
+msgstr "Убрать страницу"
+
+#: main/home_launcher.c
+msgid "Use classic Home"
+msgstr "Классический экран"
+
+#: main/home_launcher.c
+msgid "Use tile layout"
+msgstr "Перейти на плитки"
+
+#: main/home_launcher.c
+msgid "Hide or move tiles to remove this page."
+msgstr "Скройте или перенесите плитки, чтобы убрать страницу."
+
+#: main/home_launcher.c
+msgid "Eight SD apps pinned. Hide one first."
+msgstr "Закреплено 8 программ SD. Скройте одну."
+
+#: main/home_launcher.c
+msgid "Couldn't save. Retry or Cancel."
+msgstr "Не сохранено. Ещё раз или Отмена."
+
+#: main/home_launcher.c
+msgid "Replace this tile?"
+msgstr "Заменить плитку?"
+
+#: main/home_launcher.c
+msgid "Replace"
+msgstr "Заменить"
+
+# ---- main/instruments_image.c ----
+
+#: main/instruments_image.c
+msgid "Draft unavailable / export BMP to keep your work"
+msgstr "Черновика нет / сохраните BMP"
+
+#: main/instruments_image.c
+msgid "Image unavailable, unsupported or too large"
+msgstr "Картинка недоступна или велика"
+
+#: main/instruments_image.c
+msgid "No BMP or JPEG found"
+msgstr "Нет BMP или JPEG"
+
+#: main/instruments_image.c
+msgid "Image reader unavailable"
+msgstr "Чтение картинок недоступно"
+
+#: main/instruments_image.c
+msgid "Opening image..."
+msgstr "Открываю..."
+
+#: main/instruments_image.c
+msgid " / drag to pan"
+msgstr " / тяните"
+
+#: main/instruments_image.c
+msgid " / fit"
+msgstr " / целиком"
+
+#: main/instruments_image.c
+msgid "%ux / %u deg%s"
+msgstr "%ux / %u град%s"
+
+#: main/instruments_image.c
+msgid "Brush #%06X"
+msgstr "Кисть #%06X"
+
+#: main/instruments_image.c
+msgid "Stroke restored"
+msgstr "Штрих возвращён"
+
+#: main/instruments_image.c
+msgid "Stroke undone"
+msgstr "Штрих отменён"
+
+#: main/instruments_image.c
+msgid "Draw on the grid"
+msgstr "Рисуйте по сетке"
+
+#: main/instruments_image.c
+msgid "Tap an area to fill"
+msgstr "Нажмите область"
+
+#: main/instruments_image.c
+msgid "Could not save bitmap"
+msgstr "Не сохранить картинку"
+
+#: main/instruments_image.c
+msgid "Filled"
+msgstr "Залито"
+
+#: main/instruments_image.c
+msgid "Not enough memory for image"
+msgstr "Не хватает памяти"
+
+#: main/instruments_image.c
+msgid "Color"
+msgstr "Цвет"
+
+#: main/instruments_image.c
+msgid "Export BMP"
+msgstr "В файл BMP"
+
+#: main/instruments_image.c
+msgid "Fill"
+msgstr "Заливка"
+
+#: main/instruments_image.c
+msgid "Next file"
+msgstr "Следующий"
+
+#: main/instruments_image.c
+msgid "Rotate"
+msgstr "Поворот"
+
+#: main/instruments_image.c
+msgid "Zoom"
+msgstr "Масштаб"
+
+#: main/instruments_image.c
+msgctxt "paint"
+msgid "Undo"
+msgstr "Назад"
+
+#: main/instruments_image.c
+msgid "Redo"
+msgstr "Снова"
+
+#: main/instruments_image.c
+msgid "Draw or tap a color / draft saved locally"
+msgstr "Рисуйте или смените цвет"
+
+#: main/instruments_image.c
+msgid "Browse for a BMP or JPEG image"
+msgstr "Выберите BMP или JPEG"
+
+# ---- main/instruments_media.c ----
+
+#: main/instruments_media.c
+msgid "Browse Internal or SD for a WAV file"
+msgstr "Выберите файл WAV в Памяти или на SD"
+
+#: main/instruments_media.c
+msgid "Use 16-bit PCM WAV, 8-48 kHz"
+msgstr "Нужен WAV PCM 16 бит, 8-48 кГц"
+
+#: main/instruments_media.c
+msgid "Not enough memory to open the file"
+msgstr "Не хватает памяти для файла"
+
+#: main/instruments_media.c
+msgid "Opening WAV..."
+msgstr "Открываю WAV..."
+
+#: main/instruments_media.c
+msgid "Could not start file browser"
+msgstr "Не открыть выбор файла"
+
+#: main/instruments_media.c
+msgid "Could not play the WAV file"
+msgstr "Не сыграть файл WAV"
+
+#: main/instruments_media.c
+msgid "Visual beats / speaker busy"
+msgstr "Только свет / динамик занят"
+
+#: main/instruments_media.c
+msgid "Choose a WAV file"
+msgstr "Выберите WAV"
+
+#: main/instruments_media.c
+msgid "%lu / %lu s    Queue off"
+msgstr "%lu / %lu с    Подряд: нет"
+
+#: main/instruments_media.c
+msgid "%lu / %lu s    Queue on"
+msgstr "%lu / %lu с    Подряд: да"
+
+#: main/instruments_media.c
+msgid "Browse Internal or SD to select a recording."
+msgstr "Выберите запись в Памяти или на SD."
+
+#: main/instruments_media.c main/programs.c main/ui.c
+msgid "Pause"
+msgstr "Пауза"
+
+#: main/instruments_media.c main/memos.c main/ui.c
+msgid "Play"
+msgstr "Слушать"
+
+#: main/instruments_media.c main/programs.c main/ui.c
+msgid "Resume"
+msgstr "Продолжить"
+
+#: main/instruments_media.c
+msgid "Queue off"
+msgstr "Подряд: нет"
+
+#: main/instruments_media.c
+msgid "Queue on"
+msgstr "Подряд: да"
+
+#: main/instruments_media.c
+msgid "%d BPM"
+msgstr "%d уд/мин"
+
+#: main/instruments_media.c
+msgid "%d beats per bar   /   %s"
+msgstr "Долей в такте: %d   /   %s"
+
+#: main/instruments_media.c
+msgid "Click on"
+msgstr "щелчок"
+
+#: main/instruments_media.c
+msgid "Silent"
+msgstr "тихо"
+
+#: main/instruments_media.c main/programs.c
+msgid "Start"
+msgstr "Старт"
+
+#: main/instruments_media.c
+msgid "-1 BPM"
+msgstr "-1"
+
+#: main/instruments_media.c
+msgid "-5 BPM"
+msgstr "-5"
+
+#: main/instruments_media.c
+msgid "+1 BPM"
+msgstr "+1"
+
+#: main/instruments_media.c
+msgid "+5 BPM"
+msgstr "+5"
+
+#: main/instruments_media.c
+msgid "Step 1"
+msgstr "Шаг 1"
+
+#: main/instruments_media.c
+msgid "Step 5"
+msgstr "Шаг 5"
+
+#: main/instruments_media.c
+msgid "Mute click"
+msgstr "Без звука"
+
+#: main/instruments_media.c
+msgid "Use click"
+msgstr "Со звуком"
+
+#: main/instruments_media.c
+msgid "Speaker busy or WAV unavailable"
+msgstr "Динамик занят или нет WAV"
+
+#: main/instruments_media.c
+msgid "Speaker busy / visual beat active"
+msgstr "Динамик занят / только свет"
+
+#: main/instruments_media.c
+msgid "Tap again on the next beat"
+msgstr "Нажмите ещё раз на следующую долю"
+
+#: main/instruments_media.c
+msgid "Meter"
+msgstr "Размер"
+
+#: main/instruments_media.c
+msgid "Tap tempo"
+msgstr "Темп"
+
+# ---- main/keyboard.c ----
+
+#: main/keyboard.c
+msgid "Show"
+msgstr "Показ."
+
+# ---- main/lang.c ----
+
+#: main/lang.c
+msgid "%u file"
+msgid_plural "%u files"
+msgstr[0] "%u файл"
+msgstr[1] "%u файла"
+msgstr[2] "%u файлов"
+
+# ---- main/library.c ----
+
+#: main/library.c main/ui.c
+msgid "Library"
+msgstr "Библиотека"
+
+#: main/library.c
+msgid "Daylight Home"
+msgstr "Главный экран"
+
+#: main/library.c
+msgid "App Finder"
+msgstr "Поиск программ"
+
+#: main/library.c
+msgid "Power Monitor"
+msgstr "Питание"
+
+#: main/library.c
+msgid "Resource Monitor"
+msgstr "Ресурсы"
+
+#: main/library.c
+msgid "Daily Alarm"
+msgstr "Будильник"
+
+#: main/library.c
+msgid "Focus Timer"
+msgstr "Таймер фокуса"
+
+#: main/library.c
+msgid "Stopwatch"
+msgstr "Секундомер"
+
+#: main/library.c
+msgid "Multi-Timer"
+msgstr "Таймеры"
+
+#: main/library.c
+msgid "SD Manager"
+msgstr "Карта SD"
+
+#: main/library.c
+msgid "SD App Library"
+msgstr "Программы на SD"
+
+#: main/library.c
+msgid "Text Editor"
+msgstr "Редактор"
+
+#: main/library.c
+msgid "File Integrity"
+msgstr "Проверка файлов"
+
+#: main/library.c
+msgid "Book Reader"
+msgstr "Читалка"
+
+#: main/library.c main/organizer.c
+msgid "Tasks"
+msgstr "Задачи"
+
+#: main/library.c
+msgid "Packing Lists"
+msgstr "Списки вещей"
+
+#: main/library.c main/organizer.c
+msgid "Expenses"
+msgstr "Расходы"
+
+#: main/library.c
+msgid "Calculator"
+msgstr "Калькулятор"
+
+#: main/library.c
+msgid "Unit Converter"
+msgstr "Конвертер"
+
+#: main/library.c
+msgid "Audio Player"
+msgstr "Аудиоплеер"
+
+#: main/library.c
+msgid "Metronome"
+msgstr "Метроном"
+
+#: main/library.c
+msgid "Image Viewer"
+msgstr "Картинки"
+
+#: main/library.c
+msgid "Pixel Paint"
+msgstr "Рисование"
+
+#: main/library.c
+msgid "Connection Check"
+msgstr "Проверка связи"
+
+#: main/library.c
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+#: main/library.c
+msgid "File Transfer"
+msgstr "Передача файлов"
+
+#: main/library.c
+msgid "Clock Sync"
+msgstr "Сверка часов"
+
+#: main/library.c
+msgid "Calculators"
+msgstr "Калькуляторы"
+
+#: main/library.c
+msgid "Files and storage"
+msgstr "Файлы и память"
+
+#: main/library.c
+msgid "Organizer"
+msgstr "Органайзер"
+
+#: main/library.c main/ui.c
+msgid "System"
+msgstr "Система"
+
+#: main/library.c
+msgid "Time and focus"
+msgstr "Время и фокус"
+
+#: main/library.c
+msgid "Field instruments"
+msgstr "Инструменты"
+
+#: main/library.c
+msgid "Network"
+msgstr "Сеть"
+
+#: main/library.c
+msgid "Reference"
+msgstr "Справка"
+
+#: main/library.c
+msgid "Sound and media"
+msgstr "Звук и медиа"
+
+#: main/library.c
+msgid "Workshop"
+msgstr "Мастерская"
+
+# ---- main/lock.c ----
+
+#: main/lock.c
+msgid "Wrong PIN. Wait %u:%02u"
+msgstr "Неверный PIN. Ждите %u:%02u"
+
+#: main/lock.c
+msgid "Wrong PIN. Wait %u s"
+msgstr "Неверный PIN. Ждите %u с"
+
+#: main/lock.c
+msgid "Enter PIN"
+msgstr "Введите PIN"
+
+#: main/lock.c main/ui.c
+msgid "Wrong PIN"
+msgstr "Неверный PIN"
+
+# ---- main/memos.c ----
+
+#: main/memos.c
+msgid "Checking storage"
+msgstr "Проверка памяти"
+
+#: main/memos.c
+msgid "Opening storage"
+msgstr "Открытие памяти"
+
+#: main/memos.c
+msgid "Note directory is full"
+msgstr "Папка заметок полна"
+
+#: main/memos.c
+msgid "Cannot create note directory"
+msgstr "Не создать папку заметок"
+
+#: main/memos.c
+msgid "Recording canceled"
+msgstr "Запись отменена"
+
+#: main/memos.c
+msgid "Cannot check free space"
+msgstr "Не узнать свободное место"
+
+#: main/memos.c
+msgid "Microphone unavailable"
+msgstr "Микрофон недоступен"
+
+#: main/memos.c
+msgid "Rec"
+msgstr "Запись"
+
+#: main/memos.c
+msgid "Cannot create note"
+msgstr "Не создать заметку"
+
+#: main/memos.c
+msgid "Recording interrupted"
+msgstr "Запись прервана"
+
+#: main/memos.c
+msgid "Could not finish note"
+msgstr "Не удалось закончить заметку"
+
+#: main/memos.c
+msgid "Note saved"
+msgstr "Заметка сохранена"
+
+#: main/memos.c
+msgid "Note saved; storage nearly full"
+msgstr "Сохранено; память почти полна"
+
+#: main/memos.c
+msgid "No recordings yet"
+msgstr "Записей пока нет"
+
+#: main/memos.c
+msgid "Playback stopped"
+msgstr "Остановлено"
+
+#: main/memos.c
+msgid "Cannot open note"
+msgstr "Не открыть заметку"
+
+#: main/memos.c
+msgid "Unsupported or damaged note"
+msgstr "Заметка повреждена"
+
+#: main/memos.c
+msgid "Cannot read note audio"
+msgstr "Не прочитать звук"
+
+#: main/memos.c
+msgid "Recording is silent"
+msgstr "В записи тишина"
+
+#: main/memos.c
+msgid "Speaker unavailable"
+msgstr "Динамик недоступен"
+
+#: main/memos.c
+msgid "Speaker clock/power unavailable"
+msgstr "Нет питания динамика"
+
+#: main/memos.c
+msgid "Playback interrupted"
+msgstr "Прервано"
+
+#: main/memos.c
+msgid "Playback finished"
+msgstr "Прослушано"
+
+#: main/memos.c
+msgid "Cannot read note directory"
+msgstr "Не прочитать папку заметок"
+
+#: main/memos.c
+msgid "Check DAYLIGHT/PENDING.TMP"
+msgstr "Проверьте DAYLIGHT/PENDING.TMP"
+
+#: main/memos.c
+msgid "Selection changed"
+msgstr "Выбор изменился"
+
+#: main/memos.c
+msgid "Note busy or unavailable"
+msgstr "Заметка занята"
+
+#: main/memos.c
+msgid "Note deleted"
+msgstr "Заметка удалена"
+
+#: main/memos.c
+msgid "Ready to record"
+msgstr "Готов к записи"
+
+#: main/memos.c
+msgid "Cannot open selected note"
+msgstr "Не открыть заметку"
+
+#: main/memos.c
+msgid "Unreadable WAV header"
+msgstr "Плохой заголовок WAV"
+
+#: main/memos.c
+msgid "Storage unavailable"
+msgstr "Память недоступна"
+
+#: main/memos.c
+msgid "Audio worker unavailable"
+msgstr "Звук недоступен"
+
+# ---- main/model.c ----
+
+#: main/model.c
+msgid "Take a breather"
+msgstr "Передышка"
+
+#: main/model.c
+msgid "Wind down"
+msgstr "Сбавить темп"
+
+#: main/model.c
+msgid "Deep focus"
+msgstr "Глубокий фокус"
+
+#: main/model.c
+msgid "Find your focus"
+msgstr "Найти фокус"
+
+#: main/model.c
+msgid "Morning focus"
+msgstr "Утренний фокус"
+
+#: main/model.c
+msgid "Your usual pace"
+msgstr "Обычный темп"
+
+#: main/model.c
+msgid "usb"
+msgstr "usb"
+
+#: main/model.c
+msgid "external"
+msgstr "внешнее"
+
+#: main/model.c
+msgid "battery"
+msgstr "батарея"
+
+#: main/model.c main/wifi_app.c
+msgid "unknown"
+msgstr "неизвестно"
+
+#: main/model.c main/ui.c
+msgid "charging"
+msgstr "зарядка"
+
+#: main/model.c main/ui.c
+msgid "full"
+msgstr "заряжена"
+
+#: main/model.c main/ui.c
+msgid "discharging"
+msgstr "разрядка"
+
+#: main/model.c
+msgid "not_charging"
+msgstr "не заряжается"
+
+# ---- main/netupdate.c ----
+
+#: main/netupdate.c
+msgid "That is not a release description"
+msgstr "Это не описание выпуска"
+
+#: main/netupdate.c
+msgid "The release is not signed for this device"
+msgstr "Выпуск подписан не для этого устройства"
+
+#: main/netupdate.c
+msgid "The source refused: check the token (HTTP %d)"
+msgstr "Источник отказал: проверьте токен (HTTP %d)"
+
+#: main/netupdate.c
+msgid "Nothing is published there (HTTP 404)"
+msgstr "Там ничего не опубликовано (HTTP 404)"
+
+#: main/netupdate.c
+msgid "Nothing there, or it needs a token (HTTP 404)"
+msgstr "Там пусто или нужен токен (HTTP 404)"
+
+#: main/netupdate.c
+msgid "The source answered HTTP %d"
+msgstr "Источник ответил HTTP %d"
+
+#: main/netupdate.c
+msgid "The source redirects somewhere it will not go"
+msgstr "Источник ведёт туда, куда нельзя"
+
+#: main/netupdate.c
+msgid "The source redirects too many times"
+msgstr "Слишком много переадресаций"
+
+#: main/netupdate.c
+msgid "Stopped"
+msgstr "Остановлено"
+
+#: main/netupdate.c
+msgid "The source did not answer"
+msgstr "Источник не ответил"
+
+#: main/netupdate.c
+msgid "The release names an image it cannot reach"
+msgstr "Образ из выпуска недоступен"
+
+#: main/netupdate.c
+msgid "The source holds an older release than this one"
+msgstr "В источнике выпуск старее этого"
+
+#: main/netupdate.c
+msgid "The image is larger than the release says"
+msgstr "Образ больше, чем в выпуске"
+
+#: main/netupdate.c
+msgid "The flash refused the update"
+msgstr "Память не приняла обновление"
+
+#: main/netupdate.c
+msgid "The image is shorter than the release says"
+msgstr "Образ короче, чем в выпуске"
+
+#: main/netupdate.c
+msgid "The image is not the one that was signed"
+msgstr "Образ не тот, что подписан"
+
+#: main/netupdate.c
+msgid "No source is set"
+msgstr "Источник не задан"
+
+#: main/netupdate.c
+msgid "Wi-Fi is not connected"
+msgstr "Wi-Fi не подключён"
+
+#: main/netupdate.c
+msgid "Charge the battery first"
+msgstr "Сначала зарядите батарею"
+
+#: main/netupdate.c
+msgid "No network here"
+msgstr "Здесь нет сети"
+
+# ---- main/network_tools.c ----
+
+#: main/network_tools.c
+msgid "Set host"
+msgstr "Адрес"
+
+#: main/network_tools.c
+msgid "Address   %s"
+msgstr "Адрес     %s"
+
+#: main/network_tools.c
+msgid "unavailable"
+msgstr "нет"
+
+#: main/network_tools.c
+msgid "Gateway   %s"
+msgstr "Шлюз      %s"
+
+#: main/network_tools.c main/network_tools_io.c
+msgid "Not checked"
+msgstr "Не проверено"
+
+#: main/network_tools.c
+msgid "Check HTTPS"
+msgstr "Проверить HTTPS"
+
+#: main/network_tools.c main/ui.c
+msgid "Checking..."
+msgstr "Проверка..."
+
+#: main/network_tools.c
+msgid "Connect Wi-Fi"
+msgstr "Подключить Wi-Fi"
+
+#: main/network_tools.c
+msgid "Link details"
+msgstr "О связи"
+
+#: main/network_tools.c
+msgid "Time server"
+msgstr "Сервер времени"
+
+#: main/network_tools.c
+msgid "Server"
+msgstr "Сервер"
+
+#: main/network_tools.c
+msgid "Presets"
+msgstr "Пояса"
+
+#: main/network_tools.c
+msgid "Time zone"
+msgstr "Часовой пояс"
+
+#: main/network_tools.c
+msgid "Compare first, then apply to the RTC."
+msgstr "Сначала сверьте, затем поставьте часы."
+
+#: main/network_tools.c
+msgid "Connect to Wi-Fi to compare the clock."
+msgstr "Подключите Wi-Fi, чтобы сверить часы."
+
+#: main/network_tools.c
+msgid "Review the difference before setting the clock."
+msgstr "Посмотрите разницу перед установкой."
+
+#: main/network_tools.c
+msgid "Compare"
+msgstr "Сверить"
+
+#: main/network_tools.c
+msgid "Comparing..."
+msgstr "Сверяю..."
+
+#: main/network_tools.c
+msgid "Apply to RTC"
+msgstr "Поставить часы"
+
+#: main/network_tools.c
+msgid "Local link details"
+msgstr "Местная связь"
+
+#: main/network_tools.c
+msgid "UTC offset presets"
+msgstr "Смещения от UTC"
+
+#: main/network_tools.c
+msgid "Read directly from the Wi-Fi interface"
+msgstr "Прочитано прямо из Wi-Fi"
+
+#: main/network_tools.c
+msgid "Time left  %u:%02u"
+msgstr "Осталось  %u:%02u"
+
+#: main/network_tools.c
+msgid "Checking file..."
+msgstr "Проверяю файл..."
+
+#: main/network_tools.c
+msgid "Verifying the return file..."
+msgstr "Проверяю вернувшийся файл..."
+
+#: main/network_tools.c
+msgid "Tap Run transfer test"
+msgstr "Нажмите Run transfer test"
+
+#: main/network_tools.c
+msgid "Open in your phone browser"
+msgstr "Откройте в браузере телефона"
+
+#: main/network_tools.c
+msgid "Join Wi-Fi, then open"
+msgstr "Войдите в Wi-Fi и откройте"
+
+#: main/network_tools.c
+msgid "Wi-Fi password"
+msgstr "Пароль Wi-Fi"
+
+#: main/network_tools.c
+msgid "Cancel test"
+msgstr "Отменить"
+
+#: main/network_tools.c
+msgid "Transfer verified"
+msgstr "Передача проверена"
+
+#: main/network_tools.c
+msgid "Test stopped"
+msgstr "Проверка остановлена"
+
+#: main/network_tools.c
+msgid "Finishing test"
+msgstr "Завершаю проверку"
+
+#: main/network_tools.c
+msgid "Starting phone test"
+msgstr "Начинаю проверку"
+
+#: main/network_tools.c
+msgid "Try again"
+msgstr "Ещё раз"
+
+#: main/network_tools.c
+msgid "File received"
+msgstr "Файл принят"
+
+#: main/network_tools.c
+msgid "File sent"
+msgstr "Файл отправлен"
+
+#: main/network_tools.c
+msgid "%lu bytes / CRC %08lx"
+msgstr "%lu байт / CRC %08lx"
+
+#: main/network_tools.c
+msgid "Pairing code  %s"
+msgstr "Код связи  %s"
+
+#: main/network_tools.c
+msgid "%u s left / %s"
+msgstr "Осталось %u с / %s"
+
+#: main/network_tools.c
+msgid "receive one named file"
+msgstr "приём одного файла"
+
+#: main/network_tools.c
+msgid "send selected file"
+msgstr "отправка файла"
+
+#: main/network_tools.c
+msgid "Join %s"
+msgstr "Сеть %s"
+
+#: main/network_tools.c
+msgid "Wi-Fi key  %s"
+msgstr "Ключ Wi-Fi  %s"
+
+#: main/network_tools.c main/wifi_app.c
+msgid "Hide key"
+msgstr "Скрыть ключ"
+
+#: main/network_tools.c
+msgid "Wi-Fi key"
+msgstr "Ключ Wi-Fi"
+
+#: main/network_tools.c
+msgid "End session"
+msgstr "Закончить"
+
+#: main/network_tools.c
+msgid "Private hotspot"
+msgstr "Своя точка доступа"
+
+#: main/network_tools.c
+msgid "Choose a file to send or start the hotspot."
+msgstr "Выберите файл или запустите точку."
+
+#: main/network_tools.c
+msgid "Change file"
+msgstr "Другой файл"
+
+#: main/network_tools.c
+msgid "Pick file"
+msgstr "Выбрать файл"
+
+#: main/network_tools.c
+msgid "Disconnect from your network in Wi-Fi first."
+msgstr "Сначала отключитесь от сети в Wi-Fi."
+
+#: main/network_tools.c
+msgid "Phone transfer test"
+msgstr "Проверка с телефоном"
+
+#: main/network_tools.c
+msgid "Share selected file"
+msgstr "Отдать файл"
+
+#: main/network_tools.c
+msgid "Start hotspot"
+msgstr "Запустить точку"
+
+#: main/network_tools.c
+msgid "Starting..."
+msgstr "Запуск..."
+
+#: main/network_tools.c
+msgid "Send to phone"
+msgstr "На телефон"
+
+#: main/network_tools.c
+msgid "Receive here"
+msgstr "Принять сюда"
+
+#: main/network_tools.c
+msgid "Pick folder"
+msgstr "Выбрать папку"
+
+#: main/network_tools.c
+msgid "Selected folder"
+msgstr "Выбранная папка"
+
+#: main/network_tools.c
+msgid "Choose a file or destination folder."
+msgstr "Выберите файл или папку назначения."
+
+#: main/network_tools.c
+msgid "File name"
+msgstr "Имя файла"
+
+#: main/network_tools.c
+msgid "Stop hotspot"
+msgstr "Остановить"
+
+#: main/network_tools.c
+msgid "3 minutes / 4 MiB limit / no overwrite"
+msgstr "3 минуты / до 4 МиБ / без замены"
+
+#: main/network_tools.c
+msgid "Preparing session"
+msgstr "Готовлю сеанс"
+
+#: main/network_tools.c
+msgid "Start paired session"
+msgstr "Начать сеанс"
+
+#: main/network_tools.c
+msgid "Choose destination folder"
+msgstr "Выберите папку"
+
+#: main/network_tools.c
+msgid "Choose file to send"
+msgstr "Выберите файл"
+
+#: main/network_tools.c
+msgid "Could not start sharing"
+msgstr "Передача не началась"
+
+#: main/network_tools.c
+msgid "Hotspot unavailable. Try again."
+msgstr "Точка недоступна. Повторите."
+
+#: main/network_tools.c
+msgid "Preferences not saved"
+msgstr "Настройки не сохранены"
+
+#: main/network_tools.c
+msgid "Host name only"
+msgstr "Только имя узла"
+
+#: main/network_tools.c
+msgid "Time zone saved"
+msgstr "Пояс сохранён"
+
+#: main/network_tools.c
+msgid "Example +05:00"
+msgstr "Пример: +05:00"
+
+#: main/network_tools.c
+msgid "Use a filename only"
+msgstr "Только имя файла"
+
+#: main/network_tools.c
+msgid "Could not start phone test"
+msgstr "Проверка не началась"
+
+#: main/network_tools.c
+msgid "Hostname"
+msgstr "Имя узла"
+
+#: main/network_tools.c
+msgid "UTC offset (+HH:MM)"
+msgstr "Смещение UTC (+ЧЧ:ММ)"
+
+#: main/network_tools.c
+msgid "Incoming filename"
+msgstr "Имя файла"
+
+#: main/network_tools.c
+msgid "HTTPS hostname"
+msgstr "Узел HTTPS"
+
+#: main/network_tools.c
+msgid "Request busy / try again"
+msgstr "Занято / повторите"
+
+#: main/network_tools.c
+msgid "Radio busy"
+msgstr "Радио занято"
+
+#: main/network_tools.c
+msgid "Starting private hotspot"
+msgstr "Запускаю точку доступа"
+
+#: main/network_tools.c
+msgid "Disconnect the station in Wi-Fi first."
+msgstr "Сначала отключитесь в Wi-Fi."
+
+#: main/network_tools.c
+msgid "Stopping hotspot"
+msgstr "Останавливаю точку"
+
+#: main/network_tools.c
+msgid "Pick a destination folder first."
+msgstr "Сначала выберите папку."
+
+#: main/network_tools.c
+msgid "Pick a file first."
+msgstr "Сначала выберите файл."
+
+#: main/network_tools.c
+msgid "Ending session"
+msgstr "Завершаю сеанс"
+
+# ---- main/network_tools_check.c ----
+
+#: main/network_tools_check.c
+msgid "Could not start file session"
+msgstr "Сеанс не начался"
+
+#: main/network_tools_check.c
+msgid "Join test Wi-Fi and open the address"
+msgstr "Войдите в Wi-Fi и откройте адрес"
+
+#: main/network_tools_check.c
+msgid "Waiting for the phone to return the file"
+msgstr "Жду файл от телефона"
+
+#: main/network_tools_check.c
+msgid "Peer or file contents differ from the test fixture"
+msgstr "Другой узел или не тот файл"
+
+#: main/network_tools_check.c
+msgid "Session expired or interrupted"
+msgstr "Сеанс истёк или прерван"
+
+#: main/network_tools_check.c
+msgid "Server shutdown timed out"
+msgstr "Сервер не остановился"
+
+#: main/network_tools_check.c
+msgid "Could not prepare a test file"
+msgstr "Не создать файл проверки"
+
+#: main/network_tools_check.c
+msgid "Could not start the test hotspot"
+msgstr "Точка проверки не запустилась"
+
+#: main/network_tools_check.c
+msgid "Returned file differs"
+msgstr "Вернулся другой файл"
+
+#: main/network_tools_check.c
+msgid "Stopping hotspot and removing the test files"
+msgstr "Останавливаю точку и убираю файлы"
+
+#: main/network_tools_check.c
+msgid "Test folder or radio cleanup incomplete"
+msgstr "Не всё убрано после проверки"
+
+#: main/network_tools_check.c
+msgid "1537 bytes both ways / CRC %08lx / cleanup OK"
+msgstr "1537 байт туда и обратно / CRC %08lx / убрано"
+
+#: main/network_tools_check.c
+msgid "Turn the radio off and finish the running transfer."
+msgstr "Выключите радио и закончите передачу."
+
+#: main/network_tools_check.c
+msgid "Preparing the file and private hotspot"
+msgstr "Готовлю файл и точку доступа"
+
+#: main/network_tools_check.c
+msgid "Phone check already running"
+msgstr "Проверка уже идёт"
+
+#: main/network_tools_check.c
+msgid "Test worker memory unavailable"
+msgstr "Нет памяти для проверки"
+
+#: main/network_tools_check.c
+msgid "Requires CoreS3"
+msgstr "Нужен CoreS3"
+
+# ---- main/network_tools_io.c ----
+
+#: main/network_tools_io.c
+msgid "Name lookup failed"
+msgstr "Имя не найдено"
+
+#: main/network_tools_io.c
+msgid "Name resolved"
+msgstr "Имя найдено"
+
+#: main/network_tools_io.c
+msgid "HTTP client unavailable"
+msgstr "Клиент HTTP недоступен"
+
+#: main/network_tools_io.c
+msgid "TLS verified / HTTP %d"
+msgstr "TLS проверен / HTTP %d"
+
+#: main/network_tools_io.c
+msgid "No verified HTTPS response"
+msgstr "Нет проверенного ответа"
+
+#: main/network_tools_io.c
+msgid "Time server lookup failed"
+msgstr "Сервер времени не найден"
+
+#: main/network_tools_io.c
+msgid "Socket unavailable"
+msgstr "Сокет недоступен"
+
+#: main/network_tools_io.c
+msgid "Invalid or missing time reply"
+msgstr "Нет верного ответа о времени"
+
+#: main/network_tools_io.c
+msgid "Unusable server timestamps"
+msgstr "Негодные метки времени"
+
+#: main/network_tools_io.c
+msgid "RTC unreadable"
+msgstr "Часы не читаются"
+
+#: main/network_tools_io.c
+msgid "Offset %+lld s / RTT %lu ms"
+msgstr "Разница %+lld с / путь %lu мс"
+
+#: main/network_tools_io.c
+msgid "RTC correction verified"
+msgstr "Часы поставлены и проверены"
+
+#: main/network_tools_io.c
+msgid "Sample expired or RTC write failed"
+msgstr "Замер устарел или часы не записаны"
+
+#: main/network_tools_io.c
+msgid "Join a station network first"
+msgstr "Сначала войдите в сеть"
+
+#: main/network_tools_io.c main/wifi_service.c
+msgid "Radio off"
+msgstr "Wi-Fi выключен"
+
+# ---- main/network_tools_transfer.c ----
+
+#: main/network_tools_transfer.c
+msgid "%s %lu bytes / CRC %08lx"
+msgstr "%s %lu байт / CRC %08lx"
+
+#: main/network_tools_transfer.c
+msgid "Session closed"
+msgstr "Сеанс закрыт"
+
+#: main/network_tools_transfer.c
+msgid "Selected file unavailable"
+msgstr "Файл недоступен"
+
+#: main/network_tools_transfer.c
+msgid "File exceeds limit or changed"
+msgstr "Файл велик или изменился"
+
+#: main/network_tools_transfer.c
+msgid "Invalid size or checksum"
+msgstr "Неверный размер или сумма"
+
+#: main/network_tools_transfer.c
+msgid "Destination already exists or is inaccessible"
+msgstr "Назначение занято или недоступно"
+
+#: main/network_tools_transfer.c
+msgid "Destination path too long"
+msgstr "Путь назначения длинен"
+
+#: main/network_tools_transfer.c
+msgid "Cannot create staging file"
+msgstr "Не создать временный файл"
+
+#: main/network_tools_transfer.c
+msgid "Upload interrupted / original preserved"
+msgstr "Приём прерван / оригинал цел"
+
+#: main/network_tools_transfer.c
+msgid "File was not saved"
+msgstr "Файл не сохранён"
+
+#: main/network_tools_transfer.c
+msgid "Code invalid or session closed"
+msgstr "Неверный код или сеанс закрыт"
+
+#: main/network_tools_transfer.c
+msgid "Direction differs from device selection"
+msgstr "Направление не то, что на устройстве"
+
+#: main/network_tools_transfer.c
+msgid "Storage busy or removed"
+msgstr "Память занята или вынута"
+
+#: main/network_tools_transfer.c
+msgid "Selected path unavailable"
+msgstr "Путь недоступен"
+
+#: main/network_tools_transfer.c
+msgid "Open the local address in a browser"
+msgstr "Откройте адрес в браузере"
+
+#: main/network_tools_transfer.c
+msgid "Session ended / code expired"
+msgstr "Сеанс окончен / код истёк"
+
+#: main/network_tools_transfer.c
+msgid "HTTP server: %.40s"
+msgstr "Сервер HTTP: %.40s"
+
+#: main/network_tools_transfer.c
+msgid "Start the local access point first"
+msgstr "Сначала запустите точку"
+
+#: main/network_tools_transfer.c
+msgid "Transfer worker memory unavailable"
+msgstr "Нет памяти для передачи"
+
+#: main/network_tools_transfer.c
+msgid "Hotspot needs the CoreS3"
+msgstr "Точка есть только на CoreS3"
+
+# ---- main/organizer.c ----
+
+#: main/organizer.c
+msgid "Due YYYY-MM-DD"
+msgstr "Срок ГГГГ-ММ-ДД"
+
+#: main/organizer.c
+msgid "Priority 1-3"
+msgstr "Важность 1-3"
+
+#: main/organizer.c
+msgid "Task"
+msgstr "Задача"
+
+#: main/organizer.c
+msgid "Item"
+msgstr "Вещь"
+
+#: main/organizer.c
+msgid "Kit"
+msgstr "Набор"
+
+#: main/organizer.c
+msgid "Quantity"
+msgstr "Количество"
+
+#: main/organizer.c
+msgid "Category"
+msgstr "Категория"
+
+#: main/organizer.c
+msgid "Currency"
+msgstr "Валюта"
+
+#: main/organizer.c
+msgid "Purchase"
+msgstr "Покупка"
+
+#: main/organizer.c
+msgid "No due date"
+msgstr "Без срока"
+
+#: main/organizer.c
+msgid "Priority %lld   /   %s"
+msgstr "Важность %lld   /   %s"
+
+#: main/organizer.c
+msgid "%s   /   %s   /   Qty %lld"
+msgstr "%s   /   %s   /   %lld шт"
+
+#: main/organizer.c
+msgid "Packed"
+msgstr "Собрано"
+
+#: main/organizer.c
+msgid "To pack"
+msgstr "Собрать"
+
+#: main/organizer.c
+msgid "Storage busy or unavailable"
+msgstr "Память занята или недоступна"
+
+#: main/organizer.c
+msgid "Exported to Internal/%s"
+msgstr "Записано в Память/%s"
+
+#: main/organizer.c
+msgid "Could not export records"
+msgstr "Не вывести записи"
+
+#: main/organizer.c
+msgid "Could not load records"
+msgstr "Не прочесть записи"
+
+#: main/organizer.c
+msgid "Could not save records"
+msgstr "Не сохранить записи"
+
+#: main/organizer.c
+msgid "Packing list"
+msgstr "Сборы"
+
+#: main/organizer.c
+msgid "%s exported"
+msgstr "%s: выведено"
+
+#: main/organizer.c
+msgid "%s saved"
+msgstr "%s: сохранено"
+
+#: main/organizer.c
+msgid "%s not saved: %.36s"
+msgstr "%s: не сохранено: %.36s"
+
+#: main/organizer.c
+msgid "Cannot start write"
+msgstr "Запись не началась"
+
+#: main/organizer.c
+msgid "Reading records..."
+msgstr "Чтение записей..."
+
+#: main/organizer.c
+msgid "Saving record..."
+msgstr "Сохранение..."
+
+#: main/organizer.c
+msgid "Retry"
+msgstr "Ещё раз"
+
+#: main/organizer.c
+msgid "Filter category"
+msgstr "Категория"
+
+#: main/organizer.c
+msgid "Filter kit"
+msgstr "Набор"
+
+#: main/organizer.c
+msgid "Find task"
+msgstr "Найти задачу"
+
+#: main/organizer.c
+msgid "Task priority"
+msgstr "Важность задачи"
+
+#: main/organizer.c
+msgid "1 / High"
+msgstr "1 / Высокая"
+
+#: main/organizer.c
+msgid "2 / Normal"
+msgstr "2 / Обычная"
+
+#: main/organizer.c
+msgid "3 / Low"
+msgstr "3 / Низкая"
+
+#: main/organizer.c
+msgid "Choose category"
+msgstr "Выберите категорию"
+
+#: main/organizer.c
+msgid "Choose kit"
+msgstr "Выберите набор"
+
+#: main/organizer.c
+msgid "All categories"
+msgstr "Все категории"
+
+#: main/organizer.c
+msgid "All kits"
+msgstr "Все наборы"
+
+#: main/organizer.c
+msgid "Tap to enter"
+msgstr "нажмите"
+
+#: main/organizer.c
+msgid "No date"
+msgstr "Без даты"
+
+#: main/organizer.c
+msgid "Delete this record?"
+msgstr "Удалить запись?"
+
+#: main/organizer.c
+msgid "Reset packed marks for all kits?"
+msgstr "Снять отметки во всех наборах?"
+
+#: main/organizer.c
+msgid "Start a fresh run for this kit?"
+msgstr "Начать сборы набора заново?"
+
+#: main/organizer.c
+msgid "Reset marks"
+msgstr "Снять отметки"
+
+#: main/organizer.c
+msgid "Active tasks"
+msgstr "Текущие"
+
+#: main/organizer.c
+msgid "Completed"
+msgstr "Готовые"
+
+#: main/organizer.c
+msgid "New trip"
+msgstr "Новая поездка"
+
+#: main/organizer.c main/programs.c
+msgid "Totals"
+msgstr "Итоги"
+
+#: main/organizer.c
+msgid "Category filter"
+msgstr "Категория"
+
+#: main/organizer.c
+msgid "Export CSV"
+msgstr "В файл CSV"
+
+#: main/organizer.c
+msgid "Totals / %s\n\n"
+msgstr "Итоги / %s\n\n"
+
+#: main/organizer.c
+msgid "Active"
+msgstr "Текущие"
+
+#: main/organizer.c
+msgid "Complete"
+msgstr "Готово"
+
+#: main/organizer.c
+msgid "Priority %lld   /   %s\nDue  %s"
+msgstr "Важность %lld   /   %s\nСрок  %s"
+
+#: main/organizer.c
+msgid "%s   /   %s\nQuantity  %lld"
+msgstr "%s   /   %s\nКоличество  %lld"
+
+#: main/organizer.c
+msgid "Mark complete"
+msgstr "Готово"
+
+#: main/organizer.c
+msgid "Pack item"
+msgstr "Собрано"
+
+#: main/organizer.c
+msgid "Reopen task"
+msgstr "Вернуть в работу"
+
+#: main/organizer.c
+msgid "Unpack item"
+msgstr "Не собрано"
+
+#: main/organizer.c
+msgid "Repeat purchase"
+msgstr "Повторить покупку"
+
+#: main/organizer.c
+msgid "Packing lists"
+msgstr "Сборы"
+
+#: main/organizer.c
+msgid "Active / %u due%s%.39s"
+msgstr "Текущие / срок: %u%s%.39s"
+
+#: main/organizer.c
+msgid "%u / %u packed%s%.39s"
+msgstr "Собрано %u / %u%s%.39s"
+
+#: main/organizer.c
+msgid "%u purchase%s%.39s"
+msgid_plural "%u purchases%s%.39s"
+msgstr[0] "%u покупка%s%.39s"
+msgstr[1] "%u покупки%s%.39s"
+msgstr[2] "%u покупок%s%.39s"
+
+#: main/organizer.c
+msgid "Options"
+msgstr "Действия"
+
+#: main/organizer.c
+msgid "Pack"
+msgstr "Взял"
+
+#: main/organizer.c
+msgid "Everything packed"
+msgstr "Всё собрано"
+
+#: main/organizer.c
+msgid "No active tasks"
+msgstr "Текущих задач нет"
+
+#: main/organizer.c
+msgid "No completed tasks"
+msgstr "Готовых задач нет"
+
+#: main/organizer.c
+msgid "No expenses yet"
+msgstr "Расходов пока нет"
+
+#: main/organizer.c
+msgid "No matching records"
+msgstr "Ничего не найдено"
+
+#: main/organizer.c
+msgid "Nothing to pack yet"
+msgstr "Собирать пока нечего"
+
+#: main/organizer.c
+msgid "Add a purchase and its amount."
+msgstr "Добавьте покупку и сумму."
+
+#: main/organizer.c
+msgid "Add the first item to a kit."
+msgstr "Добавьте первую вещь в набор."
+
+#: main/organizer.c
+msgid "Change the filter in Options."
+msgstr "Смените фильтр в Действиях."
+
+#: main/organizer.c
+msgid "Completed tasks appear here."
+msgstr "Здесь будут готовые задачи."
+
+#: main/organizer.c
+msgid "Tap All items to review this kit."
+msgstr "Нажмите Все вещи, чтобы посмотреть набор."
+
+#: main/organizer.c
+msgid "Tap New to add your first task."
+msgstr "Нажмите Новая, чтобы добавить задачу."
+
+#: main/organizer.c
+msgid "New"
+msgstr "Новая"
+
+#: main/organizer.c
+msgid "All items"
+msgstr "Все вещи"
+
+#: main/organizer.c
+msgid "Record limit reached"
+msgstr "Записей больше нельзя"
+
+#: main/organizer.c
+msgid "Value exceeds byte limit"
+msgstr "Значение слишком длинное"
+
+# ---- main/organizer_data.c ----
+
+#: main/organizer_data.c
+msgid "Item / kit name / quantity"
+msgstr "Вещь / набор / количество"
+
+#: main/organizer_data.c
+msgid "Purchase / category / currency / amount"
+msgstr "Покупка / категория / валюта / сумма"
+
+#: main/organizer_data.c
+msgid "Title / priority 1-3 / due YYYY-MM-DD or -"
+msgstr "Задача / важность 1-3 / срок ГГГГ-ММ-ДД или -"
+
+#: main/organizer_data.c
+msgid "Record exceeds 700 bytes"
+msgstr "Запись больше 700 байт"
+
+#: main/organizer_data.c
+msgid "Too many lines"
+msgstr "Слишком много строк"
+
+#: main/organizer_data.c
+msgid "Check the number of fields"
+msgstr "Проверьте число полей"
+
+#: main/organizer_data.c
+msgid "Enter a purchase name"
+msgstr "Введите название покупки"
+
+#: main/organizer_data.c
+msgid "Enter a task title"
+msgstr "Введите название задачи"
+
+#: main/organizer_data.c
+msgid "Enter an item name"
+msgstr "Введите название вещи"
+
+#: main/organizer_data.c
+msgid "Shorten the name to 55 bytes"
+msgstr "Название - до 55 байт"
+
+#: main/organizer_data.c
+msgid "Choose priority 1, 2 or 3"
+msgstr "Важность: 1, 2 или 3"
+
+#: main/organizer_data.c
+msgid "Use a valid date as YYYY-MM-DD"
+msgstr "Дата в виде ГГГГ-ММ-ДД"
+
+#: main/organizer_data.c
+msgid "Due date is too long"
+msgstr "Срок слишком длинный"
+
+#: main/organizer_data.c
+msgid "Enter a category"
+msgstr "Введите категорию"
+
+#: main/organizer_data.c
+msgid "Enter a kit name"
+msgstr "Введите название набора"
+
+#: main/organizer_data.c
+msgid "Shorten the group to 39 bytes"
+msgstr "Группа - до 39 байт"
+
+#: main/organizer_data.c
+msgid "Enter a positive whole quantity"
+msgstr "Количество - целое больше нуля"
+
+#: main/organizer_data.c
+msgid "Use a 3-letter currency such as USD"
+msgstr "Валюта из 3 букв, например USD"
+
+#: main/organizer_data.c
+msgid "Currency uses letters A to Z"
+msgstr "Валюта - буквы от A до Z"
+
+#: main/organizer_data.c
+msgid "Use an amount such as 12.50"
+msgstr "Сумма в виде 12.50"
+
+#: main/organizer_data.c
+msgid "Unknown record type"
+msgstr "Неизвестный вид записи"
+
+# ---- main/programs.c ----
+
+#: main/programs.c
+msgid "%s finished"
+msgstr "%s: время вышло"
+
+#: main/programs.c
+msgid "brightness volume sound display"
+msgstr "яркость громкость звук экран язык"
+
+#: main/programs.c
+msgid "launcher widgets dashboard shortcuts"
+msgstr "экран виджеты плитки ярлыки домой"
+
+#: main/programs.c
+msgid "battery charge charger usb source"
+msgstr "батарея заряд зарядка usb питание"
+
+#: main/programs.c
+msgid "search favorites pins"
+msgstr "поиск избранное найти"
+
+#: main/programs.c
+msgid "ram psram heap performance memory"
+msgstr "память озу psram скорость"
+
+#: main/programs.c
+msgid "time hours minutes"
+msgstr "время часы минуты"
+
+#: main/programs.c
+msgid "pomodoro break work concentrate"
+msgstr "помидор перерыв работа внимание"
+
+#: main/programs.c
+msgid "wake up reminder"
+msgstr "подъём напоминание сигнал"
+
+#: main/programs.c
+msgid "kitchen tea cooking countdown"
+msgstr "кухня чай готовка отсчёт"
+
+#: main/programs.c
+msgid "laps splits race elapsed"
+msgstr "круги отрезки забег время"
+
+#: main/programs.c
+msgid "card storage eject"
+msgstr "карта память извлечь sd"
+
+#: main/programs.c
+msgid "folder browse copy rename move trash"
+msgstr "папка копия имя перенос корзина файл"
+
+#: main/programs.c
+msgid "custom wasm run package"
+msgstr "свои wasm запуск пакет"
+
+#: main/programs.c
+msgid "write edit text document"
+msgstr "писать править текст документ"
+
+#: main/programs.c
+msgid "ebook reading bookmark"
+msgstr "книга чтение закладка"
+
+#: main/programs.c
+msgid "verify hash checksum sha256"
+msgstr "проверка сумма sha256 хеш"
+
+#: main/programs.c
+msgid "todo checklist priority errands groceries shopping"
+msgstr "дела список важность покупки продукты"
+
+#: main/programs.c
+msgid "trip travel luggage kit"
+msgstr "поездка путешествие багаж набор"
+
+#: main/programs.c
+msgid "math arithmetic calculate"
+msgstr "математика счёт посчитать"
+
+#: main/programs.c
+msgid "money spending cost budget"
+msgstr "деньги траты цена бюджет"
+
+#: main/programs.c
+msgid "convert units distance length weight temperature"
+msgstr "перевод единицы расстояние длина вес температура"
+
+#: main/programs.c
+msgid "record recorder voice memo microphone"
+msgstr "запись голос заметка микрофон"
+
+#: main/programs.c
+msgid "music rhythm beat bpm tempo"
+msgstr "музыка ритм доля темп"
+
+#: main/programs.c
+msgid "music wav playback"
+msgstr "музыка wav слушать"
+
+#: main/programs.c
+msgid "draw art paint sprite"
+msgstr "рисовать рисунок краски спрайт"
+
+#: main/programs.c
+msgid "image picture photo jpeg bitmap"
+msgstr "картинка фото jpeg bmp снимок"
+
+#: main/programs.c
+msgid "internet online dns https"
+msgstr "интернет сеть dns https"
+
+#: main/programs.c
+msgid "wifi wireless hotspot password network"
+msgstr "wifi вайфай точка пароль сеть"
+
+#: main/programs.c
+msgid "ble wireless pair pairing sensor beacon nearby phone link"
+msgstr "ble блютус связь датчик маяк рядом телефон"
+
+#: main/programs.c
+msgid "ntp timezone sync time"
+msgstr "ntp пояс сверка время"
+
+#: main/programs.c
+msgid "share transfer upload download phone"
+msgstr "обмен передача отправка приём телефон"
+
+#: main/programs.c
+msgid "Search apps"
+msgstr "Искать программу"
+
+#: main/programs.c
+msgid "Favorites"
+msgstr "Избранное"
+
+#: main/programs.c
+msgid "Show all"
+msgstr "Показать все"
+
+#: main/programs.c
+msgid "Pin"
+msgstr "В избр."
+
+#: main/programs.c
+msgid "Unpin"
+msgstr "Убрать"
+
+#: main/programs.c
+msgid "No favorites yet. Tap Show all, then Pin beside an app."
+msgstr "Избранного нет. Нажмите Показать все, затем В избр."
+
+#: main/programs.c
+msgid "No matching apps. Try a shorter name."
+msgstr "Ничего не найдено. Попробуйте короче."
+
+#: main/programs.c
+msgid "Gauge unavailable"
+msgstr "Датчик недоступен"
+
+#: main/programs.c
+msgid "%d KiB"
+msgstr "%d КиБ"
+
+#: main/programs.c
+msgid "Low %u KiB / frame %u ms"
+msgstr "Мин. %u КиБ / кадр %u мс"
+
+#: main/programs.c
+msgid "Collecting battery trend"
+msgstr "Собираю ход заряда"
+
+#: main/programs.c
+msgid "Level steady over %u s"
+msgstr "Заряд ровный за %u с"
+
+#: main/programs.c
+msgid "%+d percentage points over %u s"
+msgstr "%+d проц. пункта за %u с"
+
+#: main/programs.c
+msgid "%+d KiB over %u s / worst frame %u ms"
+msgstr "%+d КиБ за %u с / худший кадр %u мс"
+
+#: main/programs.c
+msgid "Memory history"
+msgstr "Ход памяти"
+
+#: main/programs.c
+msgid "Power history"
+msgstr "Ход питания"
+
+#: main/programs.c
+msgid "Live"
+msgstr "Сейчас"
+
+#: main/programs.c
+msgid "Gauge unknown"
+msgstr "Заряд неизвестен"
+
+#: main/programs.c
+msgid "Internal %d KiB / PSRAM %d KiB"
+msgstr "Внутр. %d КиБ / PSRAM %d КиБ"
+
+#: main/programs.c
+msgid "%lu s since boot"
+msgstr "%lu с от запуска"
+
+#: main/programs.c
+msgid "BATTERY"
+msgstr "БАТАРЕЯ"
+
+#: main/programs.c
+msgid "EXTERNAL MEMORY FREE"
+msgstr "СВОБОДНО ВНЕШНЕЙ ПАМЯТИ"
+
+#: main/programs.c
+msgid "INTERNAL MEMORY FREE"
+msgstr "СВОБОДНО ВНУТРЕННЕЙ ПАМЯТИ"
+
+#: main/programs.c
+msgid "Waiting for a reading"
+msgstr "Жду замер"
+
+#: main/programs.c
+msgid "Internal RAM"
+msgstr "Внутренняя"
+
+#: main/programs.c
+msgid "Reset stopwatch?"
+msgstr "Сбросить секундомер?"
+
+#: main/programs.c
+msgid "Elapsed time and recorded laps will be cleared."
+msgstr "Время и круги будут стёрты."
+
+#: main/programs.c
+msgid "Keep laps"
+msgstr "Оставить"
+
+#: main/programs.c main/ui.c
+msgid "Reset"
+msgstr "Сброс"
+
+#: main/programs.c
+msgid "Splits"
+msgstr "Отрезки"
+
+#: main/programs.c
+msgid "Lap"
+msgstr "Круг"
+
+#: main/programs.c
+msgid "Start to time your first lap."
+msgstr "Старт - и первый круг пошёл."
+
+#: main/programs.c
+msgid "Tap Lap to save a split."
+msgstr "Нажмите Круг, чтобы отметить."
+
+#: main/programs.c
+msgid "Fastest"
+msgstr "лучший"
+
+#: main/programs.c
+msgid "Lap %d   %s   %s"
+msgstr "Круг %d   %s   %s"
+
+#: main/programs.c
+msgid "Slowest"
+msgstr "худший"
+
+#: main/programs.c
+msgid "Total"
+msgstr "всего"
+
+#: main/programs.c
+msgid "NAME"
+msgstr "НАЗВАНИЕ"
+
+#: main/programs.c
+msgid "DURATION    HOURS : MINUTES : SECONDS"
+msgstr "ВРЕМЯ    ЧАСЫ : МИНУТЫ : СЕКУНДЫ"
+
+#: main/programs.c
+msgid "1 min"
+msgstr "1 мин"
+
+#: main/programs.c
+msgid "15 min"
+msgstr "15 мин"
+
+#: main/programs.c main/ui.c
+msgid "5 min"
+msgstr "5 мин"
+
+#: main/programs.c
+msgid "Save timer"
+msgstr "Сохранить"
+
+#: main/programs.c
+msgid "COUNTING DOWN"
+msgstr "ИДЁТ ОТСЧЁТ"
+
+#: main/programs.c
+msgid "DURATION"
+msgstr "ВРЕМЯ"
+
+#: main/programs.c
+msgid "FINISHED"
+msgstr "ВРЕМЯ ВЫШЛО"
+
+#: main/programs.c main/ui.c
+msgid "PAUSED"
+msgstr "ПАУЗА"
+
+#: main/programs.c
+msgid "Dismiss"
+msgstr "Закрыть"
+
+#: main/programs.c
+msgid "+1 min"
+msgstr "+1 мин"
+
+#: main/programs.c
+msgid "Edit timer"
+msgstr "Изменить"
+
+#: main/programs.c
+msgid "Duration M:SS"
+msgstr "Время М:СС"
+
+#: main/programs.c
+msgid "Find app"
+msgstr "Найти программу"
+
+#: main/programs.c
+msgid "Timer name"
+msgstr "Название таймера"
+
+#: main/programs.c
+msgid "Search"
+msgstr "Найти"
+
+#: main/programs.c
+msgid "Use a short name"
+msgstr "Название покороче"
+
+#: main/programs.c
+msgid "Use M:SS or seconds"
+msgstr "В виде М:СС или секунды"
+
+#: main/programs.c
+msgid "Break"
+msgstr "Перерыв"
+
+#: main/programs.c
+msgid "Oven"
+msgstr "Духовка"
+
+#: main/programs.c
+msgid "Tea"
+msgstr "Чай"
+
+# ---- main/sd_card.c ----
+
+#: main/sd_card.c
+msgid "Checking card"
+msgstr "Проверка карты"
+
+#: main/sd_card.c
+msgid "Card I/O failed or media changed"
+msgstr "Сбой обмена или карта сменилась"
+
+#: main/sd_card.c
+msgid "Unrecognized filesystem"
+msgstr "Неизвестная файловая система"
+
+#: main/sd_card.c
+msgid "%s detected; cannot mount"
+msgstr "Найдена %s; не подключить"
+
+#: main/sd_card.c
+msgid "Card detect unavailable"
+msgstr "Датчик карты недоступен"
+
+#: main/sd_card.c
+msgid "No card inserted"
+msgstr "Карта не вставлена"
+
+#: main/sd_card.c
+msgid "Identifying card"
+msgstr "Опознание карты"
+
+#: main/sd_card.c
+msgid "Mounted FAT12"
+msgstr "Подключена FAT12"
+
+#: main/sd_card.c
+msgid "Mounted FAT16"
+msgstr "Подключена FAT16"
+
+#: main/sd_card.c
+msgid "Mounted FAT32"
+msgstr "Подключена FAT32"
+
+#: main/sd_card.c
+msgid "Mounted card"
+msgstr "Карта подключена"
+
+#: main/sd_card.c
+msgid "Mounted exFAT"
+msgstr "Подключена exFAT"
+
+#: main/sd_card.c
+msgid "Card initialization: %s"
+msgstr "Запуск карты: %s"
+
+#: main/sd_card.c
+msgid "Card removed or changed"
+msgstr "Карта вынута или сменилась"
+
+#: main/sd_card.c
+msgid "Card power control unavailable"
+msgstr "Питание карты не управляется"
+
+#: main/sd_card.c
+msgid "Safe to remove"
+msgstr "Можно вынимать"
+
+#: main/sd_card.c
+msgid "Left alone by the safe start"
+msgstr "Не тронута безопасным стартом"
+
+#: main/sd_card.c
+msgid "Card driver unavailable"
+msgstr "Драйвер карты недоступен"
+
+# ---- main/ui.c ----
+
+#: main/ui.c
+msgid "On"
+msgstr "Вкл"
+
+#: main/ui.c
+msgid "LOCAL TIME"
+msgstr "МЕСТНОЕ ВРЕМЯ"
+
+#: main/ui.c
+msgid "25 min"
+msgstr "25 мин"
+
+#: main/ui.c
+msgid "50 min"
+msgstr "50 мин"
+
+#: main/ui.c
+msgid "Notes"
+msgstr "Заметки"
+
+#: main/ui.c
+msgid "Latest"
+msgstr "Новая"
+
+#: main/ui.c
+msgid "MICROPHONE"
+msgstr "МИКРОФОН"
+
+#: main/ui.c
+msgid "Alarm time"
+msgstr "Время сигнала"
+
+#: main/ui.c
+msgid "24 HOUR"
+msgstr "24 ЧАСА"
+
+#: main/ui.c
+msgid "Erase"
+msgstr "Стереть"
+
+#: main/ui.c
+msgid "Daily alarm"
+msgstr "Будильник"
+
+#: main/ui.c
+msgid "Sync"
+msgstr "Синхр."
+
+#: main/ui.c
+msgid "TYPE >"
+msgstr "ВВОД >"
+
+#: main/ui.c
+msgid "HOURS"
+msgstr "ЧАСЫ"
+
+#: main/ui.c
+msgid "MINUTES"
+msgstr "МИНУТЫ"
+
+#: main/ui.c
+msgid "Save alarm"
+msgstr "Сохранить"
+
+#: main/ui.c
+msgid "Save time"
+msgstr "Сохранить"
+
+#: main/ui.c
+msgid "Brightness"
+msgstr "Яркость"
+
+#: main/ui.c
+msgid "PIN lock is off"
+msgstr "PIN-код выключен"
+
+#: main/ui.c
+msgid "Too many wrong tries: wait %u s"
+msgstr "Много ошибок: подождите %u с"
+
+#: main/ui.c
+msgid "Use 4 to 8 digits"
+msgstr "От 4 до 8 цифр"
+
+#: main/ui.c
+msgid "Repeat the PIN"
+msgstr "Повторите PIN"
+
+#: main/ui.c
+msgid "Turn on"
+msgstr "Включить"
+
+#: main/ui.c
+msgid "Not the same PIN: type it again, or Cancel"
+msgstr "PIN не совпал: повторите или Отмена"
+
+#: main/ui.c
+msgid "PIN lock is on"
+msgstr "PIN-код включён"
+
+#: main/ui.c
+msgid "The PIN could not be saved"
+msgstr "Не удалось сохранить PIN"
+
+#: main/ui.c
+msgid "4 to 8 digits"
+msgstr "От 4 до 8 цифр"
+
+#: main/ui.c
+msgid "Current PIN"
+msgstr "Текущий PIN"
+
+#: main/ui.c
+msgid "New PIN"
+msgstr "Новый PIN"
+
+#: main/ui.c
+msgid "Turn off"
+msgstr "Выключить"
+
+#: main/ui.c
+msgid "Shown when it asks for you"
+msgstr "Видно, когда кот зовёт"
+
+#: main/ui.c
+msgid "The cat's name"
+msgstr "Имя кота"
+
+#: main/ui.c
+msgid "Blue"
+msgstr "Голубой"
+
+#: main/ui.c
+msgid "Ginger"
+msgstr "Рыжий"
+
+#: main/ui.c
+msgid "Normal"
+msgstr "Обычно"
+
+#: main/ui.c
+msgid "Quiet"
+msgstr "Тихо"
+
+#: main/ui.c
+msgid "White"
+msgstr "Белый"
+
+#: main/ui.c
+msgid "Cat"
+msgstr "Кот"
+
+#: main/ui.c
+msgid "Needs attention"
+msgstr "Просит внимания"
+
+#: main/ui.c
+msgid "Sounds"
+msgstr "Звуки"
+
+#: main/ui.c
+msgid "Coat"
+msgstr "Окрас"
+
+#: main/ui.c
+msgid "None"
+msgstr "Нет"
+
+#: main/ui.c
+msgid "Asking %s"
+msgstr "Запрос к %s"
+
+#: main/ui.c
+msgid "Up to date"
+msgstr "Обновлений нет"
+
+#: main/ui.c
+msgid "The source holds this same build"
+msgstr "В источнике эта же сборка"
+
+#: main/ui.c
+msgid "%s is available"
+msgstr "Доступна %s"
+
+#: main/ui.c
+msgid "Another build is available"
+msgstr "Доступна другая сборка"
+
+#: main/ui.c
+msgid "Build %s / %lu KB"
+msgstr "Сборка %s / %lu КБ"
+
+#: main/ui.c
+msgid "Downloading %u%%"
+msgstr "Загрузка %u%%"
+
+#: main/ui.c
+msgid "%lu of %lu KB"
+msgstr "%lu из %lu КБ"
+
+#: main/ui.c
+msgid "Ready to try"
+msgstr "Готово к запуску"
+
+#: main/ui.c
+msgid "Restart to start %s. It goes back by itself if it fails."
+msgstr "Перезапуск включит %s. При сбое вернётся прежняя."
+
+#: main/ui.c
+msgid "Not updated"
+msgstr "Не обновлено"
+
+#: main/ui.c
+msgid "No source set"
+msgstr "Источник не задан"
+
+#: main/ui.c
+msgid "Not checked yet"
+msgstr "Ещё не проверено"
+
+#: main/ui.c
+msgid "Check asks the source what it holds"
+msgstr "Проверить - спросить источник, что в нём"
+
+#: main/ui.c
+msgid "Set one over USB: daylightctl netupdate source"
+msgstr "Задайте по USB: daylightctl netupdate source"
+
+#: main/ui.c
+msgid "Update"
+msgstr "Обновление"
+
+#: main/ui.c
+msgid "Installed"
+msgstr "Версия"
+
+#: main/ui.c
+msgid "Source"
+msgstr "Источник"
+
+#: main/ui.c
+msgid " / NOT ENCRYPTED"
+msgstr " / БЕЗ ШИФРОВАНИЯ"
+
+#: main/ui.c
+msgid " / TOKEN"
+msgstr " / ТОКЕН"
+
+#: main/ui.c
+msgid "NOT SET"
+msgstr "НЕ ЗАДАН"
+
+#: main/ui.c
+msgid "Install"
+msgstr "Установить"
+
+#: main/ui.c
+msgid "Restart"
+msgstr "Перезапуск"
+
+#: main/ui.c
+msgid "PICK LEVEL >"
+msgstr "ВЫБРАТЬ >"
+
+#: main/ui.c
+msgid "Auto dim"
+msgstr "Затемнение"
+
+#: main/ui.c
+msgid "PIN lock"
+msgstr "PIN-код"
+
+#: main/ui.c
+msgid "Stay awake"
+msgstr "Не гаснуть"
+
+#: main/ui.c
+msgid "1 MIN, OFF AFTER 5"
+msgstr "1 МИН, ВЫКЛ ЧЕРЕЗ 5"
+
+#: main/ui.c
+msgid "WHILE USB IS CONNECTED"
+msgstr "ПОКА ПОДКЛЮЧЁН USB"
+
+#: main/ui.c
+msgid "START, DISPLAY OFF"
+msgstr "СТАРТ, ЭКРАН ВЫКЛ"
+
+#: main/ui.c
+msgid "ON THE CLOCK CARD >"
+msgstr "НА КАРТОЧКЕ ЧАСОВ >"
+
+#: main/ui.c
+msgid "Language"
+msgstr "Язык"
+
+#: main/ui.c
+msgid "NEW >"
+msgstr "НОВОЕ >"
+
+#: main/ui.c
+msgid "PRESS PWR AGAIN FOR HOME"
+msgstr "PWR ЕЩЁ РАЗ - ДОМОЙ"
+
+#: main/ui.c
+msgid "Quick controls"
+msgstr "Управление"
+
+#: main/ui.c
+msgid "Switch app"
+msgstr "Меню"
+
+#: main/ui.c
+msgid "SPEAKER VOLUME"
+msgstr "ГРОМКОСТЬ ДИНАМИКА"
+
+#: main/ui.c
+msgid "Lock"
+msgstr "Замок"
+
+#: main/ui.c
+msgctxt "narrow"
+msgid "Restart"
+msgstr "Рестарт"
+
+#: main/ui.c
+msgid "Power off"
+msgstr "Выключить"
+
+#: main/ui.c
+msgid "Recent"
+msgstr "Недавние"
+
+#: main/ui.c
+msgid "Pinned"
+msgstr "Избранное"
+
+#: main/ui.c
+msgctxt "action"
+msgid "Pinned"
+msgstr "Избранное"
+
+#: main/ui.c
+msgctxt "action"
+msgid "Library"
+msgstr "Все"
+
+#: main/ui.c
+msgid "External"
+msgstr "Внешнее"
+
+#: main/ui.c
+msgid "Source unknown"
+msgstr "Источник неизвестен"
+
+#: main/ui.c
+msgid "idle"
+msgstr "ожидание"
+
+#: main/ui.c
+msgid "charge ?"
+msgstr "заряд ?"
+
+#: main/ui.c
+msgid "Batt. ?"
+msgstr "Бат. ?"
+
+#: main/ui.c
+msgid "External power"
+msgstr "Внешнее питание"
+
+#: main/ui.c
+msgid "USB power"
+msgstr "Питание от USB"
+
+#: main/ui.c
+msgid "Battery power"
+msgstr "От батареи"
+
+#: main/ui.c
+msgid "Source ?"
+msgstr "Источник ?"
+
+#: main/ui.c
+msgid "SET THE CLOCK"
+msgstr "ПОСТАВЬТЕ ЧАСЫ"
+
+#: main/ui.c
+msgid "IN FOCUS"
+msgstr "В ФОКУСЕ"
+
+#: main/ui.c
+msgid "SESSION PAUSED"
+msgstr "СЕССИЯ НА ПАУЗЕ"
+
+#: main/ui.c
+msgid "%s remaining"
+msgstr "осталось %s"
+
+#: main/ui.c
+msgid "SESSION COMPLETE"
+msgstr "СЕССИЯ ЗАВЕРШЕНА"
+
+#: main/ui.c
+msgid "Review focus timer"
+msgstr "Открыть таймер"
+
+#: main/ui.c
+msgid "%dm / %s"
+msgstr "%d мин / %s"
+
+#: main/ui.c
+msgid "SUGGESTED SESSION"
+msgstr "ПРЕДЛАГАЕМАЯ СЕССИЯ"
+
+#: main/ui.c
+msgid "READY"
+msgstr "ГОТОВО"
+
+#: main/ui.c
+msgid "Start again"
+msgstr "Начать заново"
+
+#: main/ui.c
+msgid "Start session"
+msgstr "Начать сессию"
+
+#: main/ui.c
+msgid "TAP RESET AGAIN TO END"
+msgstr "ЕЩЁ РАЗ СБРОС - ЗАВЕРШИТЬ"
+
+#: main/ui.c
+msgid "%d SESSION DONE"
+msgid_plural "%d SESSIONS DONE"
+msgstr[0] "%d СЕССИЯ ЗАВЕРШЕНА"
+msgstr[1] "%d СЕССИИ ЗАВЕРШЕНЫ"
+msgstr[2] "%d СЕССИЙ ЗАВЕРШЕНО"
+
+#: main/ui.c
+msgid "FINISH AT"
+msgstr "КОНЕЦ В"
+
+#: main/ui.c
+msgid "IF RESUMED"
+msgstr "ЕСЛИ ПРОДОЛЖИТЬ:"
+
+#: main/ui.c
+msgid "Reset?"
+msgstr "Сброс?"
+
+#: main/ui.c
+msgid "Playing note"
+msgstr "Воспроизведение"
+
+#: main/ui.c
+msgid "Note %d of %d"
+msgstr "Заметка %d из %d"
+
+#: main/ui.c
+msgid "No notes yet"
+msgstr "Заметок пока нет"
+
+#: main/ui.c
+msgid "Saved note"
+msgstr "Заметка сохранена"
+
+#: main/ui.c
+msgid "MICROPHONE ON"
+msgstr "МИКРОФОН ВКЛЮЧЁН"
+
+#: main/ui.c
+msgid "INTERNAL / 60 SEC MAX"
+msgstr "ПАМЯТЬ / ДО 60 СЕК"
+
+#: main/ui.c
+msgid "SPEAKER ON"
+msgstr "ДИНАМИК ВКЛЮЧЁН"
+
+#: main/ui.c
+msgid "Record"
+msgstr "Запись"
+
+#: main/ui.c
+msgid "Stop + save"
+msgstr "Стоп + сохр."
+
+#: main/ui.c
+msgid "Tap Record to begin"
+msgstr "Нажмите Запись, чтобы начать"
+
+#: main/ui.c
+msgid "SET LOCAL CLOCK FIRST"
+msgstr "СНАЧАЛА ПОСТАВЬТЕ ЧАСЫ"
+
+#: main/ui.c
+msgid "ALARM OFF"
+msgstr "БУДИЛЬНИК ВЫКЛЮЧЕН"
+
+#: main/ui.c
+msgid "%s %dH %02dM"
+msgstr "%s %d Ч %02d М"
+
+#: main/ui.c
+msgid "IF SET:"
+msgstr "ЕСЛИ ВКЛЮЧИТЬ:"
+
+#: main/ui.c
+msgid "RINGS IN"
+msgstr "ЗВОНОК ЧЕРЕЗ"
+
+#: main/ui.c
+msgid "Alarm off"
+msgstr "Сигнал выключен"
+
+#: main/ui.c
+msgid "Alarm set"
+msgstr "Сигнал включён"
+
+#: main/ui.c
+msgid "Set and enable"
+msgstr "Сохранить и вкл."
+
+#: main/ui.c
+msgid "Revert time"
+msgstr "Вернуть время"
+
+#: main/ui.c
+msgid "Clock write failed - retry"
+msgstr "Часы не записаны - ещё раз"
+
+#: main/ui.c
+msgid "Time saved"
+msgstr "Время сохранено"
+
+#: main/ui.c
+msgid "Discard edits?"
+msgstr "Сбросить правки?"
+
+#: main/ui.c
+msgid "The time hasn't been saved."
+msgstr "Время не сохранено."
+
+#: main/ui.c
+msgid "Keep editing"
+msgstr "Продолжить"
+
+#: main/ui.c
+msgid "Delete this note?"
+msgstr "Удалить заметку?"
+
+#: main/ui.c
+msgid "This erases the recording."
+msgstr "Запись будет стёрта."
+
+#: main/ui.c
+msgid "SYSTEM POWER"
+msgstr "ПИТАНИЕ СИСТЕМЫ"
+
+#: main/ui.c
+msgid "Power off CoreS3?"
+msgstr "Выключить CoreS3?"
+
+#: main/ui.c
+msgid "Restart Daylight?"
+msgstr "Перезапустить?"
+
+#: main/ui.c
+msgid "Active tasks may stop."
+msgstr "Задачи могут прерваться."
+
+#: main/ui.c
+msgid "DAILY ALARM"
+msgstr "БУДИЛЬНИК"
+
+#: main/ui.c
+msgid "Dismiss alarm"
+msgstr "Выключить сигнал"
+
+#: main/ui.c
+msgid "Wi-Fi connected"
+msgstr "Wi-Fi подключён"
+
+#: main/ui.c
+msgid "Wi-Fi disconnected"
+msgstr "Wi-Fi отключён"
+
+#: main/ui.c
+msgid "Bluetooth connected"
+msgstr "Bluetooth подключён"
+
+#: main/ui.c
+msgid "Bluetooth disconnected"
+msgstr "Bluetooth отключён"
+
+#: main/ui.c
+msgid "SD card ready"
+msgstr "Карта SD готова"
+
+#: main/ui.c
+msgid "SD card can be taken out"
+msgstr "Карту SD можно вынуть"
+
+#: main/ui.c
+msgid "SD card taken out"
+msgstr "Карта SD вынута"
+
+#: main/ui.c
+msgid "SD card cannot be read"
+msgstr "Карта SD не читается"
+
+#: main/ui.c
+msgid "Battery %d%%: connect a charger"
+msgstr "Батарея %d%%: подключите зарядку"
+
+# ---- main/update.c ----
+
+#: main/update.c
+msgid "This device has one copy of the firmware: install over USB once to make room for updates"
+msgstr "На устройстве одна копия прошивки: один раз установите по USB"
+
+#: main/update.c
+msgid "The update is %lu bytes; the room for it is %lu"
+msgstr "Обновление %lu байт; места для него %lu"
+
+#: main/update.c
+msgid "The flash refused: %s"
+msgstr "Память отказала: %s"
+
+#: main/update.c
+msgid "No firmware there"
+msgstr "Там нет прошивки"
+
+#: main/update.c
+msgid "That is firmware for something else (%.20s)"
+msgstr "Это прошивка для другого (%.20s)"
+
+#: main/update.c
+msgid "The update is incomplete: %lu of %lu bytes"
+msgstr "Обновление неполное: %lu из %lu байт"
+
+#: main/update.c
+msgid "The update is damaged: %s"
+msgstr "Обновление повреждено: %s"
+
+#: main/update.c
+msgid "The update could not be chosen: %s"
+msgstr "Обновление не выбрать: %s"
+
+#: main/update.c
+msgid "This device has one copy of the firmware"
+msgstr "На устройстве одна копия прошивки"
+
+#: main/update.c
+msgid "The other copy failed its trial"
+msgstr "Другая копия не прошла пробу"
+
+#: main/update.c
+msgid "The other copy does not pass the check: %s"
+msgstr "Другая копия не проходит проверку: %s"
+
+# ---- main/wifi_app.c ----
+
+#: main/wifi_app.c
+msgid "Bluetooth is on / one radio at a time"
+msgstr "Bluetooth включён / радио одно"
+
+#: main/wifi_app.c
+msgid "Rejoins this network after a restart"
+msgstr "Вернётся в эту сеть после перезапуска"
+
+#: main/wifi_app.c
+msgid "2.4 GHz / saved networks rejoin at start"
+msgstr "2,4 ГГц / свои сети подключаются сами"
+
+#: main/wifi_app.c
+msgid "Find Wi-Fi networks"
+msgstr "Найти сети Wi-Fi"
+
+#: main/wifi_app.c
+msgid "Scan nearby"
+msgstr "Искать сети"
+
+#: main/wifi_app.c
+msgid "Add hidden network"
+msgstr "Скрытая сеть"
+
+#: main/wifi_app.c
+msgid "Access point details"
+msgstr "Точка доступа"
+
+#: main/wifi_app.c
+msgid "Disconnect / cancel"
+msgstr "Отключить / отмена"
+
+#: main/wifi_app.c
+msgid "Saved networks"
+msgstr "Свои сети"
+
+#: main/wifi_app.c
+msgid "IP and DNS"
+msgstr "IP и DNS"
+
+#: main/wifi_app.c
+msgid "Turn radio off"
+msgstr "Выключить радио"
+
+#: main/wifi_app.c
+msgid "Auto retry: off"
+msgstr "Автоповтор: нет"
+
+#: main/wifi_app.c
+msgid "Auto retry: on"
+msgstr "Автоповтор: да"
+
+#: main/wifi_app.c main/wifi_service.c
+msgid "Local access point"
+msgstr "Точка доступа"
+
+#: main/wifi_app.c
+msgid "Nearby networks"
+msgstr "Сети рядом"
+
+#: main/wifi_app.c
+msgid "Scanning 2.4 GHz..."
+msgstr "Поиск на 2,4 ГГц..."
+
+#: main/wifi_app.c
+msgid "%s%s  /  ch %u  /  %d dBm"
+msgstr "%s%s  /  кан %u  /  %d dBm"
+
+#: main/wifi_app.c
+msgid "Saved  /  "
+msgstr "Своя  /  "
+
+#: main/wifi_app.c
+msgid "No named networks"
+msgstr "Сетей с именем нет"
+
+#: main/wifi_app.c
+msgid "Hidden network"
+msgstr "Скрытая сеть"
+
+#: main/wifi_app.c
+msgid "Join network"
+msgstr "Вход в сеть"
+
+#: main/wifi_app.c
+msgid "Name: %.36s"
+msgstr "Имя: %.36s"
+
+#: main/wifi_app.c
+msgid "enter SSID"
+msgstr "введите SSID"
+
+#: main/wifi_app.c
+msgid "Security: %s"
+msgstr "Защита: %s"
+
+#: main/wifi_app.c
+msgid "This security mode is unavailable."
+msgstr "Такая защита не поддержана."
+
+#: main/wifi_app.c
+msgid "Change passphrase"
+msgstr "Изменить пароль"
+
+#: main/wifi_app.c
+msgid "Enter passphrase"
+msgstr "Ввести пароль"
+
+#: main/wifi_app.c
+msgid "Open network / no link encryption"
+msgstr "Открытая сеть / без шифра"
+
+#: main/wifi_app.c
+msgid "Join once"
+msgstr "Войти раз"
+
+#: main/wifi_app.c
+msgid "Join + save"
+msgstr "Войти + сохр."
+
+#: main/wifi_app.c
+msgid "Save rejoins this network after a restart."
+msgstr "Сохранённая сеть подключится после перезапуска."
+
+#: main/wifi_app.c
+msgid "No saved networks yet."
+msgstr "Своих сетей пока нет."
+
+#: main/wifi_app.c
+msgid "Forget profile?"
+msgstr "Забыть сеть?"
+
+#: main/wifi_app.c
+msgid "Network profile"
+msgstr "Сеть"
+
+#: main/wifi_app.c main/wifi_service.c
+msgid "Profile unavailable"
+msgstr "Сеть недоступна"
+
+#: main/wifi_app.c
+msgid "Remove the session key and disconnect."
+msgstr "Убрать ключ и отключиться."
+
+#: main/wifi_app.c
+msgid "%.36s  /  ch %u"
+msgstr "%.36s  /  кан %u"
+
+#: main/wifi_app.c
+msgid "%s  /  %d dBm"
+msgstr "%s  /  %d dBm"
+
+#: main/wifi_app.c
+msgid "Address: DHCP"
+msgstr "Адрес: DHCP"
+
+#: main/wifi_app.c
+msgid "Address: static"
+msgstr "Адрес: вручную"
+
+#: main/wifi_app.c
+msgid "Mask  %s"
+msgstr "Маска  %s"
+
+#: main/wifi_app.c
+msgid "Gateway  %s"
+msgstr "Шлюз  %s"
+
+#: main/wifi_app.c
+msgid "Auto"
+msgstr "Авто"
+
+#: main/wifi_app.c
+msgid "Apply settings"
+msgstr "Применить"
+
+#: main/wifi_app.c
+msgid "Apply while idle. Static IP needs DNS."
+msgstr "Применять в покое. Ручному IP нужен DNS."
+
+#: main/wifi_app.c
+msgid "Key hidden"
+msgstr "Ключ скрыт"
+
+#: main/wifi_app.c
+msgid "Show key"
+msgstr "Показать ключ"
+
+#: main/wifi_app.c
+msgid "Stop AP"
+msgstr "Остановить"
+
+#: main/wifi_app.c
+msgid "Create a local WPA2 network."
+msgstr "Создать свою сеть WPA2."
+
+#: main/wifi_app.c
+msgid "A new access key is generated each time."
+msgstr "Ключ каждый раз новый."
+
+#: main/wifi_app.c
+msgid "Start access point"
+msgstr "Запустить точку доступа"
+
+#: main/wifi_app.c
+msgid "IPv4 address"
+msgstr "Адрес IPv4"
+
+#: main/wifi_app.c
+msgid "Network name"
+msgstr "Имя сети"
+
+#: main/wifi_app.c
+msgid "Passphrase"
+msgstr "Пароль"
+
+#: main/wifi_app.c
+msgid "DNS server"
+msgstr "Сервер DNS"
+
+#: main/wifi_app.c
+msgid "Gateway"
+msgstr "Шлюз"
+
+#: main/wifi_app.c
+msgid "Subnet mask"
+msgstr "Маска подсети"
+
+#: main/wifi_app.c
+msgid "Turning Bluetooth off"
+msgstr "Выключаю Bluetooth"
+
+#: main/wifi_app.c
+msgid "Enter the network name first."
+msgstr "Сначала введите имя сети."
+
+#: main/wifi_app.c
+msgid "Enter an 8-63 character passphrase."
+msgstr "Пароль - от 8 до 63 знаков."
+
+#: main/wifi_app.c
+msgid "Check IP, mask, gateway and DNS."
+msgstr "Проверьте IP, маску, шлюз и DNS."
+
+# ---- main/wifi_service.c ----
+
+#: main/wifi_service.c
+msgid "Station idle"
+msgstr "Не в сети"
+
+#: main/wifi_service.c
+msgid "Joining"
+msgstr "Вход в сеть"
+
+#: main/wifi_service.c
+msgid "LAN ready"
+msgstr "Сеть готова"
+
+#: main/wifi_service.c
+msgid "Waiting for IP"
+msgstr "Жду IP"
+
+#: main/wifi_service.c
+msgid "Retry pending"
+msgstr "Жду повтора"
+
+#: main/wifi_service.c
+msgid "Open"
+msgstr "Открытая"
+
+#: main/wifi_service.c
+msgid "Unsupported"
+msgstr "Не поддержана"
+
+#: main/wifi_service.c
+msgid "WPA2"
+msgstr "WPA2"
+
+#: main/wifi_service.c
+msgid "WPA3"
+msgstr "WPA3"
+
+#: main/wifi_service.c
+msgid "Turn Bluetooth off to use Wi-Fi"
+msgstr "Для Wi-Fi выключите Bluetooth"
+
+#: main/wifi_service.c
+msgid "2.4 GHz / session profiles"
+msgstr "2,4 ГГц / сети на сеанс"
+
+#: main/wifi_service.c
+msgid "Local access only"
+msgstr "Только местный доступ"
+
+#: main/wifi_service.c
+msgid "Radio check complete"
+msgstr "Радио проверено"
+
+#: main/wifi_service.c
+msgid "Radio check failed"
+msgstr "Проверка радио не прошла"
+
+#: main/wifi_service.c
+msgid "No named networks found"
+msgstr "Сетей с именем не найдено"
+
+#: main/wifi_service.c
+msgid "Select a network"
+msgstr "Выберите сеть"
+
+#: main/wifi_service.c
+msgid "Saved networks are not in range"
+msgstr "Своих сетей рядом нет"
+
+#: main/wifi_service.c
+msgid "Join failed / check settings"
+msgstr "Не вошёл / проверьте настройки"
+
+#: main/wifi_service.c
+msgid "Associating"
+msgstr "Соединение"
+
+#: main/wifi_service.c
+msgid "Saved networks could not be read"
+msgstr "Свои сети не прочитаны"
+
+#: main/wifi_service.c
+msgid "LAN ready / profile slots full"
+msgstr "Сеть готова / мест для сетей нет"
+
+#: main/wifi_service.c
+msgid "LAN ready / profile write failed"
+msgstr "Сеть готова / сеть не сохранена"
+
+#: main/wifi_service.c
+msgid "Saved network did not answer"
+msgstr "Своя сеть не ответила"
+
+#: main/wifi_service.c
+msgid "Could not rejoin Wi-Fi"
+msgstr "Не вернуться в Wi-Fi"
+
+#: main/wifi_service.c
+msgid "Looking for saved networks"
+msgstr "Ищу свои сети"
+
+#: main/wifi_service.c
+msgid "Radio check requires Off"
+msgstr "Проверка радио - при выключенном"
+
+#: main/wifi_service.c
+msgid "Passive radio check"
+msgstr "Проверка радио"
+
+#: main/wifi_service.c
+msgid "Disconnect or switch radio off first"
+msgstr "Сначала отключитесь или выключите радио"
+
+#: main/wifi_service.c
+msgid "Radio initialization failed"
+msgstr "Радио не запустилось"
+
+#: main/wifi_service.c
+msgid "Profile removed"
+msgstr "Сеть забыта"
+
+#: main/wifi_service.c
+msgid "Persistent erase failed / retry"
+msgstr "Не стёрто / повторите"
+
+#: main/wifi_service.c
+msgid "Retry canceled"
+msgstr "Повтор отменён"
+
+#: main/wifi_service.c
+msgid "Disconnect before changing IP"
+msgstr "Перед сменой IP отключитесь"
+
+#: main/wifi_service.c
+msgid "Invalid address configuration"
+msgstr "Неверные адреса"
+
+#: main/wifi_service.c
+msgid "Address settings applied"
+msgstr "Адреса применены"
+
+#: main/wifi_service.c
+msgid "Could not enable Wi-Fi. Try again."
+msgstr "Wi-Fi не включился. Повторите."
+
+#: main/wifi_service.c
+msgid "Enable station radio first"
+msgstr "Сначала включите радио"
+
+#: main/wifi_service.c
+msgid "Finish current operation first"
+msgstr "Сначала завершите начатое"
+
+#: main/wifi_service.c
+msgid "Scan unavailable"
+msgstr "Поиск недоступен"
+
+#: main/wifi_service.c
+msgid "Scanning 2.4 GHz"
+msgstr "Поиск на 2,4 ГГц"
+
+#: main/wifi_service.c
+msgid "Check name, security and key"
+msgstr "Проверьте имя, защиту и ключ"
+
+#: main/wifi_service.c
+msgid "Radio check timed out"
+msgstr "Проверка радио затянулась"
+
+#: main/wifi_service.c
+msgid "Scan timed out"
+msgstr "Поиск затянулся"
+
+#: main/wifi_service.c
+msgid "Waiting for an address"
+msgstr "Жду адрес"
+
+#: main/wifi_service.c
+msgid "LAN ready / Internet unchecked"
+msgstr "Сеть готова / интернет не проверен"
+
+#: main/wifi_service.c
+msgid "Address lost / waiting"
+msgstr "Адрес потерян / жду"
+
+#: main/wifi_service.c
+msgid "Link unavailable"
+msgstr "Связи нет"
+
+#: main/wifi_service.c
+msgid "Address timed out"
+msgstr "Адрес не получен"
+
+#: main/wifi_service.c
+msgid "Join timed out"
+msgstr "Вход затянулся"
+
+#: main/wifi_service.c
+msgid "Radio needs the CoreS3"
+msgstr "Радио есть только на CoreS3"
