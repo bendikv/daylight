@@ -76,6 +76,12 @@ static void range(const peak_t *peaks, unsigned count, int base, int rise, int r
         for (int y = top; depth > 0 && y < top + depth - (x & 1); ++y) put(x, y, snow);
     }
 }
+bool home_scene_bright(int x, int y)
+{
+    if (!pixels || x < 0 || x >= 320 || y < 0 || y >= HOME_SCENE_TALL) return false;
+    uint16_t ink = pixels[(size_t)y * 320 + x];
+    return (((ink >> 11) << 3) * 77 + ((ink >> 5 & 63) << 2) * 150 + ((ink & 31) << 3) * 29) >> 8 >= BRIGHT;
+}
 /* One pixel of a letter or of its shadow. Over something bright the letter is dark and has no shadow. */
 typedef struct { int x, y; bool shadow; } pen_t;
 static void dot(int x, int y, int w, int h, void *context)
@@ -84,8 +90,8 @@ static void dot(int x, int y, int w, int h, void *context)
     for (int row = pen->y + y; row < pen->y + y + h; ++row)
         for (int col = pen->x + x; col < pen->x + x + w; ++col) {
             if (col < 0 || col >= 320 || row < 0 || row >= HOME_SCENE_TALL) continue;
-            uint16_t *at = pixels + (size_t)row * 320 + col, behind = *at;
-            bool bright = (((behind >> 11) << 3) * 77 + ((behind >> 5 & 63) << 2) * 150 + ((behind & 31) << 3) * 29) >> 8 >= BRIGHT;
+            uint16_t *at = pixels + (size_t)row * 320 + col;
+            bool bright = home_scene_bright(col, row);
             if (pen->shadow && bright) continue;
             uint32_t rgb = pen->shadow || bright ? SHADE : KIT_PAPER;
             *at = (uint16_t)(((rgb >> 19) & 31) << 11 | ((rgb >> 10) & 63) << 5 | ((rgb >> 3) & 31));

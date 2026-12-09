@@ -57,10 +57,15 @@ void cat_attach(lv_obj_t *page);
    head, where its pile and its bowl go, and how tall the page is. */
 typedef struct { int floor, ground, left, right, home_x, rub_x, pile_x, bowl_x, tall; } cat_place_t;
 void cat_attach_at(lv_obj_t *page, const cat_place_t *where);
-/* The sun or the moon on its page, in the page's pixels. Now and then the
-   cat jumps at it, hangs on by its claws and slides off, and the marks stay
-   a few seconds. No radius: there is none within reach. */
-void cat_sky(int x, int y, int radius);
+/* The sun or the moon on its page, in the page's pixels. Now and then, and
+   when cat_do("sky") asks, the cat jumps at it, climbs with its back to you
+   and slides off, and the marks of its claws stay a few seconds. lit tells
+   whether a pixel of the page is a lit part of the disc; the marks show only
+   there. No radius: there is none within reach. */
+void cat_sky(int x, int y, int radius, bool (*lit)(int x, int y));
+/* The owner pointed at the sun or the moon: the cat goes for it now, woken
+   if it slept. False when the cat is off or the light is out of its reach. */
+bool cat_to_the_sky(void);
 void cat_world(const cat_world_t *world);
 /* 0: the display is lit. 1: dimmed. 2: off. */
 void cat_rest(int level);
@@ -82,7 +87,7 @@ const char *cat_name(void);
 void cat_set_name(const char *name);
 
 /* For the console. An activity by name (swish, wash, tummy, eat, poop, claws,
-   peek, sneeze, rub, sleep, yarn, down), or hungry, bored, lonely to make it
+   peek, sneeze, rub, sleep, yarn, down, sky), or hungry, bored, lonely to make it
    ask. False for an unknown name or when the cat is off. */
 bool cat_do(const char *what);
 /* One of its sounds now, whatever the hour, at the level set in Settings

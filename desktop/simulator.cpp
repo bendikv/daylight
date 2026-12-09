@@ -2370,19 +2370,22 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect(home_launcher_page() == 3, "A stroke taken back leaves the page");
     while (home_launcher_page()) drag(60, 260, 120);
 
-    // The cat has a go at the sun: up, its claws in it, down again, and the marks stay a while.
+    // A finger held on the sun sends the cat up to it, seen from behind: up, paw over paw, down again
+    // with its claws in the disc, and the marks stay a while.
     at_time(15, 0);
     expect(home_scene_light(&x, &y, &radius), "The afternoon sun is within reach");
-    expect(cat_do("sky"), "The cat goes for the sun");
+    hold_finger(x + 6, y - 4, 800);
+    expect(home_launcher_scenic() && !has_text(lv_screen_active(), "Home style"), "A finger held on the sun is not a question about Home");
+    expect(cat_field("doing") == "sky", "The cat goes for the sun it was shown");
     bool marked = false;
-    for (int n = 0; n < 160 && cat_field("doing") == "sky"; ++n) {
+    for (int n = 0; n < 200 && cat_field("doing") == "sky"; ++n) {
         step(125);
         lv_refr_now(nullptr);
         if (!marked && pixels[static_cast<size_t>(y - 5) * width + x - 3] == ink565(0x162E94)) {
             marked = true;
-            save_png(directory / "scenic-cat-sun.png");
-            cat_ticks(7);
-            save_png(directory / "scenic-cat-marks.png");
+            save_png(directory / "scenic-cat-slide.png");
+            cat_ticks(8);
+            save_png(directory / "scenic-cat-hang.png");
         }
     }
     expect(marked, "Its claws left marks on the sun");
@@ -2390,6 +2393,21 @@ void test_scenic_home(const std::filesystem::path &directory)
     cat_ticks(48);
     lv_refr_now(nullptr);
     expect(pixels[static_cast<size_t>(y - 5) * width + x - 3] != ink565(0x162E94), "The marks are gone in a few seconds");
+    // The moon: only its lit part takes a mark.
+    at_time(20, 30);
+    expect(home_scene_light(&x, &y, &radius), "The evening moon is within reach");
+    hold_finger(x, y, 800);
+    expect(cat_field("doing") == "sky", "The cat goes for the moon it was shown");
+    for (int n = 0; n < 300 && cat_field("doing") == "sky"; ++n) step(125);
+    expect(cat_field("doing") != "sky", "And comes down from the moon");
+    cat_ticks(48);
+    // Shown a sun that is down among the mountains, the finger asks about Home as anywhere else.
+    at_time(6, 10);
+    expect(!home_scene_light(&x, &y, &radius), "The early sun is out of reach");
+    hold_finger(x, y - 30, 800);
+    expect_text("Home style");
+    tap(160, 215);
+    expect(home_launcher_scenic(), "Back from the question");
 
     // A finger held on a page asks which Home; the cards have the same question on their last page.
     at_time(9, 41);

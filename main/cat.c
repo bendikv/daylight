@@ -82,6 +82,7 @@ static struct cat_state {
     int i, j, k, h, n, step, d, way;
     int sky_x, sky_y, sky_r; /* the sun or the moon on its page; no radius, none within reach */
     int lit_x, lit_y, lit_r; /* the same as it was when it jumped */
+    bool (*sky_lit)(int x, int y);
     float to, v, x0, x1, turn;
     uint32_t ticks, taps[4], seed;
     uint8_t tap_count;
@@ -569,16 +570,16 @@ static bool act_down(void)
     WALK(HOME_X, U(2));
     END;
 }
-/* It jumps at the sun or the moon, hangs on by its claws and slides off.
-   The marks its claws leave stay a few seconds. */
+/* It jumps at the sun or the moon, climbs, and slides off. From the jump to
+   the fall it is seen from behind, and the tips of its ears are the top of
+   its drawing. The marks its claws leave stay a few seconds. */
 static bool act_sky(void)
 {
-    enum { REACH = U(22), PAWS = U(26) }; /* its claws, from the middle of its feet */
+    enum { TALL = CAT_ART_H * CELL };
     BEGIN;
     if (!cat.sky_r) return false;
-    cat.d = cat.sky_x - REACH >= LEFT + U(20) ? 1 : -1;
-    WALK(card((float)(cat.sky_x - REACH * cat.d)), U(2));
-    cat.dir = cat.d;
+    WALK(card((float)cat.sky_x), U(2));
+    cat.dir = 1;
     HOLD(CAT_SIT_WIDE, 8); /* it has seen it */
     HOLD(CAT_BOW, 2);
     HOLD(CAT_BOW_B, 2);
@@ -587,35 +588,39 @@ static bool act_sky(void)
     cat.lit_x = cat.sky_x;
     cat.lit_y = cat.sky_y;
     cat.lit_r = cat.sky_r;
-    cat.x = card((float)(cat.lit_x - REACH * cat.d));
-    cat.n = FLOOR - PAWS - (cat.lit_y - cat.lit_r / 2); /* how far up its claws go */
+    cat.x = card((float)cat.lit_x);
+    cat.n = FLOOR - TALL - cat.lit_y; /* how far up: its ears to the middle of the disc */
     if (cat.n < U(8)) return false;
     for (cat.i = 1; cat.i <= 5; ++cat.i) {
-        cat.pose = CAT_LEAP;
+        cat.pose = CAT_BACK_JUMP;
         cat.dy = -(int)lroundf((float)cat.n * sinf(1.5707963f * (float)cat.i / 5));
         YIELD;
     }
-    for (cat.i = 0; cat.i < 8; ++cat.i) { /* it has it */
-        cat.pose = cat.i % 2 ? CAT_CLAWS_B : CAT_CLAWS_A;
+    for (cat.i = 0; cat.i < 10; ++cat.i) { /* paw over paw, half the disc's radius higher */
+        cat.pose = (cat.i >> 1) % 2 ? CAT_BACK_HANG_B : CAT_BACK_HANG_A;
+        if (cat.i < cat.lit_r / 4) cat.dy -= 2;
         if (cat.i % 4 == 0) say(CAT_SAYS_SCRATCH);
         YIELD;
     }
-    for (cat.i = 0, cat.step = 0; cat.dy < 0; ++cat.i) { /* and has not: slowly while its claws are in it, then down */
-        cat.k = FLOOR + cat.dy - PAWS;
-        if (cat.k < cat.lit_y + cat.lit_r - 2 * CELL) {
-            cat.pose = cat.i % 2 ? CAT_CLAWS_B : CAT_CLAWS_A;
-            if (cat.i % 3 == 0 && cat.k + 4 * CELL <= cat.lit_y + cat.lit_r - 2) { /* a mark, where the whole of it is on the disc */
-                thing_t *mark = &cat.things[thing_new(1, (float)(cat.lit_x - CELL - CELL / 2), (float)cat.k)];
-                mark->kind = T_SCRATCH;
-                mark->until = cat.ticks + 40;
-            }
-            if (cat.i % 6 == 3) say(CAT_SAYS_SCRATCH);
-            cat.dy += CELL;
-        } else {
-            cat.pose = CAT_CLAWS_A;
-            cat.step += 5;
-            cat.dy += 4 + cat.step;
+    for (cat.i = 0;; ++cat.i) { /* and down again, its claws in it all the way to the lower edge */
+        cat.k = FLOOR + cat.dy - TALL;
+        if (cat.k >= cat.lit_y + cat.lit_r) break;
+        cat.pose = CAT_BACK_SLIDE;
+        if (cat.i % 3 == 0 && cat.k + 4 * CELL <= cat.lit_y + cat.lit_r - 2) { /* a mark, where the whole of it is on the disc */
+            thing_t *mark = &cat.things[thing_new(1, (float)(cat.lit_x - CELL - CELL / 2), (float)cat.k)];
+            mark->kind = T_SCRATCH;
+            mark->until = cat.ticks + 40;
         }
+        if (cat.i % 6 == 3) say(CAT_SAYS_SCRATCH);
+        cat.dy += CELL;
+        if (cat.dy > 0) cat.dy = 0;
+        YIELD;
+    }
+    HOLD(CAT_BACK_HANG, 6); /* under it, by the tips of its claws */
+    for (cat.step = 0; cat.dy < 0;) {
+        cat.pose = CAT_BACK_SLIDE;
+        cat.step += 5;
+        cat.dy += 4 + cat.step;
         if (cat.dy > 0) cat.dy = 0;
         YIELD;
     }
@@ -923,9 +928,17 @@ static void draw(lv_event_t *event)
         const thing_t *thing = &cat.things[n];
         if (thing->kind == T_NONE || thing->hide) continue;
         if (thing->kind == T_SCRATCH) {
-            int ink = thing->prop ? KIT_DEEP : KIT_SKY; /* dark on the sun and the moon */
-            kit_fill(layer, &page, (int)thing->x, (int)thing->y, CELL, 3 * CELL, ink);
-            kit_fill(layer, &page, (int)thing->x + 2 * CELL, (int)thing->y + CELL, CELL, 3 * CELL, ink);
+            if (!thing->prop) {
+                kit_fill(layer, &page, (int)thing->x, (int)thing->y, CELL, 3 * CELL, KIT_SKY);
+                kit_fill(layer, &page, (int)thing->x + 2 * CELL, (int)thing->y + CELL, CELL, 3 * CELL, KIT_SKY);
+                continue;
+            }
+            /* On the sun and the moon the marks are dark, and only where the disc is lit: a moon is not all there. */
+            for (int stroke = 0; stroke < 2; ++stroke)
+                for (int cell = 0; cell < 3; ++cell) {
+                    int x = (int)thing->x + stroke * 2 * CELL, y = (int)thing->y + (stroke + cell) * CELL;
+                    if (!cat.sky_lit || cat.sky_lit(x + CELL / 2, y + CELL / 2)) kit_fill(layer, &page, x, y, CELL, CELL, KIT_DEEP);
+                }
             continue;
         }
         const cat_prop_art_t *art = &cat_props[thing->prop];
@@ -1022,11 +1035,12 @@ void cat_attach_at(lv_obj_t *page, const cat_place_t *where)
     attach(page);
 }
 void cat_attach(lv_obj_t *page) { cat_attach_at(page, NULL); }
-void cat_sky(int x, int y, int radius)
+void cat_sky(int x, int y, int radius, bool (*lit)(int x, int y))
 {
     cat.sky_x = x;
     cat.sky_y = y;
     cat.sky_r = radius;
+    cat.sky_lit = lit;
 }
 static void attach(lv_obj_t *page)
 {
@@ -1198,6 +1212,13 @@ void cat_set_name(const char *name)
 }
 
 /* ---- the console ---- */
+bool cat_to_the_sky(void)
+{
+    load();
+    if (!cat.on || !cat.stage || !cat.sky_r) return false;
+    start(A_SKY); /* asleep or not */
+    return true;
+}
 bool cat_do(const char *what)
 {
     load();
@@ -1293,7 +1314,7 @@ static bool rules(void)
     /* It jumps at a sun, its claws mark it, and it comes down again. */
     settle();
     cat.x = HOME_X;
-    cat_sky(150, 40, 18);
+    cat_sky(150, 4, 18, NULL);
     start(A_SKY);
     bool jumped = false, marked = false;
     for (unsigned n = 0; n < 400 && cat.running; ++n) {
@@ -1303,7 +1324,7 @@ static bool rules(void)
         for (int t = 0; t < THINGS; ++t)
             if (cat.things[t].kind == T_SCRATCH && cat.things[t].prop && cat.things[t].until) marked = true;
     }
-    cat_sky(0, 0, 0);
+    cat_sky(0, 0, 0, NULL);
     if (cat.running || !jumped || !marked || cat.dy || cat.y != FLOOR) return fail("The jump at the sun");
     /* A tap on the pile cleans it up; a touch beside the cat is not the cat's. */
     if (!touched(PILE_X, FLOOR - 4) || cat.pile >= 0) return fail("The pile stayed");

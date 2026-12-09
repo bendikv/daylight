@@ -772,7 +772,7 @@ static void horizon_home(lv_obj_t *page)
     if(!page) {
         ui.tag = ui.value = ui.caption = ui.scene = NULL;
         ui.horizon = false;
-        cat_sky(0, 0, 0);
+        cat_sky(0, 0, 0, NULL);
         cat_attach(NULL);
         return;
     }
@@ -831,10 +831,19 @@ static void horizon_values(void)
         lv_obj_invalidate_area(ui.scene, &changed);
     }
     int x, y, radius;
-    if(picture && home_scene_light(&x, &y, &radius)) cat_sky(x, y, radius);
-    else cat_sky(0, 0, 0);
+    if(picture && home_scene_light(&x, &y, &radius)) cat_sky(x, y, radius, home_scene_bright);
+    else cat_sky(0, 0, 0, NULL);
 }
 static void open_docked(int place) { resume_or_open(dock_apps[place]); }
+/* A finger held on the sun or the moon sends the cat up to it. */
+static bool held_on_horizon(lv_point_t at)
+{
+    enum { AROUND = 12 }; /* a finger is wider than the disc */
+    int x, y, radius;
+    if(!ui.horizon || !ui.scene || lv_obj_has_flag(ui.scene, LV_OBJ_FLAG_HIDDEN) || !home_scene_light(&x, &y, &radius)) return false;
+    int dx = at.x - x, dy = at.y - y;
+    return dx * dx + dy * dy <= (radius + AROUND) * (radius + AROUND) && cat_to_the_sky();
+}
 /* The radios and the battery, without the reading in words. */
 static void scenic_status(void)
 {
@@ -870,6 +879,7 @@ static void home_page(void)
     bool scenic = home_launcher_scenic();
     if(scenic) scenic_status();
     else home_header();
+    home_launcher_on_hold(held_on_horizon);
     home_launcher_open(ui.screen, open_home_tile, paint_page, &ui.view, scenic ? horizon_home : classic_home);
     /* The icons lie over the pages that slide beneath them. */
     if(scenic) lv_obj_move_foreground(ui.status_zone);
