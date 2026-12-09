@@ -338,6 +338,8 @@ def main(argv=None):
                                      "'reinstall' fetches the release again although it is the one running")
     wifi_update.add_argument("words", nargs="*")
     wifi_update.add_argument("--token-file", type=Path, help="With token: read it from this file instead of asking")
+    home_style = actions.add_parser("home-style", help="Show or choose the Home: scenic (landscape, then shelves of apps) or cards (clock card and pages of tiles)")
+    home_style.add_argument("style", nargs="?", choices=["scenic", "cards"])
     language = actions.add_parser("lang", help="Show or set Settings > Language: en (English) or ru (Russian)")
     language.add_argument("language", nargs="?", choices=["en", "ru"])
     awake = actions.add_parser("awake", help="Show or set Settings > Stay awake (the display stays lit while USB is connected)")
@@ -499,6 +501,11 @@ def main(argv=None):
                 print(next(request(port, "notice " + text)))
             elif args.action == "netupdate":
                 print(netupdate(port, args.words, args.token_file))
+            elif args.action == "home-style":
+                reply = next(request(port, "home style " + args.style if args.style else "home style"))
+                if reply not in ("HOME style=scenic", "HOME style=cards"):
+                    raise DeviceError("Unexpected home style reply.")
+                print(reply)
             elif args.action == "lang":
                 reply = next(request(port, "lang " + args.language if args.language else "lang"))
                 if reply not in ("LANG en", "LANG ru"):

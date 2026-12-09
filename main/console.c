@@ -178,7 +178,32 @@ static bool open_while_locked(const char *line)
            !strcmp(line, "lock") || !strncmp(line, "unlock ", 7);
 }
 
+static void interpret_line(const char *line);
+/* The checks and the timings were written for the Home of cards. They get it,
+   and the owner's Home is back when they are over. */
 static void interpret(const char *line)
+{
+    bool cards = false;
+#if DAYLIGHT_STAGE >= 4
+    if ((!strncmp(line, "check ", 6) || !strncmp(line, "perf", 4)) && !lock_locked() && board_display_lock(2000)) {
+        cards = home_launcher_style() == HOME_SCENIC;
+        if (cards) ui_home_for_checks(true);
+        board_display_unlock();
+    }
+#endif
+    interpret_line(line);
+#if DAYLIGHT_STAGE >= 4
+    if (cards) {
+        /* The lock is needed to put it back: wait for it as long as it takes. */
+        while (!board_display_lock(2000)) vTaskDelay(pdMS_TO_TICKS(50));
+        ui_home_for_checks(false);
+        board_display_unlock();
+    }
+#else
+    (void)cards;
+#endif
+}
+static void interpret_line(const char *line)
 {
     if (lock_locked() && !open_while_locked(line)) {
         puts("DL ERR locked: enter the PIN on the device, or send: unlock PIN");
@@ -235,6 +260,27 @@ static void interpret(const char *line)
         printf("DL NETUPDATE %s\n", text);
         return;
     }
+#if DAYLIGHT_STAGE >= 4
+    if (!strncmp(line, "home style", 10) && (!line[10] || line[10] == ' ')) {
+        /* Which Home: "home style" tells, "home style scenic" and "home style cards" choose. */
+        const char *want = line + 10;
+        while (*want == ' ') ++want;
+        int style = !strcmp(want, "scenic") ? HOME_SCENIC : !strcmp(want, "cards") ? HOME_CARDS : -1;
+        if (*want && style < 0) {
+            puts("DL ERR Use: home style [scenic | cards]");
+            return;
+        }
+        bool ok = board_display_lock(2000);
+        if (ok) {
+            if (style >= 0) ok = ui_home_style(style);
+            style = home_launcher_style();
+            board_display_unlock();
+        }
+        if (ok) printf("DL HOME style=%s\n", style == HOME_CARDS ? "cards" : "scenic");
+        else puts("DL ERR The choice could not be kept");
+        return;
+    }
+#endif
     if (!strcmp(line, "pmu")) {
         /* Read only, for when a light or the charger does something odd. The
            power chip's registers that say what it is doing: status (00 01),

@@ -360,6 +360,14 @@ class ScreenTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_cli(["lang"], b"DL ERR unknown\n")
 
+    def test_home_style_command(self):
+        self.assertEqual(self.run_cli(["home-style"], b"DL HOME style=scenic\n"), (0, "home style", "HOME style=scenic\n"))
+        self.assertEqual(self.run_cli(["home-style", "cards"], b"DL HOME style=cards\n"), (0, "home style cards", "HOME style=cards\n"))
+        with self.assertRaises(SystemExit):
+            self.run_cli(["home-style"], b"DL ERR unknown\n")
+        with self.assertRaises(SystemExit):
+            self.run_cli(["home-style", "tiles"], b"")
+
     def test_pmu_command(self):
         self.assertEqual(self.run_cli(["pmu"], b"DL PMU 69=05 pin0 driven=0 low=0/10000 edges=0\n"),
                          (0, "pmu", "PMU 69=05 pin0 driven=0 low=0/10000 edges=0\n"))
