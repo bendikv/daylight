@@ -11,6 +11,22 @@ extern "C" {
 
 /* All calls run on the LVGL thread or with the display lock held. */
 bool home_launcher_classic(void);
+/* Two Homes, and the owner's choice between them is kept. Scenic: a first
+   page the shell draws over the whole screen, then shelves of apps. Cards:
+   the clock card, pages of tiles the owner arranges, a page of controls. A
+   finger held on a scenic page, or Home style on the cards' last page, opens
+   the choice. */
+enum { HOME_SCENIC, HOME_CARDS };
+int home_launcher_style(void);
+/* The page showing, counted from 0. */
+unsigned home_launcher_page(void);
+bool home_launcher_set_style(int style);
+/* True when Home is to be drawn scenic now: that style, and its pages showing. */
+bool home_launcher_scenic(void);
+/* The checks were written for the cards: they see those whatever is kept. */
+void home_launcher_cards_only(bool on);
+/* "WED 9 DEC" for the day in the view; nothing while the clock is not set. */
+void home_launcher_date(const view_t *view, char *out, size_t capacity);
 /* classic draws the clock-and-focus page into the container it is given, and
    is called with NULL just before that container is deleted. */
 void home_launcher_open(lv_obj_t *screen, void (*launch)(uint8_t), void (*repaint)(void), const view_t *view,

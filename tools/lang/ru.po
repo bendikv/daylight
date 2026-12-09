@@ -2156,6 +2156,82 @@ msgid "Speaker volume"
 msgstr "Громкость"
 
 #: main/home_launcher.c
+msgid "FRI"
+msgstr "ПТ"
+
+#: main/home_launcher.c
+msgid "MON"
+msgstr "ПН"
+
+#: main/home_launcher.c
+msgid "SAT"
+msgstr "СБ"
+
+#: main/home_launcher.c
+msgid "SUN"
+msgstr "ВС"
+
+#: main/home_launcher.c
+msgid "THU"
+msgstr "ЧТ"
+
+#: main/home_launcher.c
+msgid "TUE"
+msgstr "ВТ"
+
+#: main/home_launcher.c
+msgid "WED"
+msgstr "СР"
+
+#: main/home_launcher.c
+msgid "APR"
+msgstr "АПР"
+
+#: main/home_launcher.c
+msgid "AUG"
+msgstr "АВГ"
+
+#: main/home_launcher.c
+msgid "DEC"
+msgstr "ДЕК"
+
+#: main/home_launcher.c
+msgid "FEB"
+msgstr "ФЕВ"
+
+#: main/home_launcher.c
+msgid "JAN"
+msgstr "ЯНВ"
+
+#: main/home_launcher.c
+msgid "JUL"
+msgstr "ИЮЛ"
+
+#: main/home_launcher.c
+msgid "JUN"
+msgstr "ИЮН"
+
+#: main/home_launcher.c
+msgid "MAR"
+msgstr "МАР"
+
+#: main/home_launcher.c
+msgid "MAY"
+msgstr "МАЯ"
+
+#: main/home_launcher.c
+msgid "NOV"
+msgstr "НОЯ"
+
+#: main/home_launcher.c
+msgid "OCT"
+msgstr "ОКТ"
+
+#: main/home_launcher.c
+msgid "SEP"
+msgstr "СЕН"
+
+#: main/home_launcher.c
 msgid "%llu GB"
 msgstr "%llu ГБ"
 
@@ -2306,6 +2382,10 @@ msgstr "Закрепить на стр. %u / %u"
 msgid "Add widget or app"
 msgstr "Добавить плитку"
 
+#: main/home_launcher.c main/programs.c
+msgid "Search apps"
+msgstr "Искать программу"
+
 #: main/home_launcher.c
 msgid "Edit Home"
 msgstr "Правка экрана"
@@ -2315,8 +2395,32 @@ msgid "WIDGETS, APPS AND PAGES"
 msgstr "ВИДЖЕТЫ, ПРОГРАММЫ, СТРАНИЦЫ"
 
 #: main/home_launcher.c
+msgid "Home style"
+msgstr "Вид экрана"
+
+#: main/home_launcher.c
+msgid "SCENIC OR CARDS"
+msgstr "ПЕЙЗАЖ ИЛИ КАРТОЧКИ"
+
+#: main/home_launcher.c
 msgid "BRIGHTNESS, DIMMING AND POWER"
 msgstr "ЯРКОСТЬ, ЭКРАН И ПИТАНИЕ"
+
+#: main/home_launcher.c
+msgid "LANDSCAPE, THEN SHELVES OF APPS"
+msgstr "ПЕЙЗАЖ И ПОЛКИ ПРОГРАММ"
+
+#: main/home_launcher.c
+msgid "Scenic"
+msgstr "Пейзаж"
+
+#: main/home_launcher.c
+msgid "CLOCK CARD, WIDGETS AND PAGES"
+msgstr "ЧАСЫ, ВИДЖЕТЫ И СТРАНИЦЫ"
+
+#: main/home_launcher.c
+msgid "Cards"
+msgstr "Карточки"
 
 #: main/home_launcher.c
 msgid "Classic Home"
@@ -4250,10 +4354,6 @@ msgid "share transfer upload download phone"
 msgstr "обмен передача отправка приём телефон"
 
 #: main/programs.c
-msgid "Search apps"
-msgstr "Искать программу"
-
-#: main/programs.c
 msgid "Favorites"
 msgstr "Избранное"
 
@@ -4568,6 +4668,38 @@ msgstr "Вкл"
 #: main/ui.c
 msgid "LOCAL TIME"
 msgstr "МЕСТНОЕ ВРЕМЯ"
+
+#: main/ui.c
+msgid "SET THE CLOCK"
+msgstr "ПОСТАВЬТЕ ЧАСЫ"
+
+#: main/ui.c
+msgid "%s remaining"
+msgstr "осталось %s"
+
+#: main/ui.c
+msgid "IN FOCUS"
+msgstr "В ФОКУСЕ"
+
+#: main/ui.c
+msgid "SESSION PAUSED"
+msgstr "СЕССИЯ НА ПАУЗЕ"
+
+#: main/ui.c
+msgid "Review focus timer"
+msgstr "Открыть таймер"
+
+#: main/ui.c
+msgid "SESSION COMPLETE"
+msgstr "СЕССИЯ ЗАВЕРШЕНА"
+
+#: main/ui.c
+msgid "%dm / %s"
+msgstr "%d мин / %s"
+
+#: main/ui.c
+msgid "NEXT"
+msgstr "ДАЛЕЕ"
 
 #: main/ui.c
 msgid "25 min"
@@ -4967,34 +5099,6 @@ msgstr "От батареи"
 #: main/ui.c
 msgid "Source ?"
 msgstr "Источник ?"
-
-#: main/ui.c
-msgid "SET THE CLOCK"
-msgstr "ПОСТАВЬТЕ ЧАСЫ"
-
-#: main/ui.c
-msgid "IN FOCUS"
-msgstr "В ФОКУСЕ"
-
-#: main/ui.c
-msgid "SESSION PAUSED"
-msgstr "СЕССИЯ НА ПАУЗЕ"
-
-#: main/ui.c
-msgid "%s remaining"
-msgstr "осталось %s"
-
-#: main/ui.c
-msgid "SESSION COMPLETE"
-msgstr "СЕССИЯ ЗАВЕРШЕНА"
-
-#: main/ui.c
-msgid "Review focus timer"
-msgstr "Открыть таймер"
-
-#: main/ui.c
-msgid "%dm / %s"
-msgstr "%d мин / %s"
 
 #: main/ui.c
 msgid "SUGGESTED SESSION"

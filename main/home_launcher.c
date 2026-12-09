@@ -40,12 +40,18 @@ static const layout_t initial = {.version=2,.pages=3,.classic=1,.tiles={
     {W_TASKS,W_PACKING,W_ALARM,W_MEMOS},
     {W_POWER,W_WIFI,W_CARD,W_SOUND}
 }};
-typedef enum { VIEW, EDIT, ITEM, PICK_WIDGET, PICK_CATEGORY, PICK_APP, DESTINATION, PIN_DESTINATION, PIN_REPLACE, PAGES } screen_t;
+typedef enum { VIEW, EDIT, ITEM, PICK_WIDGET, PICK_CATEGORY, PICK_APP, DESTINATION, PIN_DESTINATION, PIN_REPLACE, PAGES, STYLE } screen_t;
 typedef struct { unsigned count, marked; bool read; char next[ORG_LABEL]; } tally_t;
 /* A slide is one Home page drawn inside the track. During a swipe the page
    being left and the page being revealed are both alive and move together. */
-enum { PAGE_TOP=42, PAGE_H=172, NAV_Y=214, SLIDE_W=320, TILE_BASE=512,
+enum { PAGE_TOP=42, PAGE_H=172, NAV_Y=214, SLIDE_W=320, TILE_BASE=512, SHELF_BASE=1024,
        DRAG_START=10, COMMIT_PX=64, FLICK_MIN=12, FLICK_SPEED=30, HOLD_MS=600 };
+/* The scenic Home has no layout of its own: its first page is the landscape
+   the shell draws, and after it come shelves of eight apps, every app in this
+   order and then the SD apps pinned in the layout of tiles. Its pages fill
+   the screen and do not go round from the last to the first. */
+enum { SHELF=8, SHELF_MOST=30+GUEST_LIMIT, SHELF_TOP=34, SHELF_ROW=78, SHELF_COL=74, SHELF_LEFT=14, SHELF_TILE=44, FINDER_Y=196, DOTS_Y=233 };
+static const uint8_t shelf_order[] = {13,51,31,12,21,41,71,2, 11,14,15,30,24,33,32,52, 42,53,58,59,22,23,27,3, 72,73,76,80,5,6};
 typedef struct { lv_obj_t *obj, *values[TILES], *details[TILES]; uint8_t page; bool classic; } slide_t;
 typedef struct { tally_t task, packing; } tallies_t;
 static struct {
@@ -53,10 +59,14 @@ static struct {
     guest_ref_t pending;
     bool browsing_sd;
     bool initialized, checking, tracking, org_requested, org_finished;
+    uint8_t style;      /* HOME_SCENIC or HOME_CARDS, as stored */
+    bool cards_only;    /* the checks are written for the cards */
+    uint8_t shelf[SHELF_MOST], shelf_count;
     uint8_t page, origin, target, group, near; /* near: the last page of tiles shown */
     int selected;
     screen_t mode;
     lv_obj_t *screen, *track, *pressed, *dots[MAX_PAGES+1];
+    lv_obj_t *top_time, *top_date; /* the shelves' line: it stays while they slide beneath it */
     slide_t cur, peek;
     int offset, grab, side;
     bool armed, dragging, animating;
@@ -115,7 +125,8 @@ static void initialize(void)
     if(home.initialized)return;
     home.saved=initial;
     /* A start after three failed ones shows the first layout; the saved one stays in the store. */
-    if(crashlog_safe_start()){home.draft=initial;home.initialized=true;return;}
+    if(crashlog_safe_start()){home.draft=initial;home.style=HOME_CARDS;home.initialized=true;return;}
+    home.style=settings_int("dl_home","style_v1",HOME_SCENIC)==HOME_CARDS?HOME_CARDS:HOME_SCENIC;
     if(layout_io("pages_v2",&home.draft,false))home.saved=home.draft;
     else {
         // v1 consists of the header and tile array only.
@@ -148,7 +159,34 @@ static void tile_icon(lv_obj_t *o,unsigned id,int x,int y,int scale)
     if(is_guest(id))app_icon_guest(o,current()->refs[id-GUEST_BASE].id,x,y,scale);
     else app_icon_create(o,app_for(id),x,y,scale);
 }
-bool home_launcher_classic(void) { initialize(); return home.mode==VIEW && home.page==0 && home.saved.classic; }
+static bool scenic(void) { return home.style==HOME_SCENIC && !home.cards_only; }
+bool home_launcher_classic(void) { initialize(); return home.mode==VIEW && home.page==0 && home.saved.classic && !scenic(); }
+bool home_launcher_scenic(void) { initialize(); return scenic() && home.mode==VIEW && !home.browsing_sd; }
+int home_launcher_style(void) { initialize(); return home.style; }
+unsigned home_launcher_page(void) { return home.page; }
+bool home_launcher_set_style(int style)
+{
+    initialize();
+    if(style!=HOME_SCENIC && style!=HOME_CARDS)return false;
+    if(style==home.style)return true;
+    if(!settings_set_int("dl_home","style_v1",style))return false;
+    home.style=(uint8_t)style;home.page=0;
+    return true;
+}
+void home_launcher_cards_only(bool on) { initialize(); if(on!=home.cards_only){home.cards_only=on;if(home.mode==VIEW)home.page=0;} }
+/* "WED 9 DEC": the day comes from a count of days, so there is no calendar to ask. */
+void home_launcher_date(const view_t *view,char *out,size_t capacity)
+{
+    static const char *const days[]={N_("SUN"),N_("MON"),N_("TUE"),N_("WED"),N_("THU"),N_("FRI"),N_("SAT")};
+    static const char *const months[]={N_("JAN"),N_("FEB"),N_("MAR"),N_("APR"),N_("MAY"),N_("JUN"),N_("JUL"),N_("AUG"),N_("SEP"),N_("OCT"),N_("NOV"),N_("DEC")};
+    out[0]=0;
+    if(!view || !view->clock_valid || view->day<0)return;
+    /* Days to a date in the calendar that starts its years in March. */
+    int32_t z=view->day+719468,era=z/146097;
+    unsigned doe=(unsigned)(z-era*146097),yoe=(doe-doe/1460+doe/36524-doe/146096)/365;
+    unsigned doy=doe-(365*yoe+yoe/4-yoe/100),mp=(5*doy+2)/153,day=doy-(153*mp+2)/5+1,month=mp<10?mp+3:mp-9;
+    snprintf(out,capacity,"%s %u %s",tr(days[(view->day+4)%7]),day,tr(months[month-1]));
+}
 static void changed_text(lv_obj_t *label,const char *s)
 {
     if(label && strcmp(lv_label_get_text(label),s))lv_label_set_text(label,s);
@@ -246,6 +284,7 @@ static void widget_read(unsigned id,const view_t *v,char *value,size_t n,char *d
 static void slide_values(slide_t *s,const view_t *view)
 {
     if(!s->obj || s->classic)return;
+    if(scenic())return;
     for(unsigned i=0;i<TILES;i++) {
         unsigned id=home.saved.tiles[s->page][i];
         if(!is_widget(id) || !s->values[i])continue;
@@ -260,15 +299,41 @@ static void slide_values(slide_t *s,const view_t *view)
         changed_text(s->details[i],detail);
     }
 }
+/* The time and the date over the shelves. They are written on the screen and
+   not on a shelf, like the icons beside them, and are there whenever the
+   landscape with its own time is not: all of it gone, none of it coming. */
+static void top_line(void)
+{
+    if(!home.top_time)return;
+    bool show=home.cur.obj && home.cur.page && !(home.peek.obj && !home.peek.page);
+    if(show==lv_obj_has_flag(home.top_time,LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_set_flag(home.top_time,LV_OBJ_FLAG_HIDDEN,!show);lv_obj_set_flag(home.top_date,LV_OBJ_FLAG_HIDDEN,!show);
+    }
+}
+static void top_values(const view_t *view)
+{
+    if(!home.top_time)return;
+    char text[48];
+    if(view->clock_valid)snprintf(text,sizeof(text),"%02d:%02d",view->hour,view->minute);
+    else snprintf(text,sizeof(text),"--:--");
+    if(strcmp(lv_label_get_text(home.top_time),text)) {
+        lv_label_set_text(home.top_time,text);
+        lv_point_t size;lv_text_get_size(&size,text,&day_pixel_body,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+        lv_obj_set_x(home.top_date,12+size.x+8);
+    }
+    home_launcher_date(view,text,sizeof(text));
+    changed_text(home.top_date,text);
+}
 void home_launcher_update(const view_t *view)
 {
     home.view=view;
     if(!home.screen || !view || home.mode!=VIEW)return;
+    top_values(view);
     slide_values(&home.cur,view);slide_values(&home.peek,view);
 }
 
 enum { PREV=1,NEXT,EDIT_HOME,OPEN_SETTINGS,EDIT_CANCEL,EDIT_SAVE,SHOW_PAGES,ADD_PAGE,REMOVE_PAGE,
-       CLASSIC,SHOW_WIDGETS,SHOW_APPS,MOVE,HIDE,BACK,ADD_FIRST,SLOT_BASE=24,
+       CLASSIC,SHOW_WIDGETS,SHOW_APPS,MOVE,HIDE,BACK,ADD_FIRST,OPEN_STYLE,PICK_SCENIC,PICK_CARDS,OPEN_FINDER,SLOT_BASE=24,
        OPEN_SD_LIBRARY=40,PIN_CONFIRM,
        GROUP_BASE=64, CHOOSE_BASE=256 };
 static void command(int code);
@@ -293,6 +358,7 @@ static void button_enabled(lv_obj_t *o,bool enabled)
 {
     if(!enabled){lv_obj_add_state(o,LV_STATE_DISABLED);lv_obj_set_style_opa(o,LV_OPA_40,0);}
 }
+static unsigned shown(void);
 static void navigation(lv_obj_t *p,int y,bool editing)
 {
     char text[96];unsigned pages=current()->pages;
@@ -304,6 +370,11 @@ static void navigation(lv_obj_t *p,int y,bool editing)
     } else {
         /* Only the dots: one for each page of tiles and one for the last page. */
         int height=240-y,count=(int)pages+1,x=160-(count*8-3)/2;
+        if(scenic()) { /* smaller, under the dock and the search bar */
+            count=(int)shown();x=160-(count*8-4)/2;
+            for(int i=0;i<count && i<=MAX_PAGES;i++)home.dots[i]=box(p,x+i*8,DOTS_Y,4,4,i==home.page?KIT_YELLOW:KIT_LINE);
+            return;
+        }
         for(int i=0;i<count;i++)home.dots[i]=box(p,x+i*8,y+(height-5)/2,5,5,i==home.page?KIT_YELLOW:KIT_LINE);
     }
 }
@@ -336,22 +407,75 @@ static void grid(slide_t *s)
 }
 /* The page after the last page of tiles is not part of the layout. Editing
    Home and Settings live there, so the pages themselves carry no controls. */
-static unsigned shown(void) { return home.saved.pages+1u; }
-static void row(lv_obj_t *p,int y,unsigned bg,unsigned app,const char *name,const char *about,int code)
+static unsigned shown(void) { return scenic()?1u+(home.shelf_count+SHELF-1u)/SHELF:home.saved.pages+1u; }
+/* What the shelves hold: the apps there are, then the pinned SD apps, each once. */
+static void fill_shelves(void)
 {
-    lv_obj_t *o=box(p,8,y,304,79,bg);bind(o,code);
-    tile_icon(o,app,14,23,2);
-    label(o,60,17,232,name,&day_pixel_title,KIT_PAPER);
-    label(o,60,50,232,about,&day_pixel_small,bg==KIT_ROYAL?KIT_PAPER:KIT_MUTED);
+    home.shelf_count=0;
+    for(unsigned i=0;i<sizeof(shelf_order);i++)if(library_available(shelf_order[i]))home.shelf[home.shelf_count++]=shelf_order[i];
+    for(unsigned p=0;p<home.saved.pages;p++)for(unsigned i=0;i<TILES;i++) {
+        uint8_t id=home.saved.tiles[p][i];
+        if(is_guest(id) && !memchr(home.shelf,id,home.shelf_count) && home.shelf_count<SHELF_MOST)home.shelf[home.shelf_count++]=id;
+    }
+}
+/* A shelf: the time and the date in a line, two rows of four apps with their
+   names beneath, and the way into the App Finder. */
+static void shelf(slide_t *s)
+{
+    lv_obj_t *p=s->obj;
+    unsigned first=(s->page-1u)*SHELF;
+    for(unsigned i=0;i<SHELF && first+i<home.shelf_count;i++) {
+        unsigned id=home.shelf[first+i];
+        int x=SHELF_LEFT+(int)(i%4)*SHELF_COL,y=SHELF_TOP+(int)(i/4)*SHELF_ROW;
+        lv_obj_t *o=box(p,x+13,y,SHELF_TILE,SHELF_TILE,KIT_PANEL);
+        lv_obj_set_ext_click_area(o,13);
+        bind(o,SHELF_BASE+(int)(first+i));
+        tile_icon(o,id,6,6,2);
+        /* Two lines at most, broken between words; a longer name ends in dots. */
+        lv_obj_t *name=kit_label(p,x-2,y+SHELF_TILE+4,title(id),&day_pixel_small,KIT_MUTED);
+        lv_obj_set_size(name,SHELF_COL,2*lv_font_get_line_height(&day_pixel_small));
+        lv_label_set_long_mode(name,LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_style_text_align(name,LV_TEXT_ALIGN_CENTER,0);
+    }
+    lv_obj_t *finder=box(p,12,FINDER_Y,296,30,KIT_PANEL);
+    bind(finder,OPEN_FINDER);
+    app_icon_create(finder,3,9,7,1);
+    label(finder,34,6,252,tr("Search apps"),&day_pixel_body,KIT_MUTED);
+}
+/* A row of the last page: an icon, a name and a line about it. */
+static void short_row(lv_obj_t *p,int y,unsigned bg,unsigned app,const char *name,const char *about,int code)
+{
+    lv_obj_t *o=box(p,8,y,304,53,bg);bind(o,code);
+    tile_icon(o,app,14,10,2);
+    label(o,60,6,232,name,&day_pixel_title,KIT_PAPER);
+    label(o,60,36,232,about,&day_pixel_small,bg==KIT_ROYAL?KIT_PAPER:KIT_MUTED);
 }
 static void last_page(slide_t *s)
 {
-    row(s->obj,2,KIT_ROYAL,1,tr("Edit Home"),tr("WIDGETS, APPS AND PAGES"),EDIT_HOME);
-    row(s->obj,87,KIT_PANEL,2,tr("Settings"),tr("BRIGHTNESS, DIMMING AND POWER"),OPEN_SETTINGS);
+    short_row(s->obj,2,KIT_ROYAL,1,tr("Edit Home"),tr("WIDGETS, APPS AND PAGES"),EDIT_HOME);
+    short_row(s->obj,59,KIT_PANEL,1,tr("Home style"),tr("SCENIC OR CARDS"),OPEN_STYLE);
+    short_row(s->obj,116,KIT_PANEL,2,tr("Settings"),tr("BRIGHTNESS, DIMMING AND POWER"),OPEN_SETTINGS);
+}
+/* Which Home: the one in use is the bright row. */
+static void styles(lv_obj_t *p)
+{
+    label(p,10,48,300,tr("Home style"),&day_pixel_body,KIT_PAPER);
+    short_row(p,72,home.style==HOME_SCENIC?KIT_ROYAL:KIT_PANEL,11,tr("Scenic"),tr("LANDSCAPE, THEN SHELVES OF APPS"),PICK_SCENIC);
+    short_row(p,131,home.style==HOME_CARDS?KIT_ROYAL:KIT_PANEL,1,tr("Cards"),tr("CLOCK CARD, WIDGETS AND PAGES"),PICK_CARDS);
+    button(p,8,195,304,41,tr("Back"),BACK,KIT_PANEL);
 }
 static void make_slide(slide_t *s,uint8_t page)
 {
-    memset(s,0,sizeof(*s));s->page=page;s->classic=page==0 && home.saved.classic;
+    memset(s,0,sizeof(*s));s->page=page;
+    if(scenic()) {
+        s->classic=page==0;
+        s->obj=box(home.track,0,0,SLIDE_W,240,KIT_INK);
+        if(!page){if(home.classic)home.classic(s->obj);}
+        else shelf(s);
+        if(home.view)slide_values(s,home.view);
+        return;
+    }
+    s->classic=page==0 && home.saved.classic;
     s->obj=box(home.track,0,0,SLIDE_W,PAGE_H,KIT_INK);
     if(page>=home.saved.pages)last_page(s);
     else if(!s->classic)grid(s);
@@ -372,7 +496,11 @@ static void place(int offset)
     if(offset<-SLIDE_W)offset=-SLIDE_W;
     home.offset=offset;
     int side=offset<0?1:offset>0?-1:0;
-    if(side) {
+    if(side && scenic() && (side<0?home.cur.page==0:home.cur.page+1u>=n)) {
+        /* Nothing lies beyond the first page or the last: the page gives a little and goes back. */
+        home.offset=offset=offset/4;
+        drop_slide(&home.peek);
+    } else if(side) {
         uint8_t want=(uint8_t)((home.cur.page+n+side)%n);
         if(home.peek.obj && home.peek.page!=want)drop_slide(&home.peek);
         if(!home.peek.obj)make_slide(&home.peek,want);
@@ -380,16 +508,17 @@ static void place(int offset)
     }
     lv_obj_set_x(home.cur.obj,offset);
     if(home.peek.obj)lv_obj_set_x(home.peek.obj,offset+home.side*SLIDE_W);
+    top_line();
 }
 static void rest(void)
 {
     if(home.animating)lv_anim_delete(&home,slide_exec);
     home.animating=false;
     if(!home.cur.obj)return;
-    place(0);drop_slide(&home.peek);
+    place(0);drop_slide(&home.peek);top_line();
 }
 static void slide_exec(void *var,int32_t value) { (void)var;place(value); }
-static void slide_done(lv_anim_t *a) { (void)a;home.animating=false;drop_slide(&home.peek); }
+static void slide_done(lv_anim_t *a) { (void)a;home.animating=false;drop_slide(&home.peek);top_line(); }
 static void glide(void)
 {
     if(home.animating)lv_anim_delete(&home,slide_exec);
@@ -582,6 +711,17 @@ bool home_launcher_pin_guest(const char *id,const char *name,const char *hash)
 }
 static void command(int code)
 {
+    if(code>=SHELF_BASE) {
+        unsigned n=(unsigned)code-SHELF_BASE;
+        if(home.mode!=VIEW || !scenic() || n>=home.shelf_count || !home.launch)return;
+        unsigned id=home.shelf[n];
+        if(is_guest(id)) {
+            const guest_ref_t *ref=&home.saved.refs[id-GUEST_BASE];char hash[65];hex_digest(ref,hash);
+            guest_select_pinned(ref->id,hash);
+        }
+        home.launch((uint8_t)app_for(id));
+        return;
+    }
     if(code>=TILE_BASE) {
         unsigned page=(code-TILE_BASE)/TILES,slot=(code-TILE_BASE)%TILES;
         if(home.mode!=VIEW || page>=home.saved.pages)return;
@@ -621,6 +761,12 @@ static void command(int code)
     case NEXT:step(1);return;
     case EDIT_HOME:home_launcher_edit();return;
     case OPEN_SETTINGS:if(home.mode==VIEW && home.launch)home.launch(2);return;
+    case OPEN_FINDER:if(home.mode==VIEW && home.launch)home.launch(3);return;
+    case OPEN_STYLE:if(home.mode!=VIEW)return;home.origin=home.page;home.mode=STYLE;break;
+    case PICK_SCENIC:case PICK_CARDS:
+        if(home.mode!=STYLE)return;
+        if(!home_launcher_set_style(code==PICK_CARDS?HOME_CARDS:HOME_SCENIC)){snprintf(home.message,sizeof(home.message),"%s",tr("Couldn't save. Retry or Cancel."));break;}
+        home.mode=VIEW;home.page=0;break;
     case OPEN_SD_LIBRARY:
         home.browsing_sd=true;if(home.launch)home.launch(23);return;
     case PIN_CONFIRM:place_pin();break;
@@ -689,7 +835,8 @@ static void follow(lv_point_t point,bool pressed)
                 ui_cancel_touch();
                 if(lv_indev_get_state(home.pointer)==LV_INDEV_STATE_PRESSED)lv_indev_wait_release(home.pointer);
                 if(home.pressed && lv_obj_is_valid(home.pressed))lv_obj_remove_state(home.pressed,LV_STATE_PRESSED);
-                home_launcher_edit();
+                if(scenic())command(OPEN_STYLE);
+                else home_launcher_edit();
             }
             return;
         }
@@ -756,12 +903,19 @@ void home_launcher_open(lv_obj_t *screen,void (*launch)(uint8_t),void (*redraw)(
 {
     initialize();home.screen=screen;home.launch=launch;home.repaint=redraw;home.view=view;home.classic=classic;
     if(home.browsing_sd){home.browsing_sd=false;home.mode=ITEM;}
-    if(home.page>=current()->pages+(home.mode==VIEW))home.page=0;
+    fill_shelves();
+    if(home.page>=(home.mode==VIEW?shown():current()->pages))home.page=0;
     if(home.mode==VIEW && home.page<home.saved.pages)home.near=home.page;
     switch(home.mode) {
     case VIEW:
-        home.track=box(screen,0,PAGE_TOP,SLIDE_W,PAGE_H,KIT_INK);
+        home.track=scenic()?box(screen,0,0,SLIDE_W,240,KIT_INK):box(screen,0,PAGE_TOP,SLIDE_W,PAGE_H,KIT_INK);
         make_slide(&home.cur,home.page);
+        if(scenic()) {
+            home.top_time=kit_label(screen,12,6,"",&day_pixel_body,KIT_PAPER);
+            home.top_date=kit_label(screen,70,11,"",&day_pixel_small,KIT_MUTED);
+            lv_obj_add_flag(home.top_time,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(home.top_date,LV_OBJ_FLAG_HIDDEN);
+            top_line();
+        }
         navigation(screen,NAV_Y,false);break;
     case EDIT:case DESTINATION:case PIN_DESTINATION:edit_grid(screen);break;
     case PIN_REPLACE:
@@ -770,6 +924,7 @@ void home_launcher_open(lv_obj_t *screen,void (*launch)(uint8_t),void (*redraw)(
         label(screen,10,122,296,home.pending.title,&day_pixel_body,KIT_PAPER);
         button(screen,8,193,149,41,tr("Keep"),BACK,KIT_PANEL);button(screen,163,193,149,41,tr("Replace"),PIN_CONFIRM,KIT_ROYAL);break;
     case PAGES:pages(screen);break;
+    case STYLE:styles(screen);break;
     case ITEM:item_menu(screen);break;
     case PICK_APP:case PICK_CATEGORY:case PICK_WIDGET:palette(screen);break;
     }
@@ -794,7 +949,7 @@ void home_launcher_close(void)
     if(home.pointer){lv_indev_remove_event_cb_with_user_data(home.pointer,swipe,&home);ui_touch_watch(NULL);}
     if(home.animating)lv_anim_delete(&home,slide_exec);
     home.pointer=NULL;home.tracking=home.armed=home.dragging=home.animating=false;
-    home.screen=home.track=home.pressed=NULL;home.offset=home.grab=home.side=0;
+    home.screen=home.track=home.pressed=home.top_time=home.top_date=NULL;home.offset=home.grab=home.side=0;
     memset(&home.cur,0,sizeof(home.cur));memset(&home.peek,0,sizeof(home.peek));
     memset(home.dots,0,sizeof(home.dots));
 }
@@ -868,7 +1023,7 @@ bool home_launcher_swipe_times(unsigned page,uint32_t *mean_us,uint32_t *worst_u
     if(!home.screen || home.mode!=VIEW || !home.cur.obj || lv_obj_get_child_count(home.screen)!=home.child_count)return false;
     if(page>=shown())return false;
     bool checking=home.checking;home.checking=true;
-    for(unsigned i=0;i<shown() && home.page!=page;i++)turn(1);
+    for(unsigned i=0;i<shown() && home.page!=page;i++)turn(scenic() && page<home.page?-1:1);
     home.checking=checking;
     rest();lv_refr_now(NULL);
     uint32_t sum=0,worst=0,frames=0;

@@ -36,6 +36,7 @@ typedef enum {
 
 typedef struct {
     int hour, minute, second;
+    int32_t day; /* local days since 1 January 1970, for the date */
     bool clock_valid, clock_save_error;
     int edit_hour, edit_minute;
     focus_state_t focus_state;

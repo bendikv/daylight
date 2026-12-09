@@ -83,6 +83,7 @@ static void update_clock(uint64_t now, bool force)
         model.view.hour = epoch / 3600 % 24;
         model.view.minute = epoch / 60 % 60;
         model.view.second = epoch % 60;
+        model.view.day = (int32_t)(epoch / 86400);
     }
 }
 

@@ -26,6 +26,7 @@
 #include "status_icons.h"
 #if DAYLIGHT_STAGE >= 4
 #include "home_launcher.h"
+#include "home_scene.h"
 #include "programs.h"
 #endif
 #include "pixel_font.h"
@@ -54,7 +55,8 @@ enum {
     NAV_RECENT, NAV_RECENT_FIRST, NAV_RECENT_LAST = NAV_RECENT_FIRST + 3, NAV_DIGIT_0, NAV_CLOCK_SYNC = NAV_DIGIT_0 + 10, NAV_BRIGHT_LEVELS, NAV_BRIGHT_CANCEL, NAV_BRIGHT_20,
     NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO, NAV_PIN, NAV_LOCK,
     NAV_LANGUAGE, NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME,
-    NAV_UPDATE, NAV_UPDATE_CHECK, NAV_UPDATE_INSTALL, NAV_UPDATE_CANCEL, NAV_UPDATE_LATER, NAV_UPDATE_NOW
+    NAV_UPDATE, NAV_UPDATE_CHECK, NAV_UPDATE_INSTALL, NAV_UPDATE_CANCEL, NAV_UPDATE_LATER, NAV_UPDATE_NOW,
+    NAV_DOCK_FIRST, NAV_DOCK_LAST = NAV_DOCK_FIRST + 4
 };
 
 /* The pages the shell draws itself, by Library number. Every other app
@@ -86,6 +88,9 @@ static struct {
     lv_obj_t *primary, *primary_text, *alternate, *alternate_text, *presets[3];
     lv_obj_t *alarm_overlay, *delete_overlay, *previous, *next, *delete_button, *edge_mark;
     lv_obj_t *power_readout, *power_detail, *status, *radio_zone, *glint, *power_overlay;
+    lv_obj_t *scene; /* the scenic Home's landscape */
+    bool horizon;    /* and whether its page is there */
+    lv_obj_t *status_zone;
     action_t pending_power;
     view_t view;
     int artwork_state;
@@ -114,6 +119,9 @@ static void paint_page(void);
 static void open_drawer(void);
 static void draw_drawer(void);
 static void resume_or_open(unsigned id);
+#if DAYLIGHT_STAGE >= 4
+static void open_docked(int place);
+#endif
 static void close_drawer(void);
 static void close_controls(void);
 static void controls_values(void);
@@ -342,6 +350,7 @@ static void activate(int id)
         case NAV_SWITCHER: open_drawer(); return;
 #if DAYLIGHT_STAGE >= 4
         case NAV_RADIO: resume_or_open(status_icons_app()); return;
+        case NAV_DOCK_FIRST ... NAV_DOCK_LAST: open_docked(id - NAV_DOCK_FIRST); return;
 #endif
         case NAV_LIBRARY:
             close_drawer();
@@ -740,6 +749,101 @@ static void classic_home(lv_obj_t *page)
 }
 
 #if DAYLIGHT_STAGE >= 4
+/* ---- The scenic Home's first page: the whole screen is a landscape whose
+   sun and moon keep the hour, with the time, the date and what comes next
+   written on the sky, five apps along the foot, and the cat on the ground
+   between. The radios and the battery stay at the top right of every page;
+   a touch there opens the system controls. ---- */
+/* The five apps along the foot of the page, by Library number. */
+static const uint8_t dock_apps[] = {13, 51, 31, 12, 21};
+static const cat_place_t on_the_ground = {.floor = HOME_SCENE_TALL - 3, .ground = HOME_SCENE_TALL - 3, .left = 14, .right = 306, .home_x = 262, .rub_x = 70,
+                                          .pile_x = 296, .bowl_x = 190, .tall = HOME_SCENE_TALL};
+static void horizon_values(void);
+static void duration(char *out, size_t size, int seconds);
+static lv_obj_t *touch_zone(lv_obj_t *parent, int x, int y, int w, int h, int id)
+{
+    lv_obj_t *zone = box(parent, x, y, w, h, KIT_CLEAR, 0);
+    clickable(zone, id);
+    lv_obj_set_style_bg_opa(zone, LV_OPA_TRANSP, LV_STATE_PRESSED);
+    return zone;
+}
+static void horizon_home(lv_obj_t *page)
+{
+    if(!page) {
+        ui.tag = ui.value = ui.caption = ui.scene = NULL;
+        ui.horizon = false;
+        cat_sky(0, 0, 0);
+        cat_attach(NULL);
+        return;
+    }
+    ui.horizon = true;
+    ui.scene = lv_image_create(page);
+    lv_obj_set_pos(ui.scene, 0, 0);
+    touch_zone(page, 6, 8, 200, 76, NAV_CLOCK);
+    touch_zone(page, 6, 84, 300, 24, NAV_SUGGESTION);
+    /* The picture writes these three lines itself (home_scene.h). The labels
+       hold what they say, and show only when there is no picture. */
+    ui.value = label(page, 14, 16, "", value_font, KIT_PAPER);
+    ui.tag = label(page, 16, 66, "", body_font, KIT_PAPER);
+    ui.caption = label(page, 16, 90, "", small_font, KIT_PAPER);
+    for(int n = 0; n < 5; ++n) {
+        lv_obj_t *tile = box(page, 12 + n * 60, 190, 56, 38, KIT_PANEL, 0);
+        clickable(tile, NAV_DOCK_FIRST + n);
+        app_icon_create(tile, dock_apps[n], 12, 3, 2);
+    }
+    horizon_values();
+    cat_attach_at(page, &on_the_ground);
+}
+static void horizon_values(void)
+{
+    const view_t *v = &ui.view;
+    char line[64], time[16], date[64], next[160];
+    if(v->clock_valid) snprintf(time, sizeof(time), "%02d:%02d", v->hour, v->minute);
+    else snprintf(time, sizeof(time), "--:--");
+    if(v->clock_valid) home_launcher_date(v, date, sizeof(date));
+    else snprintf(date, sizeof(date), "%s", tr("SET THE CLOCK"));
+    if(v->focus_state == FOCUS_PAUSED || v->focus_state == FOCUS_RUNNING) {
+        char left[80];
+        duration(line, sizeof(line), v->focus_seconds);
+        snprintf(left, sizeof(left), tr("%s remaining"), line);
+        snprintf(next, sizeof(next), "%s: %s", v->focus_state == FOCUS_PAUSED ? tr("SESSION PAUSED") : tr("IN FOCUS"), left);
+    } else if(v->focus_state == FOCUS_DONE) snprintf(next, sizeof(next), "%s: %s", tr("SESSION COMPLETE"), tr("Review focus timer"));
+    else {
+        snprintf(line, sizeof(line), tr("%dm / %s"), v->recommended_minutes, tr(v->recommendation ? v->recommendation : N_("Focus session")));
+        snprintf(next, sizeof(next), "%s: %s", tr("NEXT"), line);
+    }
+    text_if_changed(ui.value, time);
+    text_if_changed(ui.tag, date);
+    text_if_changed(ui.caption, next);
+    /* The sun and the moon move with the minutes, and the colours with them. */
+    lv_area_t changed;
+    const lv_image_dsc_t *picture = home_scene(v->clock_valid ? v->hour * 60 + v->minute : -1, time, date, next, &changed);
+    bool written = picture != NULL;
+    if(written != lv_obj_has_flag(ui.value, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_t *lines[] = {ui.value, ui.tag, ui.caption, ui.scene};
+        for(int n = 0; n < 4; ++n) lv_obj_set_flag(lines[n], LV_OBJ_FLAG_HIDDEN, n == 3 ? !written : written);
+    }
+    if(picture && lv_image_get_src(ui.scene) != picture) lv_image_set_src(ui.scene, picture);
+    else if(picture && changed.x2 >= changed.x1) {
+        lv_area_t at;
+        lv_obj_get_coords(ui.scene, &at);
+        lv_area_move(&changed, at.x1, at.y1);
+        lv_obj_invalidate_area(ui.scene, &changed);
+    }
+    int x, y, radius;
+    if(picture && home_scene_light(&x, &y, &radius)) cat_sky(x, y, radius);
+    else cat_sky(0, 0, 0);
+}
+static void open_docked(int place) { resume_or_open(dock_apps[place]); }
+/* The radios and the battery, without the reading in words. */
+static void scenic_status(void)
+{
+    ui.status_zone = box(ui.screen, 320 - STATUS_ICONS_WIDE - 16, 0, STATUS_ICONS_WIDE + 16, 26, KIT_CLEAR, 0);
+    clickable(ui.status_zone, NAV_SYSTEM);
+    lv_obj_set_style_bg_opa(ui.status_zone, LV_OPA_TRANSP, LV_STATE_PRESSED);
+    ui.status = status_icons_create(ui.status_zone, 8, 6, true);
+    ui.power_readout = ui.power_detail = ui.radio_zone = NULL;
+}
 void ui_pin_sd_app(const char *id, const char *title, const char *hash)
 {
     if (!id || !title || !hash || ui.view.alarm_ringing) return;
@@ -762,10 +866,15 @@ static void open_home_tile(uint8_t id)
 #endif
 static void home_page(void)
 {
-    home_header();
 #if DAYLIGHT_STAGE >= 4
-    home_launcher_open(ui.screen, open_home_tile, paint_page, &ui.view, classic_home);
+    bool scenic = home_launcher_scenic();
+    if(scenic) scenic_status();
+    else home_header();
+    home_launcher_open(ui.screen, open_home_tile, paint_page, &ui.view, scenic ? horizon_home : classic_home);
+    /* The icons lie over the pages that slide beneath them. */
+    if(scenic) lv_obj_move_foreground(ui.status_zone);
 #else
+    home_header();
     classic_home(box(ui.screen, 0, 42, 320, 198, KIT_INK, 0));
 #endif
 }
@@ -1418,6 +1527,8 @@ static void paint_page(void)
     if (ui.page != HOME) home_launcher_leave();
 #endif
     ui.extra = ui.glint = ui.latest = ui.brightness_panel = NULL;
+    ui.scene = ui.status_zone = NULL;
+    ui.horizon = false;
     ui.mounted_id = 0;
     ui.time_pad = NULL;
     ui.time_edited = false;
@@ -1507,7 +1618,7 @@ static void show_power(void)
     else if(percent_known) snprintf(reading, sizeof(reading), "%d%%", p->battery_pct);
     else snprintf(reading, sizeof(reading), "--%%");
 
-    if(ui.page == HOME) {
+    if(ui.page == HOME && ui.power_readout) {
         if(p->present == BATTERY_ABSENT || (p->present == BATTERY_UNKNOWN && p->charge == CHARGE_UNKNOWN))
             snprintf(detail, sizeof(detail), "%s", p->source == POWER_USB ? tr("USB power") : p->source == POWER_EXTERNAL ? tr("External power") :
                      p->source == POWER_BATTERY ? tr("Battery power") : source);
@@ -1608,6 +1719,7 @@ static void render_values(void)
             /* The classic page exists while it is on screen or being revealed. */
             if(ui.glint) home_values();
 #if DAYLIGHT_STAGE >= 4
+            else if(ui.horizon) horizon_values();
             home_launcher_update(v);
 #endif
             break;
@@ -1727,6 +1839,19 @@ void ui_lock(void)
     lock_refresh(ui.view.clock_valid, ui.view.hour, ui.view.minute, -1);
 }
 
+#if DAYLIGHT_STAGE >= 4
+bool ui_home_style(int style)
+{
+    bool kept = home_launcher_set_style(style);
+    if(ui.screen && ui.page == HOME) paint_page();
+    return kept;
+}
+void ui_home_for_checks(bool cards)
+{
+    home_launcher_cards_only(cards);
+    if(ui.screen && ui.page == HOME) paint_page();
+}
+#endif
 void ui_language_changed(void)
 {
     if(!ui.screen) return;

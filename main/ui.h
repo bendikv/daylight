@@ -12,6 +12,12 @@ void ui_system_button(void);
 void ui_update_offer_reset(void);
 /* The language was changed from outside Settings: what is showing is built again. */
 void ui_language_changed(void);
+/* The owner's Home becomes HOME_SCENIC or HOME_CARDS (home_launcher.h) and is
+   drawn again when it is showing. False when the choice could not be kept. */
+bool ui_home_style(int style);
+/* The device's checks were written for the Home of cards: while this is on
+   they find it, whatever the owner chose. Display lock held. */
+void ui_home_for_checks(bool cards);
 /* Shows the lock screen when a PIN is set (lock.h): at start, when the display
    has turned itself off, from Quick controls. */
 void ui_lock(void);

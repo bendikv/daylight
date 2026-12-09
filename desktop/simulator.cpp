@@ -12,6 +12,7 @@ extern "C" {
 #include "wifi_service.h"
 #include "ble_service.h"
 #include "home_launcher.h"
+#include "home_scene.h"
 #include "app_icons.h"
 #include "keyboard.h"
 #include "lock.h"
@@ -94,6 +95,7 @@ void refresh()
     model.view.hour = seconds / 3600;
     model.view.minute = seconds / 60 % 60;
     model.view.second = seconds % 60;
+    model.view.day = static_cast<int32_t>(local_epoch() / 86400);
     model.view.uptime_seconds = (uint32_t)(now_ms / 1000);
     // The desktop has no internal heap to measure; show a steady, typical figure.
     model.view.heap_kb = 71;
@@ -2230,8 +2232,198 @@ void audit_write(const std::filesystem::path &directory)
     std::fclose(file);
 }
 
+// The scenic Home: the landscape with its sun and moon, the shelves after it,
+// and the choice between this Home and the cards.
+void at_time(int hour, int minute)
+{
+    clock_base = 20796LL * 86400 + hour * 3600 + minute * 60; // Wednesday 9 December 2026
+    clock_set_ms = now_ms;
+    step(40);
+    step(40);
+}
+void drag(int from_x, int to_x, int y)
+{
+    move_finger(from_x, y, 2);
+    for (int n = 1; n <= 8; ++n) move_finger(from_x + (to_x - from_x) * n / 8, y);
+    lift_finger(to_x, y);
+    for (int n = 0; n < 30; ++n) step(20);
+}
+void hold_finger(int x, int y, int milliseconds)
+{
+    touch(x, y, true);
+    for (int spent = 0; spent < milliseconds; spent += 20) step(20);
+    touch(x, y, false);
+    step(40);
+}
+void scenic_home_again()
+{
+    ui_check_launch(2);
+    ui_check_launch(1);
+    while (home_launcher_page()) drag(60, 260, 120);
+}
+void test_scenic_home(const std::filesystem::path &directory)
+{
+    ui_check_launch(2);
+    home_launcher_cards_only(false);
+    expect(home_launcher_style() == HOME_SCENIC, "A new device has the scenic Home");
+    ui_check_launch(1);
+    expect(home_launcher_scenic() && home_launcher_page() == 0, "Home opens on the landscape");
+    expect(!has_text(lv_screen_active(), "Daylight"), "The scenic Home has no wordmark");
+
+    // The sun crosses from left to right and the moon after it; the colours follow.
+    static const struct { int hour, minute; const char *name; } times[] = {{5, 40, "0540"}, {6, 30, "0630"}, {7, 30, "0730"}, {9, 41, "0941"}, {12, 0, "1200"},
+        {15, 0, "1500"}, {17, 0, "1700"}, {17, 50, "1750"}, {18, 30, "1830"}, {21, 0, "2100"}, {0, 0, "0000"}, {3, 0, "0300"}};
+    int before = -1, x = 0, y = 0, radius = 0;
+    for (const auto &time : times) {
+        at_time(time.hour, time.minute);
+        char clock[8];
+        std::snprintf(clock, sizeof(clock), "%02d:%02d", time.hour, time.minute);
+        expect_text(clock);
+        home_scene_light(&x, &y, &radius);
+        bool rises = time.hour == 18 || (time.hour == 6 && time.minute == 30); // the moon, then the sun, begins at the left again
+        expect(before < 0 || (rises ? x < before : x > before), "The light moves to the right through the day and the night");
+        before = x;
+        save_png(directory / (std::string("scenic-") + time.name + ".png"));
+    }
+    at_time(12, 0);
+    expect(home_scene_light(&x, &y, &radius) && x > 150 && x < 170 && y < 50, "The sun is highest at noon, in the middle");
+    expect_pixel(x, y + 6, 0x0A1238, "The time is dark where the sun stands behind it");
+    at_time(15, 0);
+    expect(home_scene_light(&x, &y, &radius) && x > 200, "The afternoon sun is past the time");
+    expect_pixel(x, y + 6, 0xFFEB58, "The sun is the kit's yellow");
+    at_time(0, 0);
+    expect_pixel(4, 150, 0x162048, "The night's mountains are dark");
+    at_time(9, 41);
+    char date[48];
+    home_launcher_date(&model.view, date, sizeof(date));
+    expect(std::string(date) == (russian_run ? "\xD0\xA1\xD0\xA0 9 \xD0\x94\xD0\x95\xD0\x9A" : "WED 9 DEC"), "The ninth of December 2026 is a Wednesday");
+    expect_text(date);
+    expect_pixel(4, 2, 0x162E94, "The day's sky begins deep blue");
+
+    // The lines on the sky open what they tell of, and the dock its five apps.
+    tap(100, 40);
+    expect_text("Set time");
+    scenic_home_again();
+    tap(100, 96);
+    expect_text("Focus timer");
+    scenic_home_again();
+    static const char *const docked[] = {"Focus timer", "Notes", "Tasks", "Daily alarm", "Files"};
+    for (int n = 0; n < 5; ++n) {
+        tap(40 + n * 60, 209);
+        for (int wait = 0; wait < 20 && !has_text(lv_screen_active(), docked[n]); ++wait) step(40);
+        expect_text(docked[n]);
+        scenic_home_again();
+    }
+    // The icons at the top right open the controls, which lead to the other apps in use.
+    tap(290, 12);
+    expect_text("Quick controls");
+    expect_text("Switch app");
+    press_system_key();
+    expect(!has_text(lv_layer_top(), "Quick controls") && home_launcher_scenic(), "The key closes the controls over the scenic Home");
+
+    // Nothing lies before the first page: it gives and goes back. The shelves follow it.
+    drag(60, 260, 120);
+    expect(home_launcher_page() == 0, "A stroke to the right on the first page stays there");
+    drag(260, 60, 120);
+    expect(home_launcher_page() == 1, "A stroke to the left reaches the first shelf");
+    expect_text("Search apps");
+    expect_text("Focus Timer");
+    expect_text("Settings");
+    expect_text(date);
+    expect(icons_drawn_true(lv_screen_active()) >= 8, "A shelf shows its icons at double size");
+    save_png(directory / "scenic-shelf-1.png");
+    tap(123, 134); // the second row's second app
+    expect_text("Calculator");
+    ui_check_launch(1);
+    expect(home_launcher_page() == 0, "Home is its first page again");
+    drag(260, 60, 120);
+    tap(160, 211);
+    for (int wait = 0; wait < 20 && !has_text(lv_screen_active(), "App Finder"); ++wait) step(40);
+    expect_text("App Finder");
+    ui_check_launch(1);
+    drag(260, 60, 120);
+    drag(260, 60, 120);
+    expect(home_launcher_page() == 2, "The second shelf");
+    expect_text("Stopwatch");
+    save_png(directory / "scenic-shelf-2.png");
+    drag(260, 60, 120);
+    drag(260, 60, 120);
+    expect(home_launcher_page() == 4, "The last shelf");
+    expect_text("Resource Monitor");
+    save_png(directory / "scenic-shelf-4.png");
+    drag(260, 60, 120);
+    expect(home_launcher_page() == 4, "Nothing lies after the last shelf");
+    move_finger(250, 120, 2);
+    for (int n = 1; n <= 6; ++n) move_finger(250 - n * 20, 120);
+    save_png(directory / "scenic-swipe-end.png");
+    lift_finger(130, 120);
+    for (int n = 0; n < 30; ++n) step(20);
+    drag(60, 260, 120);
+    expect(home_launcher_page() == 3, "And back");
+    // Half way between two pages both are on screen, and the icons at the top stay where they are.
+    move_finger(250, 120, 2);
+    for (int n = 1; n <= 4; ++n) move_finger(250 - n * 20, 120);
+    save_png(directory / "scenic-swipe.png");
+    for (int n = 3; n >= 0; --n) move_finger(250 - n * 20, 120);
+    lift_finger(250, 120);
+    for (int n = 0; n < 30; ++n) step(20);
+    expect(home_launcher_page() == 3, "A stroke taken back leaves the page");
+    while (home_launcher_page()) drag(60, 260, 120);
+
+    // The cat has a go at the sun: up, its claws in it, down again, and the marks stay a while.
+    at_time(15, 0);
+    expect(home_scene_light(&x, &y, &radius), "The afternoon sun is within reach");
+    expect(cat_do("sky"), "The cat goes for the sun");
+    bool marked = false;
+    for (int n = 0; n < 160 && cat_field("doing") == "sky"; ++n) {
+        step(125);
+        lv_refr_now(nullptr);
+        if (!marked && pixels[static_cast<size_t>(y - 5) * width + x - 3] == ink565(0x162E94)) {
+            marked = true;
+            save_png(directory / "scenic-cat-sun.png");
+            cat_ticks(7);
+            save_png(directory / "scenic-cat-marks.png");
+        }
+    }
+    expect(marked, "Its claws left marks on the sun");
+    expect(cat_field("doing") != "sky", "And it is down again");
+    cat_ticks(48);
+    lv_refr_now(nullptr);
+    expect(pixels[static_cast<size_t>(y - 5) * width + x - 3] != ink565(0x162E94), "The marks are gone in a few seconds");
+
+    // A finger held on a page asks which Home; the cards have the same question on their last page.
+    at_time(9, 41);
+    hold_finger(160, 130, 800);
+    expect_text("Home style");
+    expect_text("Scenic");
+    expect_text("Cards");
+    save_png(directory / "home-style.png");
+    tap(160, 157);
+    expect(home_launcher_style() == HOME_CARDS && !home_launcher_scenic(), "Cards chosen");
+    expect_text("Daylight");
+    drag(60, 260, 100); // round to the cards' last page
+    expect_text("Edit Home");
+    expect_text("Home style");
+    save_png(directory / "home-last-page.png");
+    tap(160, 127);
+    expect_text("Scenic");
+    tap(160, 221);
+    expect_text("Edit Home");
+    tap(160, 127);
+    tap(160, 98);
+    expect(home_launcher_style() == HOME_SCENIC && home_launcher_scenic() && home_launcher_page() == 0, "Scenic chosen again");
+    expect_text("09:41");
+    save_png(directory / "scenic-home.png");
+    home_launcher_cards_only(true);
+    ui_check_launch(2);
+    ui_check_launch(1);
+    expect_text("Daylight");
+    std::puts("Scenic Home: sun and moon through the day, lines, dock, shelves, page turns, the cat at the sun and the choice of style passed.");
+}
+
 void screenshots(const std::filesystem::path &directory)
 {
+    home_launcher_cards_only(true); // the journeys below were written for the cards
     char code[9];
     wf_phone_password(code, 17);
     expect(std::strcmp(code, "00000017") == 0, "Phone hotspot password must retain all eight digits");
@@ -2466,6 +2658,7 @@ void screenshots(const std::filesystem::path &directory)
     bluetooth_workflow(directory);
     test_media_browsers(directory);
     test_everyday_files_media();
+    test_scenic_home(directory);
     std::puts("Touch navigation, quick controls, app reordering, power states, day/night motion and idle checks passed.");
     audit_write(directory);
 }
