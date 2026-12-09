@@ -303,8 +303,8 @@ def main(argv=None):
     phone.add_argument("operation",choices=("start","status","stop"))
     levels = actions.add_parser("memo-level", help="Measure a saved WAV on the device and return only signal statistics")
     levels.add_argument("name", type=name_arg)
-    clock = actions.add_parser("sync-clock", help="Set the device clock to local time")
-    clock.add_argument("--time", type=time_arg, metavar="HH:MM", help="Set an explicit local time")
+    clock = actions.add_parser("sync-clock", help="Set the device clock to this computer's local date and time")
+    clock.add_argument("--time", type=time_arg, metavar="HH:MM", help="Set this time and leave the date as it is")
     shot = actions.add_parser("screenshot", help="Save what the display shows as a PNG, and optionally compare it")
     shot.add_argument("destination", type=Path, help="Output PNG path")
     shot.add_argument("--open", type=int, metavar="ID", help="Open this app first")
@@ -568,10 +568,18 @@ def main(argv=None):
                     raise DeviceError(f"Unexpected signal-level reply: {reply[:100]}")
                 print(reply[6:])
             elif args.action == "sync-clock":
-                hhmm = args.time or datetime.now().strftime("%H:%M")
-                if next(request(port, f"clock {hhmm}")) != "OK clock":
+                # Without --time the date goes too: Home shows it. Firmware from before that takes the time alone.
+                stamp = args.time or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                try:
+                    reply = next(request(port, f"clock {stamp}"))
+                except DeviceError as exc:
+                    if args.time or "commands:" not in str(exc):
+                        raise
+                    stamp = stamp[11:16]
+                    reply = next(request(port, f"clock {stamp}"))
+                if reply != "OK clock":
                     raise DeviceError("Clock update was not acknowledged.")
-                print(f"Device clock set to {hhmm}.")
+                print(f"Device clock set to {stamp}.")
             elif args.action == "list":
                 print("\n".join(recordings(port)) or "No recordings.")
             else:

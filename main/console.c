@@ -619,7 +619,20 @@ static void interpret_line(const char *line)
         int h = (line[6]-'0') * 10 + line[7]-'0';
         int m = (line[9]-'0') * 10 + line[10]-'0';
         if (h < 24 && m < 60) command(h, m); else puts("DL ERR invalid time");
-    } else if (*line) puts("DL ERR commands: status, clock HH:MM, audio-test, files, level NAME, get NAME");
+    } else if (strlen(line) == 25 && !strncmp(line, "clock ", 6)) {
+        /* With the date: clock YYYY-MM-DD HH:MM:SS, local time, 2000 to 2067. */
+        int year, month, day, h, m, s;
+        char end;
+        if (sscanf(line + 6, "%4d-%2d-%2d %2d:%2d:%2d%c", &year, &month, &day, &h, &m, &s, &end) != 6 || year < 2000 || year > 2067 ||
+            month < 1 || month > 12 || day < 1 || day > 31 || h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) {
+            puts("DL ERR invalid date or time");
+            return;
+        }
+        /* Days from the first of January 2000; every fourth year of these is a leap year. */
+        static const int before[] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+        int years = year - 2000, days = years * 365 + (years + 3) / 4 + before[month - 1] + (month > 2 && years % 4 == 0) + day - 1;
+        command(-4, days * 86400 + h * 3600 + m * 60 + s);
+    } else if (*line) puts("DL ERR commands: status, clock HH:MM, clock YYYY-MM-DD HH:MM:SS, audio-test, files, level NAME, get NAME");
 }
 
 static void run(void *unused)

@@ -34,7 +34,7 @@ Install Python 3 and PySerial. Substitute the CoreS3 serial port for PORT. On ma
 
 ```sh
 python3 tools/daylightctl.py --port PORT status
-python3 tools/daylightctl.py --port PORT sync-clock
+python3 tools/daylightctl.py --port PORT sync-clock            # the computer's date and time; --time HH:MM for the time alone
 python3 tools/daylightctl.py --port PORT list
 python3 tools/daylightctl.py --port PORT memo-level N0000001.WAV
 python3 tools/daylightctl.py --port PORT audio-test

@@ -66,6 +66,10 @@ class CompanionTest(unittest.TestCase):
                          ("status", "app=daylight\n"))
         self.assertEqual(self.run_cli(["sync-clock", "--time", "09:23"], b"DL OK clock\n")[0],
                          "clock 09:23")
+        # Without a time the date is sent as well.
+        command, said = self.run_cli(["sync-clock"], b"DL OK clock\n")
+        self.assertRegex(command, r"^clock 20\d\d-\d\d-\d\d \d\d:\d\d:\d\d$")
+        self.assertEqual(said, f"Device clock set to {command[6:]}.\n")
         self.assertEqual(self.run_cli(["list"], b"DL END files\r\n"), ("files", "No recordings.\n"))
         self.assertEqual(ctl.recordings(Port(b"DL FILE N0000002.WAV\nDL FILE N0000001.WAV\nDL END files\n")),
                          [NAME, "N0000002.WAV"])
@@ -359,6 +363,14 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(self.run_cli(["lang", "ru"], b"DL LANG ru\n"), (0, "lang ru", "LANG ru\n"))
         with self.assertRaises(SystemExit):
             self.run_cli(["lang"], b"DL ERR unknown\n")
+
+    def test_sync_clock_with_firmware_that_takes_the_time_alone(self):
+        code, command, said = self.run_cli(["sync-clock"], b"DL ERR commands: status, clock HH:MM, audio-test\n", b"DL OK clock\n")
+        self.assertEqual(code, 0)
+        self.assertRegex(command, r"^clock \d\d:\d\d$")
+        self.assertEqual(said, f"Device clock set to {command[6:]}.\n")
+        with self.assertRaises(SystemExit):
+            self.run_cli(["sync-clock"], b"DL ERR RTC write\n")
 
     def test_home_style_command(self):
         self.assertEqual(self.run_cli(["home-style"], b"DL HOME style=scenic\n"), (0, "home style", "HOME style=scenic\n"))

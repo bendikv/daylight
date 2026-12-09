@@ -141,6 +141,13 @@ static bool apply(input_t e, uint64_t now)
             puts(ok ? "DL OK clock" : "DL ERR RTC write");
             return ok;
         }
+        if (e.hour == -4) {
+            /* "clock YYYY-MM-DD HH:MM:SS": the date as well, in seconds since the first of January 2000. */
+            bool ok = board_set_rtc_epoch(946684800LL + e.minute);
+            update_clock(now, true);
+            puts(ok ? "DL OK clock" : "DL ERR RTC write");
+            return ok;
+        }
         if (e.hour == -2) {
             /* "awake", "awake on", "awake off": the Stay awake setting. */
             bool changed = e.minute >= 0 && model.view.plugged_awake != (e.minute == 1);
