@@ -346,7 +346,7 @@ static void activate(int id)
                 ui.dispatch(ACT_ALARM_EDIT);
             } else ui.dispatch(ACT_ALARM_TOGGLE);
             return;
-        case NAV_SYSTEM: ui_system_button(); return;
+        case NAV_SYSTEM: ui_system_controls(); return;
         case NAV_SWITCHER: open_drawer(); return;
 #if DAYLIGHT_STAGE >= 4
         case NAV_RADIO: resume_or_open(status_icons_app()); return;
@@ -452,7 +452,7 @@ static void hold_back(lv_event_t *event)
     if(!ui_touch_is_stationary(lv_event_get_current_target(event))) return;
     lv_indev_t *input = lv_indev_active();
     if(input) lv_indev_wait_release(input);
-    ui_system_button();
+    ui_system_controls();
 }
 
 static void clickable(lv_obj_t *obj, int id)
@@ -873,7 +873,7 @@ void ui_pin_sd_app(const char *id, const char *title, const char *hash)
 
 static void open_home_tile(uint8_t id)
 {
-    if (id==0) ui_system_button();
+    if (id==0) ui_system_controls();
     else if (id==1) activate(NAV_HOME);
     else resume_or_open(id);
 }
@@ -1875,7 +1875,9 @@ void ui_language_changed(void)
     paint_page();
 }
 
-void ui_system_button(void)
+/* Quick controls: opened, or from them Home. This is what the status icons
+   and Settings > System do, and what the side button does on Home. */
+void ui_system_controls(void)
 {
     lv_display_trigger_activity(NULL);
     if(ui.view.alarm_ringing || ui.alarm_overlay) return;
@@ -1902,6 +1904,41 @@ void ui_system_button(void)
         return;
     }
     open_controls();
+}
+/* The side button. On Home it is the way to the controls. Everywhere else,
+   and on the screens Home opens over itself (its editor, the choice of
+   style), it is Back: it says no to a question on the screen, puts the
+   keyboard away without keeping what was typed, closes the controls or the
+   switcher, or goes back a step. */
+void ui_system_button(void)
+{
+    lv_display_trigger_activity(NULL);
+    if(ui.view.alarm_ringing || ui.alarm_overlay) return;
+    if(lock_locked()) return;
+    bool home = ui.page == HOME;
+#if DAYLIGHT_STAGE >= 4
+    if(home && home_launcher_editing()) home = false;
+#endif
+    if(home) {
+        ui_system_controls();
+        return;
+    }
+    if(ui.offer_overlay) { /* the key answers Later */
+        activate(NAV_UPDATE_LATER);
+        return;
+    }
+    lv_obj_t **questions[] = {&ui.discard_overlay, &ui.power_overlay, &ui.delete_overlay};
+    for(unsigned n = 0; n < sizeof(questions) / sizeof(*questions); ++n)
+        if(*questions[n]) {
+            lv_obj_delete(*questions[n]);
+            *questions[n] = NULL;
+            return;
+        }
+    if(keyboard_is_open()) {
+        keyboard_close();
+        return;
+    }
+    activate(NAV_BACK);
 }
 
 static void alarm_alert(void)
@@ -2120,7 +2157,7 @@ static bool check_editor(bool with_controls)
        !check_tap(ui.digits[3]) || !check_tap(ui.digits[5]) || !check_tap(ui.digits[9]) ||
        strcmp(lv_label_get_text(ui.typed), "23:59") != 0) return false;
     if(with_controls) {
-        ui_system_button();
+        ui_system_controls();
         if(!ui.controls) return false;
         /* Back deletes its event target, so validate the resulting view. */
         check_tap(lv_obj_get_child(ui.controls, 0));

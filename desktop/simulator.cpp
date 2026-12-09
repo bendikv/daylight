@@ -436,7 +436,14 @@ void open_settings()
     tap_label("Settings");
 }
 
+// The way to Quick controls and, from them, Home: the status icons, and the side button on Home.
 void press_system_key()
+{
+    ui_system_controls();
+    step(40);
+}
+// The side button itself.
+void press_side_button()
 {
     ui_system_button();
     step(40);
@@ -2255,6 +2262,56 @@ void hold_finger(int x, int y, int milliseconds)
     touch(x, y, false);
     step(40);
 }
+// The side button: the way to the controls on Home, Back everywhere else.
+bool on_screen(const char *text) { return has_text(lv_screen_active(), text) || has_text(lv_layer_top(), text); }
+void test_side_button()
+{
+    ui_check_launch(1);
+    expect_text("Daylight");
+    press_side_button();
+    expect_text("Quick controls");
+    press_side_button();
+    expect(!on_screen("Quick controls"), "On Home a second press closes the controls");
+    expect_text("Daylight");
+    // In an app it goes back a step, and from the app's first page Home.
+    open_settings();
+    expect_text("Brightness");
+    tap_label("Cat");
+    expect_text("Name");
+    press_side_button();
+    expect(!on_screen("Quick controls"), "In an app the side button does not open the controls");
+    expect_text("Brightness");
+    // Controls opened from the app's own header are closed by it.
+    press_system_key();
+    expect_text("Quick controls");
+    press_side_button();
+    expect(!on_screen("Quick controls"), "Back closes the controls");
+    expect_text("Brightness");
+    // The keyboard is put away, and the page that asked for it stays.
+    tap_label("Cat");
+    tap_label("Name");
+    for (int wait = 0; wait < 10 && !keyboard_is_open(); ++wait) step(40);
+    expect(keyboard_is_open(), "The cat's name is typed on the keyboard");
+    press_side_button();
+    expect(!keyboard_is_open(), "The side button puts the keyboard away");
+    expect_text("Name");
+    press_side_button();
+    expect_text("Brightness");
+    press_side_button();
+    expect_text("Daylight");
+    expect(!on_screen("Quick controls"), "Home is reached without the controls");
+    // A screen Home opens over itself is left the same way.
+    if (!on_screen("Edit Home")) drag(60, 260, 100); // Settings was opened from Home's last page
+    expect_text("Edit Home");
+    tap_label("Home style");
+    expect_text("Scenic");
+    press_side_button();
+    expect_text("Edit Home");
+    expect(!on_screen("Quick controls"), "Back from the choice of Home");
+    ui_check_launch(1);
+    std::puts("Side button: controls on Home, Back in apps, over the controls, the keyboard and Home's own screens passed.");
+}
+
 void scenic_home_again()
 {
     ui_check_launch(2);
@@ -2678,6 +2735,7 @@ void screenshots(const std::filesystem::path &directory)
     bluetooth_workflow(directory);
     test_media_browsers(directory);
     test_everyday_files_media();
+    test_side_button();
     test_scenic_home(directory);
     std::puts("Touch navigation, quick controls, app reordering, power states, day/night motion and idle checks passed.");
     audit_write(directory);

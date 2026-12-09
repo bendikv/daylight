@@ -6,7 +6,10 @@
 /* Call while holding the display lock (or on the simulator's LVGL thread). */
 void ui_init(void (*dispatch)(action_t));
 void ui_render(const view_t *view);
+/* The side button: Quick controls on Home, Back everywhere else. */
 void ui_system_button(void);
+/* Quick controls: opens them, or from them goes Home. */
+void ui_system_controls(void);
 /* For the simulator's tests: the start is over again, so the next time Wi-Fi
    is joined the device looks for an update once more. */
 void ui_update_offer_reset(void);
