@@ -21,6 +21,8 @@ void home_launcher_leave(void);
 void home_launcher_first(void);
 void home_launcher_edit(void);
 bool home_launcher_back(void);
+/* True while Home is being edited. */
+bool home_launcher_editing(void);
 bool home_launcher_pin_guest(const char *id,const char *title,const char *hash);
 /* Times the repaints of this page dragged across the screen towards the next
    one, and leaves it showing. Display lock held, Home showing. */

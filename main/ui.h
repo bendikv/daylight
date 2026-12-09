@@ -7,6 +7,9 @@
 void ui_init(void (*dispatch)(action_t));
 void ui_render(const view_t *view);
 void ui_system_button(void);
+/* For the simulator's tests: the start is over again, so the next time Wi-Fi
+   is joined the device looks for an update once more. */
+void ui_update_offer_reset(void);
 /* The language was changed from outside Settings: what is showing is built again. */
 void ui_language_changed(void);
 /* Shows the lock screen when a PIN is set (lock.h): at start, when the display

@@ -1735,6 +1735,58 @@ void test_update(const std::filesystem::path &directory)
     expect(has_text(screen, "Up to date") && !has_text(screen, "Install"), "The same build is nothing new");
     save_png(directory / "settings-update-current.png");
 
+    // After a start: once Wi-Fi is joined the device looks by itself, and offers what it finds on Home.
+    netupdate_test_reset();
+    netupdate_test_identity("0.9.0", "de5c7090");
+    expect(netupdate_set_source("https://raw.githubusercontent.com/owner/daylight/updates/daylight-update.txt", why, sizeof(why)), "A source for the start");
+    lv_obj_t *top = lv_layer_top();
+    auto radio = [](int wifi, unsigned wait) { status_icons_pretend(wifi, wifi < 0 ? -1 : RADIO_BT_OFF); events_post(EVENT_WIFI); step(wait); };
+    finished = 0;
+    ui_update_offer_reset();
+    radio(RADIO_WIFI_STRONG, 40);
+    expect(job && !has_text(top, "Later"), "Joined to Wi-Fi after a start, the device looks for an update by itself");
+    run();
+    expect(!has_text(top, "Later") && has_text(screen, "Check"), "Away from Home the offer waits");
+    press_system_key();
+    press_system_key();
+    step(1100);
+    expect(has_text(screen, "Daylight") && has_text(top, "Update to 0.9.1?") && has_text(top, "68 KB, then a restart") && has_text(top, "Later") &&
+           has_text(top, "Update now"), "On Home it offers the newer release");
+    save_png(directory / "update-offer.png");
+    tap(90, 167);
+    expect(!has_text(top, "Later") && has_text(screen, "Daylight") && !job, "Later leaves Home as it was");
+    radio(RADIO_WIFI_OFF, 40);
+    radio(RADIO_WIFI_STRONG, 1100);
+    expect(!job && !has_text(top, "Later"), "It looks once a start");
+    netupdate_test_reset();
+    netupdate_test_identity("0.9.0", "de5c7090");
+    expect(netupdate_set_source("https://raw.githubusercontent.com/owner/daylight/updates/daylight-update.txt", why, sizeof(why)), "A source for another start");
+    ui_update_offer_reset();
+    radio(RADIO_WIFI_OFF, 40);
+    radio(RADIO_WIFI_STRONG, 40);
+    run();
+    step(1100);
+    expect(has_text(top, "Update now"), "After another start it offers again");
+    auto before_update = last_action;
+    tap(227, 167);
+    expect(job && !has_text(top, "Later") && has_text(screen, "Downloading 0%"), "Update now starts the download and shows the Update page");
+    run();
+    expect(finished == 1 && last_action == ACT_REBOOT && last_action != before_update, "The new firmware starts once it has arrived");
+    // A release that is not newer, or a check that fails, says nothing.
+    netupdate_test_reset();
+    netupdate_test_identity("0.9.1", "a1b2c3d4");
+    expect(netupdate_set_source("https://raw.githubusercontent.com/owner/daylight/updates/daylight-update.txt", why, sizeof(why)), "A source again");
+    press_system_key();
+    press_system_key();
+    ui_update_offer_reset();
+    radio(RADIO_WIFI_OFF, 40);
+    radio(RADIO_WIFI_STRONG, 40);
+    run();
+    step(1100);
+    expect(!has_text(top, "Later") && has_text(screen, "Daylight"), "With nothing newer the start says nothing");
+    radio(-1, 40);
+    ui_update_offer_reset();
+
     netupdate_test_reset();
     netupdate_test_port(nullptr);
     netupdate_test_key(nullptr);

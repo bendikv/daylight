@@ -54,7 +54,7 @@ enum {
     NAV_RECENT, NAV_RECENT_FIRST, NAV_RECENT_LAST = NAV_RECENT_FIRST + 3, NAV_DIGIT_0, NAV_CLOCK_SYNC = NAV_DIGIT_0 + 10, NAV_BRIGHT_LEVELS, NAV_BRIGHT_CANCEL, NAV_BRIGHT_20,
     NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO, NAV_PIN, NAV_LOCK,
     NAV_LANGUAGE, NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME,
-    NAV_UPDATE, NAV_UPDATE_CHECK, NAV_UPDATE_INSTALL, NAV_UPDATE_CANCEL
+    NAV_UPDATE, NAV_UPDATE_CHECK, NAV_UPDATE_INSTALL, NAV_UPDATE_CANCEL, NAV_UPDATE_LATER, NAV_UPDATE_NOW
 };
 
 /* The pages the shell draws itself, by Library number. Every other app
@@ -94,6 +94,9 @@ static struct {
     bool loaded, awaiting_clock_save, power_wide;
     bool cat_page; /* Settings is showing its Cat page */
     bool update_page; /* or its Update page */
+    int offer;        /* the update looked for at start: one of OFFER_... */
+    lv_obj_t *offer_overlay;
+    bool restart_when_ready; /* Update now was chosen: the new firmware starts once it has arrived */
     int update_state;
     lv_obj_t *update_title, *update_detail, *update_bar, *awake_value;
     bool lamps; /* the Settings tiles show On and Off as a lamp: the words have no room */
@@ -119,6 +122,7 @@ static void time_pad_values(void);
 static bool valid_digit(unsigned digit);
 static bool back_in_program(void);
 static void render_values(void);
+enum { OFFER_WAITS, OFFER_ASKED, OFFER_FOUND, OFFER_OVER };
 static void confirm_delete(void);
 static void brightness_levels(void);
 static void confirm_power(action_t action);
@@ -293,6 +297,22 @@ static void activate(int id)
             netupdate_install(ui.view.power.source != POWER_BATTERY || ui.view.power.battery_pct >= 30);
             return;
         case NAV_UPDATE_CANCEL: netupdate_cancel(); return;
+        case NAV_UPDATE_LATER:
+        case NAV_UPDATE_NOW:
+            if(!ui.offer_overlay) return;
+            lv_obj_delete(ui.offer_overlay);
+            ui.offer_overlay = NULL;
+            ui.offer = OFFER_OVER;
+            if(id == NAV_UPDATE_LATER) return;
+            /* The Update page shows how it goes, and why not if it does not start. */
+            ui.restart_when_ready = netupdate_install(ui.view.power.source != POWER_BATTERY || ui.view.power.battery_pct >= 30);
+            close_drawer();
+            close_controls();
+            ui.app_origin = HOME;
+            ui.page = SETTINGS;
+            ui.cat_page = false;
+            ui.update_page = true;
+            break;
         case NAV_CAT_ON: cat_set_enabled(!cat_enabled()); break;
         case NAV_CAT_NEEDS: cat_set_needs_attention(!cat_needs_attention()); break;
         case NAV_CAT_SOUNDS: cat_set_volume((cat_volume_t)((cat_volume() + 1) % (CAT_NORMAL + 1))); break;
@@ -1063,11 +1083,74 @@ static void update_settings(void)
     else if(busy) button(ui.screen, 164, 193, 144, 39, KIT_PANEL, KIT_PAPER, tr("Cancel"), NAV_UPDATE_CANCEL, NULL);
     else if(v.state == NU_READY) button(ui.screen, 164, 193, 144, 39, KIT_ROYAL, KIT_PAPER, tr("Restart"), NAV_RESTART, NULL);
 }
+/* ---- an update found at start ----
+   Once after each start, when Wi-Fi is first joined and a source is set, the
+   device asks the source by itself. A newer release is offered on Home, when
+   nothing else is in the way: Later leaves it for Settings > Update, Update
+   now fetches it and starts it. A check that fails says nothing. */
+static void look_for_update(void)
+{
+    if(ui.offer != OFFER_WAITS) return;
+    nu_view_t v;
+    netupdate_view(&v);
+    ui.offer = v.source_set && v.state == NU_IDLE && !netupdate_busy() && netupdate_check() ? OFFER_ASKED : OFFER_OVER;
+}
+static void offer_update(void)
+{
+    if(ui.offer != OFFER_FOUND || ui.offer_overlay || ui.page != HOME || ui.controls || ui.drawer) return;
+    if(ui.alarm_overlay || ui.view.alarm_ringing || ui.power_overlay || ui.discard_overlay || ui.delete_overlay) return;
+    if(keyboard_is_open() || lock_locked()) return;
+#if DAYLIGHT_STAGE >= 4
+    if(home_launcher_editing()) return;
+#endif
+    nu_view_t v;
+    netupdate_view(&v);
+    if(v.state != NU_AVAILABLE) { /* someone looked again meanwhile */
+        ui.offer = OFFER_OVER;
+        return;
+    }
+    char line[96];
+    ui_cancel_touch();
+    ui.offer_overlay = box(lv_layer_top(), 0, 0, 320, 240, KIT_INK, 0);
+    lv_obj_set_style_bg_opa(ui.offer_overlay, LV_OPA_90, 0);
+    lv_obj_add_flag(ui.offer_overlay, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *panel = box(ui.offer_overlay, 15, 37, 290, 166, KIT_PANEL, 12);
+    label(panel, 14, 14, tr("UPDATE OVER WI-FI"), small_font, KIT_SKY);
+    if(strcmp(v.offer.version, v.version)) snprintf(line, sizeof(line), tr("Update to %s?"), v.offer.version);
+    else snprintf(line, sizeof(line), "%s", tr("Install the new build?"));
+    label(panel, 13, 36, line, title_font, KIT_PAPER);
+    snprintf(line, sizeof(line), tr("%lu KB, then a restart"), (unsigned long)(v.offer.size / 1024));
+    label(panel, 14, 74, line, body_font, KIT_MUTED);
+    button(panel, 12, 108, 127, 44, KIT_RAISED, KIT_PAPER, tr("Later"), NAV_UPDATE_LATER, NULL);
+    button(panel, 147, 108, 131, 44, KIT_ROYAL, KIT_PAPER, tr("Update now"), NAV_UPDATE_NOW, NULL);
+}
+void ui_update_offer_reset(void)
+{
+    if(ui.offer_overlay) lv_obj_delete(ui.offer_overlay);
+    ui.offer_overlay = NULL;
+    ui.offer = OFFER_WAITS;
+    ui.restart_when_ready = false;
+}
+
 /* The update moved on: the page follows, without waiting to be asked. */
 static void update_changed(unsigned which, void *user)
 {
     (void)which;
     (void)user;
+    if(ui.offer == OFFER_ASKED || ui.restart_when_ready) {
+        nu_view_t now;
+        netupdate_view(&now);
+        if(ui.offer == OFFER_ASKED && now.state != NU_CHECKING) {
+            ui.offer = now.state == NU_AVAILABLE ? OFFER_FOUND : OFFER_OVER;
+            offer_update();
+        }
+        if(ui.restart_when_ready && (ui.page != SETTINGS || !ui.update_page)) ui.restart_when_ready = false; /* they went elsewhere */
+        else if(ui.restart_when_ready && now.state == NU_READY) {
+            ui.restart_when_ready = false;
+            ui.dispatch(ACT_REBOOT);
+            return;
+        } else if(ui.restart_when_ready && now.state != NU_DOWNLOADING) ui.restart_when_ready = false;
+    }
     if(ui.page != SETTINGS || !ui.update_page || ui.controls) return;
     nu_view_t v;
     netupdate_view(&v);
@@ -1670,6 +1753,10 @@ void ui_system_button(void)
         lv_obj_delete(ui.delete_overlay);
         ui.delete_overlay = NULL;
     }
+    if(ui.offer_overlay) { /* the key answers Later */
+        activate(NAV_UPDATE_LATER);
+        return;
+    }
     if(ui.controls) {
         activate(NAV_HOME);
         return;
@@ -1722,6 +1809,7 @@ static void radios_changed(unsigned which, void *user)
     bool was_joined = before.wifi >= RADIO_WIFI_WEAK && before.wifi <= RADIO_WIFI_STRONG;
     bool linked = now.bluetooth == RADIO_BT_LINKED, was_linked = before.bluetooth == RADIO_BT_LINKED;
     before = now;
+    if(joined) look_for_update();
     unsigned showing = ui.page == PROGRAM ? ui.active_id : 0;
     if(joined != was_joined && showing != 71) toast_show(joined ? TOAST_NOTE : TOAST_WARN, joined ? tr("Wi-Fi connected") : tr("Wi-Fi disconnected"));
     if(linked != was_linked && showing != 73)
@@ -1767,7 +1855,7 @@ static void battery_news(int percent, bool charging)
 enum { EDGE_MARK_W = 24, EDGE_MARK_H = 46 };
 static bool edge_begin(void)
 {
-    if(ui.alarm_overlay || ui.view.alarm_ringing || ui.power_overlay || ui.discard_overlay || ui.delete_overlay) return false;
+    if(ui.alarm_overlay || ui.view.alarm_ringing || ui.power_overlay || ui.discard_overlay || ui.delete_overlay || ui.offer_overlay) return false;
     if(keyboard_is_open() || lock_locked()) return false;
     /* On Home there is nowhere to go back to, unless something lies over it. */
     return ui.drawer || ui.controls || ui.page != HOME;
@@ -1842,7 +1930,8 @@ void ui_render(const view_t *view)
     cat_world(&(cat_world_t){.uptime_s = view->uptime_seconds, .clock_valid = view->clock_valid, .hour = view->hour, .minute = view->minute,
                              .focus = view->focus_state == FOCUS_RUNNING, .alarm = view->alarm_ringing,
                              .audio = view->memo_state != MEMO_IDLE});
-    if(ui.page != HOME || !ui.glint || ui.controls || ui.drawer || ui.alarm_overlay || ui.delete_overlay) return;
+    offer_update();
+    if(ui.page != HOME || !ui.glint || ui.controls || ui.drawer || ui.alarm_overlay || ui.delete_overlay || ui.offer_overlay) return;
     uint32_t idle = lv_display_get_inactive_time(NULL);
     bool external = view->power.source == POWER_USB || view->power.source == POWER_EXTERNAL;
     bool dims = standby_dims(ui.view.auto_dim, ui.view.plugged_awake, external);

@@ -516,6 +516,7 @@ void home_launcher_edit(void)
     if(home.page>=home.saved.pages)home.page=home.near<home.saved.pages?home.near:0;
     home.draft=home.saved;home.origin=home.page;home.mode=EDIT;home.selected=-1;home.message[0]=0;repaint();
 }
+bool home_launcher_editing(void) { return home.mode != VIEW; }
 bool home_launcher_back(void)
 {
     switch(home.mode) {

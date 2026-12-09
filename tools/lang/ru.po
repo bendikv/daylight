@@ -4822,6 +4822,30 @@ msgid "Restart"
 msgstr "Перезапуск"
 
 #: main/ui.c
+msgid "UPDATE OVER WI-FI"
+msgstr "ОБНОВЛЕНИЕ ПО WI-FI"
+
+#: main/ui.c
+msgid "Update to %s?"
+msgstr "Обновить до %s?"
+
+#: main/ui.c
+msgid "Install the new build?"
+msgstr "Обновить сборку?"
+
+#: main/ui.c
+msgid "%lu KB, then a restart"
+msgstr "%lu КБ, затем перезапуск"
+
+#: main/ui.c
+msgid "Later"
+msgstr "Позже"
+
+#: main/ui.c
+msgid "Update now"
+msgstr "Обновить"
+
+#: main/ui.c
 msgid "PICK LEVEL >"
 msgstr "ВЫБРАТЬ >"
 

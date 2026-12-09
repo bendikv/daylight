@@ -18,8 +18,10 @@ extern "C" {
    when it is the image that was signed. From there main/update.h applies:
    the first start is a trial, and a start that fails goes back.
 
-   So where the files are kept need not be trusted, only the key. Nothing is
-   fetched without being asked; the address may be plain HTTP on a home
+   So where the files are kept need not be trusted, only the key. The shell
+   asks for the description once after each start, when Wi-Fi is first
+   joined, and offers a newer release on Home; an image is fetched only when
+   someone says so. The address may be plain HTTP on a home
    network. A token, when one is set, is sent as "Authorization: Bearer" only
    over HTTPS and only to the host of the address that was set, never to a
    host a redirection or the description leads to. A release older than the

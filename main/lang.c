@@ -107,8 +107,10 @@ bool lang_contains(const char *text, const char *part)
 
 bool lang_selftest(char *message, size_t capacity)
 {
-#define FAIL(text) return snprintf(message, capacity, "%s", text), atomic_store(&chosen, before), false
+#define FAIL(text) return snprintf(message, capacity, "%s", text), atomic_store(&chosen, before), missing = told, false
     int before = atomic_load(&chosen);
+    void (*told)(const char *) = missing; /* the test asks for a text nobody translated: no news */
+    missing = NULL;
     for (unsigned n = 1; n < lang_ru_line_count; ++n)
         if (strcmp(lang_ru_lines[n - 1].english, lang_ru_lines[n].english) >= 0) FAIL("The Russian texts are out of order");
     for (unsigned n = 1; n < lang_ru_count_count; ++n)
@@ -132,6 +134,7 @@ bool lang_selftest(char *message, size_t capacity)
         lang_contains("Список", "покуп") || !lang_contains("Read me.txt", "ME.T") || !lang_starts("Заметки", "зам") || lang_starts("Заметки", "мет") ||
         !lang_contains("x", ""))
         FAIL("Letters without regard to case");
+    missing = told;
     snprintf(message, capacity, "lang texts=%u counts=%u", lang_ru_line_count, lang_ru_count_count);
     return true;
 #undef FAIL
