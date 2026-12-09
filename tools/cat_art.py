@@ -262,6 +262,72 @@ frame('leap', [
     "",
 ])
 patch('bow_b', 'bow', {5: (0, ".##."), 6: (0, "#oo#.")})
+# ---------------------------------------------------------------- seen from behind, at the sun or the moon
+# Its back to you, front paws up either side of its head. The tips of its ears are the top row.
+SHOULDERS = [
+    "..#oo##oooooo##oo#..",
+    "...#oooooooooooo#...",
+    "....##oooooooo##....",
+    ".....#oooooooo#.....",
+    ".....#oooooooo#.....",
+]
+HIND = [
+    ".....#oooooooo#.....",
+    "....#oooooooooo#....",
+    "....#ooo####ooo#....",
+    "....#ooo#oo#ooo#....",
+    "....#oo##oo##oo#....",
+    "....#####oo#####....",
+    ".......#oo#.........",
+    ".......###..........",
+]
+# hanging: both paws level
+frame('back_hang', [
+    ".......#....#.......",
+    "...#..#e#..#e#..#...",
+    "..#o#.#oo##oo#.#o#..",
+] + SHOULDERS + HIND)
+# climbing: one paw reaches up, then the other
+frame('back_hang_a', [
+    "...#...#....#.......",
+    "..#o#.#e#..#e#......",
+    "..#o#.#oo##oo#.##...",
+] + SHOULDERS + HIND)
+frame('back_hang_b', [
+    ".......#....#...#...",
+    "......#e#..#e#.#o#..",
+    "...##.#oo##oo#.#o#..",
+] + SHOULDERS + HIND)
+# going up: both paws reaching, legs straight behind it, and the air it leaves
+frame('back_jump', [
+    "...#...#....#...#...",
+    "..#o#.#e#..#e#.#o#..",
+    "..#o#.#oo##oo#.#o#..",
+] + SHOULDERS[:4] + [
+    ".....#oo####oo#.....",
+    ".....#oo#oo#oo#.....",
+    ".....####oo####.....",
+    ".........##.........",
+    "",
+    "",
+    "......o..oo..o......",
+    ".......o.oo.o.......",
+])
+# sliding off: paws dragging, hind legs spread
+frame('back_slide', [
+    ".......#....#.......",
+    "...#..#e#..#e#..#...",
+    "..#o#.#oo##oo#.#o#..",
+] + SHOULDERS + [
+    ".....#oooooooo#.....",
+    "....#ooo####ooo#....",
+    "...#oooo#oo#oooo#...",
+    "..#ooo###oo###ooo#..",
+    "..#oo#..#oo#..#oo#..",
+    "..####..#oo#..####..",
+    "........#oo#........",
+    ".........##.........",
+])
 # a front paw swats, seen from the side
 patch('pat_a', 'stand', {12: (17, "oo#"), 13: (14, "######"), 14: (14, "#....."), 15: (11, "####.....")})
 patch('pat_b', 'stand', {13: (14, "#ooo##"), 14: (14, "##ooo#"), 15: (11, "####.###.")})
@@ -293,7 +359,7 @@ SYMBOLS = ".#o-ysdnte"
 ORDER = ['sit', 'sit_a', 'sit_b', 'sit_c', 'sit_d', 'sit_blink', 'sit_happy', 'sit_shut', 'sit_wide', 'sit_meow',
          'stand', 'walk_a', 'walk_b', 'rub_a', 'rub_b', 'eat_a', 'eat_b', 'squat', 'squat_b', 'claws_a', 'claws_b',
          'tummy_a', 'tummy_b', 'wash_a', 'wash_b', 'wash_c', 'sleep_a', 'sleep_b', 'bow', 'bow_b', 'leap',
-         'pat_a', 'pat_b', 'caught', 'sneeze_a', 'sneeze_b', 'flat']
+         'pat_a', 'pat_b', 'caught', 'sneeze_a', 'sneeze_b', 'flat', 'back_jump', 'back_hang', 'back_hang_a', 'back_hang_b', 'back_slide']
 
 
 def packed(rows):
