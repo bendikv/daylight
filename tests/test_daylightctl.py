@@ -354,6 +354,12 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(self.run_cli(["awake", "on"], b"DL AWAKE setting=1 auto_dim=1 plugged=1 dims=0\n"),
                          (0, "awake on", "AWAKE setting=1 auto_dim=1 plugged=1 dims=0\n"))
 
+    def test_lang_command(self):
+        self.assertEqual(self.run_cli(["lang"], b"DL LANG en\n"), (0, "lang", "LANG en\n"))
+        self.assertEqual(self.run_cli(["lang", "ru"], b"DL LANG ru\n"), (0, "lang ru", "LANG ru\n"))
+        with self.assertRaises(SystemExit):
+            self.run_cli(["lang"], b"DL ERR unknown\n")
+
     def test_pmu_command(self):
         self.assertEqual(self.run_cli(["pmu"], b"DL PMU 69=05 pin0 driven=0 low=0/10000 edges=0\n"),
                          (0, "pmu", "PMU 69=05 pin0 driven=0 low=0/10000 edges=0\n"))

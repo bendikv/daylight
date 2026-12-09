@@ -294,7 +294,7 @@ def main(argv=None):
     actions.add_parser("status", help="Show live device status")
     actions.add_parser("audio-test", help="Check the speaker acoustically using two tones and the onboard mic")
     checks = actions.add_parser("check", help="Run a device qualification check")
-    checks.add_argument("stage", choices=("card","sd","sd-files","files","wifi","radio","guest","programs","launcher","network","core","journeys","home","sd-pin","ble","keyboard","statusbar","system","lock","cat","netupdate"))
+    checks.add_argument("stage", choices=("card","sd","sd-files","files","wifi","radio","guest","programs","launcher","network","core","journeys","home","sd-pin","ble","keyboard","statusbar","system","lock","cat","netupdate","lang"))
     checks.add_argument("hold", nargs="?", choices=("hold",), help="With lock: leave the device locked with the check's PIN, 2580, until unlock or restart")
     bluetooth=actions.add_parser("ble",help="Drive Bluetooth: on, off, scan, near, connect N, tree, read N, show, status ...")
     bluetooth.add_argument("words",nargs="+")
@@ -338,6 +338,8 @@ def main(argv=None):
                                      "'reinstall' fetches the release again although it is the one running")
     wifi_update.add_argument("words", nargs="*")
     wifi_update.add_argument("--token-file", type=Path, help="With token: read it from this file instead of asking")
+    language = actions.add_parser("lang", help="Show or set Settings > Language: en (English) or ru (Russian)")
+    language.add_argument("language", nargs="?", choices=["en", "ru"])
     awake = actions.add_parser("awake", help="Show or set Settings > Stay awake (the display stays lit while USB is connected)")
     awake.add_argument("state", nargs="?", choices=["on", "off"])
     actions.add_parser("pmu", help="Read the power chip's status registers and what pin 0 (audio clock, green light) is doing")
@@ -497,6 +499,11 @@ def main(argv=None):
                 print(next(request(port, "notice " + text)))
             elif args.action == "netupdate":
                 print(netupdate(port, args.words, args.token_file))
+            elif args.action == "lang":
+                reply = next(request(port, "lang " + args.language if args.language else "lang"))
+                if reply not in ("LANG en", "LANG ru"):
+                    raise DeviceError("Unexpected lang reply.")
+                print(reply)
             elif args.action == "awake":
                 reply = next(request(port, "awake " + args.state if args.state else "awake"))
                 if not reply.startswith("AWAKE "):
