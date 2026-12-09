@@ -232,6 +232,30 @@ static const void *rasterize(lv_font_glyph_dsc_t *dsc, lv_draw_buf_t *draw_buf)
     return draw_buf;
 }
 
+int pixel_font_plot(const char *text, int scale_x, int scale_y, void (*dot)(int x, int y, int w, int h, void *context), void *context)
+{
+    const uint8_t *raw = (const uint8_t *)text;
+    size_t left = strlen(text);
+    int x = 0;
+    while (left) {
+        uint32_t code = '?';
+        size_t took = pixel_font_next(raw, left, &code);
+        if (!took) took = 1, code = '?';
+        raw += took;
+        left -= took;
+        int index = number_of(code);
+        if (index < 0) index = '?' - ' ';
+        const glyph_t *glyph = glyph_at((unsigned)index);
+        int width = glyph->width & WIDTH;
+        bool drop = glyph->width & DROP || (code < 127 && strchr("gjpqy", (int)code));
+        for (int row = 0; row < 7; ++row)
+            for (int col = 0; col < width; ++col)
+                if (glyph->rows[row] & (1u << (width - col - 1))) dot(x + col * scale_x, (row + drop) * scale_y, scale_x, scale_y, context);
+        x += (width + 1) * scale_x;
+    }
+    return x;
+}
+
 #define PIXEL_FONT(scale, height, baseline) { \
     .get_glyph_dsc = describe, .get_glyph_bitmap = rasterize, \
     .dsc = &(scale), .line_height = (height), .base_line = (baseline) \
