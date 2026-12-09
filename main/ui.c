@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "standby.h"
+#include "lang.h"
 #include "cat.h"
 #include "netupdate.h"
 #include "lock.h"
@@ -52,7 +53,7 @@ enum {
     NAV_TIME_CANCEL, NAV_TIME_APPLY, NAV_TIME_DELETE, NAV_KEEP_EDITS, NAV_DISCARD_EDITS,
     NAV_RECENT, NAV_RECENT_FIRST, NAV_RECENT_LAST = NAV_RECENT_FIRST + 3, NAV_DIGIT_0, NAV_CLOCK_SYNC = NAV_DIGIT_0 + 10, NAV_BRIGHT_LEVELS, NAV_BRIGHT_CANCEL, NAV_BRIGHT_20,
     NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO, NAV_PIN, NAV_LOCK,
-    NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME,
+    NAV_LANGUAGE, NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME,
     NAV_UPDATE, NAV_UPDATE_CHECK, NAV_UPDATE_INSTALL, NAV_UPDATE_CANCEL
 };
 
@@ -95,6 +96,7 @@ static struct {
     bool update_page; /* or its Update page */
     int update_state;
     lv_obj_t *update_title, *update_detail, *update_bar, *awake_value;
+    bool lamps; /* the Settings tiles show On and Off as a lamp: the words have no room */
     uint32_t focus_reset_tick;
     bool reset_armed, time_edited;
     int discard_route;
@@ -154,6 +156,40 @@ static lv_obj_t *centred(lv_obj_t *parent, const char *text, const lv_font_t *fo
 static void text_if_changed(lv_obj_t *obj, const char *text)
 {
     if(strcmp(lv_label_get_text(obj), text) != 0) lv_label_set_text(obj, text);
+}
+
+static int text_wide(const char *text, const lv_font_t *font)
+{
+    lv_point_t size;
+    lv_text_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return size.x;
+}
+
+/* The On or Off of a Settings tile, at its top right. It is the word where
+   every such tile has room for the word beside its name; where one has not,
+   as in Russian, each shows a lamp instead: lit for On, hollow for Off. */
+static lv_obj_t *on_off(lv_obj_t *tile, bool on)
+{
+    if(!ui.lamps) {
+        lv_obj_t *word = label(tile, 0, 0, on ? tr("On") : tr("Off"), body_font, KIT_SKY);
+        lv_obj_align(word, LV_ALIGN_TOP_RIGHT, -10, 3);
+        return word;
+    }
+    lv_obj_t *lamp = box(tile, 0, 0, 10, 10, KIT_SKY, 0);
+    lv_obj_align(lamp, LV_ALIGN_TOP_RIGHT, -8, 7);
+    box(lamp, 2, 2, 6, 6, on ? KIT_SKY : KIT_PANEL, 0);
+    return lamp;
+}
+static void on_off_set(lv_obj_t *mark, bool on)
+{
+    if(!mark) return;
+    if(lv_obj_check_type(mark, &lv_label_class)) {
+        text_if_changed(mark, on ? tr("On") : tr("Off"));
+        return;
+    }
+    lv_obj_t *core = lv_obj_get_child(mark, 0);
+    lv_color_t ink = lv_color_hex(on ? KIT_SKY : KIT_PANEL);
+    if(core && !lv_color_eq(lv_obj_get_style_bg_color(core, LV_PART_MAIN), ink)) lv_obj_set_style_bg_color(core, ink, 0);
 }
 
 static void activate(int id)
@@ -247,6 +283,10 @@ static void activate(int id)
         case NAV_BRIGHT_LEVELS: brightness_levels(); return;
         case NAV_PIN: ask_pin(); return;
         case NAV_CAT: ui.cat_page = true; break;
+        case NAV_LANGUAGE:
+            lang_set(lang() == LANG_RUSSIAN ? LANG_ENGLISH : LANG_RUSSIAN);
+            keyboard_letters(lang() == LANG_RUSSIAN);
+            break;
         case NAV_UPDATE: ui.update_page = true; break;
         case NAV_UPDATE_CHECK: netupdate_check(); return;
         case NAV_UPDATE_INSTALL:
@@ -653,7 +693,7 @@ static void classic_home(lv_obj_t *page)
     }
     lv_obj_t *hero = box(page, 12, 2, 296, 84, KIT_ROYAL, 1);
     clickable(hero, NAV_CLOCK);
-    ui.tag = label(hero, 13, 13, "LOCAL TIME", small_font, KIT_PAPER);
+    ui.tag = label(hero, 13, 13, tr("LOCAL TIME"), small_font, KIT_PAPER);
     lv_obj_set_style_text_letter_space(ui.tag, 2, 0);
     ui.value = label(hero, 11, 32, "", value_font, KIT_PAPER);
     ui.art = art(hero, 172, 8, 120, 74, ART_HORIZON);
@@ -671,8 +711,8 @@ static void classic_home(lv_obj_t *page)
        arrow drawn in its middle: a letter sits off-centre in its own box. */
     lv_obj_t *arrow = box(suggestion, 262, 6, 28, 26, KIT_YELLOW, 0);
     lv_obj_add_event_cb(arrow, draw_art, LV_EVENT_DRAW_MAIN, (void *)(intptr_t)ART_CHEVRON);
-    button(page, 12, 134, 144, 36, KIT_DEEP, KIT_PAPER, "Focus timer", NAV_FOCUS, NULL);
-    button(page, 164, 134, 144, 36, KIT_DEEP, KIT_PAPER, "Voice notes", NAV_NOTES, NULL);
+    button(page, 12, 134, 144, 36, KIT_DEEP, KIT_PAPER, tr("Focus timer"), NAV_FOCUS, NULL);
+    button(page, 164, 134, 144, 36, KIT_DEEP, KIT_PAPER, tr("Voice notes"), NAV_NOTES, NULL);
     ui.artwork_state = -1;
     if(ui.loaded) home_values();
     /* The cat lives on this page, in front of everything on it (cat.h). */
@@ -712,7 +752,7 @@ static void home_page(void)
 
 static void focus_page(void)
 {
-    page_header(ui.screen, (header_t){.title = "Focus timer", .clock = true});
+    page_header(ui.screen, (header_t){.title = tr("Focus timer"), .clock = true});
     lv_obj_t *hero = box(ui.screen, 12, 44, 296, 89, KIT_ROYAL, 1);
     ui.tag = label(hero, 13, 7, "", small_font, KIT_MUTED);
     ui.extra = label(hero, 13, 22, "", small_font, KIT_YELLOW);
@@ -720,7 +760,7 @@ static void focus_page(void)
     ui.value = label(hero, 10, 33, "", value_font, KIT_PAPER);
     ui.art = art(hero, 208, 5, 78, 78, ART_TIMER);
     const int ids[] = {ACT_PRESET_5, ACT_PRESET_25, ACT_PRESET_50};
-    const char *const names[] = {"5 min", "25 min", "50 min"};
+    const char *const names[] = {tr("5 min"), tr("25 min"), tr("50 min")};
     for(int i = 0; i < 3; ++i) {
         ui.presets[i] = button(ui.screen, 12 + 101*i, 140, 94, 37, KIT_PANEL, KIT_PAPER, names[i], ids[i], NULL);
         lv_obj_set_style_bg_color(ui.presets[i], colour(KIT_DEEP), LV_STATE_CHECKED);
@@ -733,18 +773,18 @@ static void focus_page(void)
         lv_obj_set_style_border_width(ui.presets[i], 2, LV_STATE_CHECKED | LV_STATE_DISABLED);
     }
     ui.primary = button(ui.screen, 12, 187, 195, 44, KIT_PAPER, KIT_INK, "", ACT_FOCUS_TOGGLE, &ui.primary_text);
-    ui.alternate = button(ui.screen, 215, 187, 93, 44, KIT_RAISED, KIT_PAPER, "Reset", ACT_FOCUS_RESET, &ui.alternate_text);
+    ui.alternate = button(ui.screen, 215, 187, 93, 44, KIT_RAISED, KIT_PAPER, tr("Reset"), ACT_FOCUS_RESET, &ui.alternate_text);
 }
 
 static void notes_page(void)
 {
-    header_parts_t top = page_header(ui.screen, (header_t){.title = "Notes", .action = {
-        ACTION("Latest", KIT_PANEL, KIT_PAPER, ACT_MEMO_LATEST),
-        ACTION("Delete", KIT_PANEL, KIT_MUTED, NAV_CONFIRM_DELETE)}});
+    header_parts_t top = page_header(ui.screen, (header_t){.title = tr("Notes"), .action = {
+        ACTION(tr("Latest"), KIT_PANEL, KIT_PAPER, ACT_MEMO_LATEST),
+        ACTION(tr("Delete"), KIT_PANEL, KIT_MUTED, NAV_CONFIRM_DELETE)}});
     ui.latest = top.action[0];
     ui.delete_button = top.action[1];
     lv_obj_t *hero = box(ui.screen, 12, 45, 296, 91, KIT_ROYAL, 1);
-    ui.tag = label(hero, 13, 13, "MICROPHONE", small_font, KIT_MUTED);
+    ui.tag = label(hero, 13, 13, tr("MICROPHONE"), small_font, KIT_MUTED);
     lv_obj_set_style_text_letter_space(ui.tag, 1, 0);
     ui.value = label(hero, 12, 40, "", title_font, KIT_PAPER);
     ui.art = art(hero, 197, 17, 92, 60, ART_WAVE);
@@ -758,7 +798,7 @@ static void notes_page(void)
     lv_obj_set_style_text_align(ui.caption, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(ui.caption, LV_ALIGN_CENTER, 0, 40);
     ui.primary = button(ui.screen, 12, 187, 144, 44, KIT_PAPER, KIT_INK, "", ACT_MEMO_RECORD, &ui.primary_text);
-    ui.alternate = button(ui.screen, 164, 187, 144, 44, KIT_RAISED, KIT_PAPER, "Play", ACT_MEMO_PLAY, &ui.alternate_text);
+    ui.alternate = button(ui.screen, 164, 187, 144, 44, KIT_RAISED, KIT_PAPER, tr("Play"), ACT_MEMO_PLAY, &ui.alternate_text);
 }
 
 static bool valid_digit(unsigned digit)
@@ -787,17 +827,17 @@ static void open_time_pad(void)
     lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
     ui.digit_count = 0;
     button(panel, 7, 2, 42, 40, KIT_PANEL, KIT_PAPER, "<", NAV_TIME_CANCEL, NULL);
-    label(panel, 59, 6, ui.page == ALARM ? "Alarm time" : "Local time", body_font, KIT_PAPER);
-    label(panel, 59, 28, "24 HOUR", small_font, KIT_SKY);
+    label(panel, 59, 6, ui.page == ALARM ? tr("Alarm time") : tr("Local time"), body_font, KIT_PAPER);
+    label(panel, 59, 28, tr("24 HOUR"), small_font, KIT_SKY);
     ui.typed = label(panel, 198, 10, "", title_font, KIT_YELLOW);
     for(unsigned i = 1; i <= 9; i++) {
         char digit[] = {(char)('0' + i), 0};
         ui.digits[i] = button(panel, 8 + (i - 1) % 3 * 103, 48 + (i - 1) / 3 * 47,
                               98, 43, KIT_PANEL, KIT_PAPER, digit, NAV_DIGIT_0 + i, NULL);
     }
-    ui.erase_time = button(panel, 8, 189, 98, 43, KIT_RAISED, KIT_PAPER, "Erase", NAV_TIME_DELETE, NULL);
+    ui.erase_time = button(panel, 8, 189, 98, 43, KIT_RAISED, KIT_PAPER, tr("Erase"), NAV_TIME_DELETE, NULL);
     ui.digits[0] = button(panel, 111, 189, 98, 43, KIT_PANEL, KIT_PAPER, "0", NAV_DIGIT_0, NULL);
-    ui.apply_time = button(panel, 214, 189, 98, 43, KIT_ROYAL, KIT_PAPER, "Done", NAV_TIME_APPLY, NULL);
+    ui.apply_time = button(panel, 214, 189, 98, 43, KIT_ROYAL, KIT_PAPER, tr("Done"), NAV_TIME_APPLY, NULL);
     time_pad_values();
 }
 
@@ -816,19 +856,19 @@ static void clock_step(int x, const char *name, action_t action)
 static void clock_page(void)
 {
     bool alarm = ui.page == ALARM;
-    header_t top = {.title = alarm ? "Daily alarm" : "Set time", .action = {
-        {0}, ACTION(alarm ? "Clock" : "Alarm", KIT_PANEL, KIT_SKY, alarm ? NAV_CLOCK : NAV_ALARM)}};
+    header_t top = {.title = alarm ? tr("Daily alarm") : tr("Set time"), .action = {
+        {0}, ACTION(alarm ? tr("Clock") : tr("Alarm"), KIT_PANEL, KIT_SKY, alarm ? NAV_CLOCK : NAV_ALARM)}};
 #if DAYLIGHT_STAGE >= 4
-    if (!alarm) top.action[0] = (header_action_t)ACTION("Sync", KIT_DEEP, KIT_PAPER, NAV_CLOCK_SYNC);
+    if (!alarm) top.action[0] = (header_action_t)ACTION(tr("Sync"), KIT_DEEP, KIT_PAPER, NAV_CLOCK_SYNC);
 #endif
     page_header(ui.screen, top);
     lv_obj_t *fields = box(ui.screen, 12, 45, 296, 89, KIT_ROYAL, 1);
     clickable(fields, NAV_TYPE_TIME);
-    label(fields, 242, 14, "TYPE >", small_font, KIT_YELLOW);
+    label(fields, 242, 14, tr("TYPE >"), small_font, KIT_YELLOW);
     if (alarm) ui.extra = label(fields, 16, 14, "", small_font, KIT_YELLOW);
     else {
-        label(fields, 19, 14, "HOURS", small_font, KIT_MUTED);
-        label(fields, 165, 14, "MINUTES", small_font, KIT_MUTED);
+        label(fields, 19, 14, tr("HOURS"), small_font, KIT_MUTED);
+        label(fields, 165, 14, tr("MINUTES"), small_font, KIT_MUTED);
     }
     ui.value = label(fields, 16, 32, "", value_font, KIT_PAPER);
     label(fields, 132, 30, ":", value_font, KIT_YELLOW);
@@ -839,12 +879,12 @@ static void clock_page(void)
     clock_step(240, "+", ACT_MIN_UP);
     if(alarm) {
         ui.primary = button(ui.screen, 12, 187, 165, 44, KIT_PAPER, KIT_INK,
-                            "Save alarm", ACT_ALARM_SAVE, &ui.primary_text);
+                            tr("Save alarm"), ACT_ALARM_SAVE, &ui.primary_text);
         ui.alternate = button(ui.screen, 185, 187, 123, 44, KIT_RAISED, KIT_PAPER,
                               "", NAV_ALARM_ALTERNATE, &ui.alternate_text);
     } else {
         ui.primary = button(ui.screen, 12, 187, 296, 44, KIT_PAPER, KIT_INK,
-                            "Save time", ACT_CLOCK_SAVE, &ui.primary_text);
+                            tr("Save time"), ACT_CLOCK_SAVE, &ui.primary_text);
     }
 }
 
@@ -854,7 +894,7 @@ static void brightness_levels(void)
     lv_obj_t *panel = ui.brightness_panel = box(ui.screen, 0, 0, 320, 240, KIT_INK, 0);
     lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
     button(panel, 7, 1, 42, 40, KIT_PANEL, KIT_PAPER, "<", NAV_BRIGHT_CANCEL, NULL);
-    label(panel, 58, 9, "Brightness", title_font, KIT_PAPER);
+    label(panel, 58, 9, tr("Brightness"), title_font, KIT_PAPER);
     const char *levels[] = {"20%","40%","60%","80%","100%"};
     for (int i=0; i<5; ++i) {
         int level=20*(i+1);
@@ -877,37 +917,37 @@ static void pin_typed(const char *text, void *context)
         if(answer == LOCK_RIGHT) {
             lock_clear();
             paint_page();
-            toast_show(TOAST_NOTE, "PIN lock is off");
-        } else if(answer == LOCK_WRONG && !lock_wait_s()) keyboard_message("Wrong PIN");
+            toast_show(TOAST_NOTE, tr("PIN lock is off"));
+        } else if(answer == LOCK_WRONG && !lock_wait_s()) keyboard_message(tr("Wrong PIN"));
         else {
-            char wait[48];
-            snprintf(wait, sizeof(wait), "Too many wrong tries: wait %u s", lock_wait_s());
+            char wait[96];
+            snprintf(wait, sizeof(wait), tr("Too many wrong tries: wait %u s"), lock_wait_s());
             keyboard_message(wait);
         }
     } else if(step == 1) { /* a new PIN */
         if(!lock_pin_ok(text)) {
-            keyboard_message("Use 4 to 8 digits");
+            keyboard_message(tr("Use 4 to 8 digits"));
             return;
         }
         snprintf(new_pin, sizeof(new_pin), "%s", text);
-        keyboard_open(ui.screen, &(keyboard_t){.title = "Repeat the PIN", .accept = "Turn on", .limit = LOCK_PIN_MOST,
+        keyboard_open(ui.screen, &(keyboard_t){.title = tr("Repeat the PIN"), .accept = tr("Turn on"), .limit = LOCK_PIN_MOST,
                       .kind = KEYS_DIGITS, .secret = true, .done = pin_typed, .context = (void *)(intptr_t)2});
     } else { /* the same again */
         if(strcmp(text, new_pin)) {
-            keyboard_message("Not the same PIN: type it again, or Cancel");
+            keyboard_message(tr("Not the same PIN: type it again, or Cancel"));
             return;
         }
         bool set = lock_set(new_pin);
         memset(new_pin, 0, sizeof(new_pin));
         paint_page();
-        toast_show(set ? TOAST_NOTE : TOAST_WARN, set ? "PIN lock is on" : "The PIN could not be saved");
+        toast_show(set ? TOAST_NOTE : TOAST_WARN, set ? tr("PIN lock is on") : tr("The PIN could not be saved"));
     }
 }
 static void ask_pin(void)
 {
     bool on = lock_enabled();
-    keyboard_open(ui.screen, &(keyboard_t){.title = on ? "Current PIN" : "New PIN", .hint = on ? NULL : "4 to 8 digits",
-                  .accept = on ? "Turn off" : "Next", .limit = LOCK_PIN_MOST, .kind = KEYS_DIGITS, .secret = true,
+    keyboard_open(ui.screen, &(keyboard_t){.title = on ? tr("Current PIN") : tr("New PIN"), .hint = on ? NULL : tr("4 to 8 digits"),
+                  .accept = on ? tr("Turn off") : tr("Next"), .limit = LOCK_PIN_MOST, .kind = KEYS_DIGITS, .secret = true,
                   .done = pin_typed, .context = (void *)(intptr_t)(on ? 0 : 1)});
 }
 /* Settings > Cat: five rows, each changed by a tap. */
@@ -919,8 +959,8 @@ static void cat_named(const char *text, void *context)
 }
 static void ask_cat_name(void)
 {
-    keyboard_open(ui.screen, &(keyboard_t){.title = "The cat's name", .value = cat_name(), .hint = "Shown when it asks for you",
-                  .accept = "Save", .limit = CAT_NAME_MOST, .done = cat_named});
+    keyboard_open(ui.screen, &(keyboard_t){.title = tr("The cat's name"), .value = cat_name(), .hint = tr("Shown when it asks for you"),
+                  .accept = tr("Save"), .limit = CAT_NAME_MOST, .done = cat_named});
 }
 static void cat_row(int n, const char *name, const char *value, int nav, bool live)
 {
@@ -933,14 +973,14 @@ static void cat_row(int n, const char *name, const char *value, int nav, bool li
 }
 static void cat_settings(void)
 {
-    static const char *const volumes[] = {"Off", "Quiet", "Normal"}, *const coats[] = {"White", "Ginger", "Blue"};
+    static const char *const volumes[] = {N_("Off"), N_("Quiet"), N_("Normal")}, *const coats[] = {N_("White"), N_("Ginger"), N_("Blue")};
     bool on = cat_enabled();
-    page_header(ui.screen, (header_t){.title = "Cat"});
-    cat_row(0, "Cat", on ? "On" : "Off", NAV_CAT_ON, true);
-    cat_row(1, "Needs attention", cat_needs_attention() ? "On" : "Off", NAV_CAT_NEEDS, on);
-    cat_row(2, "Sounds", volumes[cat_volume()], NAV_CAT_SOUNDS, on);
-    cat_row(3, "Coat", coats[cat_coat()], NAV_CAT_COAT, on);
-    cat_row(4, "Name", cat_name()[0] ? cat_name() : "None", NAV_CAT_NAME, on);
+    page_header(ui.screen, (header_t){.title = tr("Cat")});
+    cat_row(0, tr("Cat"), on ? tr("On") : tr("Off"), NAV_CAT_ON, true);
+    cat_row(1, tr("Needs attention"), cat_needs_attention() ? tr("On") : tr("Off"), NAV_CAT_NEEDS, on);
+    cat_row(2, tr("Sounds"), tr(volumes[cat_volume()]), NAV_CAT_SOUNDS, on);
+    cat_row(3, tr("Coat"), tr(coats[cat_coat()]), NAV_CAT_COAT, on);
+    cat_row(4, tr("Name"), cat_name()[0] ? cat_name() : tr("None"), NAV_CAT_NAME, on);
 }
 /* Settings > Update: what is installed, where updates come from, how it
    stands, and the one thing to do next. */
@@ -952,55 +992,55 @@ static void update_texts(const nu_view_t *v, char *title, size_t title_size, cha
 {
     switch(v->state) {
         case NU_CHECKING:
-            snprintf(title, title_size, "Checking...");
-            snprintf(detail, detail_size, "Asking %s", v->host);
+            snprintf(title, title_size, "%s", tr("Checking..."));
+            snprintf(detail, detail_size, tr("Asking %s"), v->host);
             break;
         case NU_CURRENT:
-            snprintf(title, title_size, "Up to date");
-            snprintf(detail, detail_size, "The source holds this same build");
+            snprintf(title, title_size, "%s", tr("Up to date"));
+            snprintf(detail, detail_size, "%s", tr("The source holds this same build"));
             break;
         case NU_AVAILABLE:
-            if(strcmp(v->offer.version, v->version)) snprintf(title, title_size, "%s is available", v->offer.version);
-            else snprintf(title, title_size, "Another build is available");
-            if(v->message[0]) snprintf(detail, detail_size, "%s", v->message);
-            else snprintf(detail, detail_size, "Build %s / %lu KB", v->offer.build, (unsigned long)(v->offer.size / 1024));
+            if(strcmp(v->offer.version, v->version)) snprintf(title, title_size, tr("%s is available"), v->offer.version);
+            else snprintf(title, title_size, "%s", tr("Another build is available"));
+            if(v->message[0]) snprintf(detail, detail_size, "%s", tr(v->message));
+            else snprintf(detail, detail_size, tr("Build %s / %lu KB"), v->offer.build, (unsigned long)(v->offer.size / 1024));
             break;
         case NU_DOWNLOADING:
-            snprintf(title, title_size, "Downloading %u%%", v->offer.size ? (unsigned)((uint64_t)v->received * 100 / v->offer.size) : 0);
-            snprintf(detail, detail_size, "%lu of %lu KB", (unsigned long)(v->received / 1024), (unsigned long)(v->offer.size / 1024));
+            snprintf(title, title_size, tr("Downloading %u%%"),  v->offer.size ? (unsigned)((uint64_t)v->received * 100 / v->offer.size) : 0);
+            snprintf(detail, detail_size, tr("%lu of %lu KB"),  (unsigned long)(v->received / 1024), (unsigned long)(v->offer.size / 1024));
             break;
         case NU_READY:
-            snprintf(title, title_size, "Ready to try");
-            snprintf(detail, detail_size, "Restart to start %s. It goes back by itself if it fails.", v->offer.version);
+            snprintf(title, title_size, "%s", tr("Ready to try"));
+            snprintf(detail, detail_size, tr("Restart to start %s. It goes back by itself if it fails."), v->offer.version);
             break;
         case NU_FAILED:
-            snprintf(title, title_size, "Not updated");
-            snprintf(detail, detail_size, "%s", v->message);
+            snprintf(title, title_size, "%s", tr("Not updated"));
+            snprintf(detail, detail_size, "%s", tr(v->message));
             break;
         default:
-            snprintf(title, title_size, v->source_set ? "Not checked yet" : "No source set");
-            snprintf(detail, detail_size, v->source_set ? "Check asks the source what it holds" :
-                     "Set one over USB: daylightctl netupdate source");
+            snprintf(title, title_size, "%s", v->source_set ? tr("Not checked yet") : tr("No source set"));
+            snprintf(detail, detail_size, "%s", v->source_set ? tr("Check asks the source what it holds") :
+                     tr("Set one over USB: daylightctl netupdate source"));
     }
 }
 static void update_settings(void)
 {
     nu_view_t v;
-    char title[40], detail[96], text[96];
+    char title[96], detail[192], text[192];
     netupdate_view(&v);
     ui.update_state = v.state;
     update_texts(&v, title, sizeof(title), detail, sizeof(detail));
-    page_header(ui.screen, (header_t){.title = "Update"});
+    page_header(ui.screen, (header_t){.title = tr("Update")});
 
     lv_obj_t *row = box(ui.screen, 12, 45, 296, 35, KIT_PANEL, 10);
-    lv_obj_align(label(row, 0, 0, "Installed", body_font, KIT_PAPER), LV_ALIGN_LEFT_MID, 11, 0);
+    lv_obj_align(label(row, 0, 0, tr("Installed"), body_font, KIT_PAPER), LV_ALIGN_LEFT_MID, 11, 0);
     snprintf(text, sizeof(text), "%s / %s", v.version, v.build);
     lv_obj_align(label(row, 0, 0, text, body_font, KIT_SKY), LV_ALIGN_RIGHT_MID, -12, 0);
 
     row = box(ui.screen, 12, 84, 296, 35, KIT_PANEL, 10);
-    lv_obj_align(label(row, 0, 0, "Source", body_font, KIT_PAPER), LV_ALIGN_LEFT_MID, 11, 0);
-    if(v.source_set) snprintf(text, sizeof(text), "%s%s", v.host, v.plain ? " / NOT ENCRYPTED" : v.token_set ? " / TOKEN" : "");
-    else snprintf(text, sizeof(text), "NOT SET");
+    lv_obj_align(label(row, 0, 0, tr("Source"), body_font, KIT_PAPER), LV_ALIGN_LEFT_MID, 11, 0);
+    if(v.source_set) snprintf(text, sizeof(text), "%s%s", v.host, v.plain ? tr(" / NOT ENCRYPTED") : v.token_set ? tr(" / TOKEN") : "");
+    else snprintf(text, sizeof(text), "%s", tr("NOT SET"));
     lv_obj_t *source = kit_fitted(row, 0, 0, 204, text, small_font, v.source_set ? KIT_SKY : KIT_LINE);
     lv_obj_set_style_text_align(source, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(source, LV_ALIGN_RIGHT_MID, -12, 0);
@@ -1017,11 +1057,11 @@ static void update_settings(void)
     }
 
     bool busy = v.state == NU_CHECKING || v.state == NU_DOWNLOADING;
-    lv_obj_t *check = button(ui.screen, 12, 193, 144, 39, KIT_PANEL, KIT_PAPER, "Check", NAV_UPDATE_CHECK, NULL);
+    lv_obj_t *check = button(ui.screen, 12, 193, 144, 39, KIT_PANEL, KIT_PAPER, tr("Check"), NAV_UPDATE_CHECK, NULL);
     disabled(check, busy || !v.source_set || v.state == NU_READY);
-    if(v.state == NU_AVAILABLE) button(ui.screen, 164, 193, 144, 39, KIT_ROYAL, KIT_PAPER, "Install", NAV_UPDATE_INSTALL, NULL);
-    else if(busy) button(ui.screen, 164, 193, 144, 39, KIT_PANEL, KIT_PAPER, "Cancel", NAV_UPDATE_CANCEL, NULL);
-    else if(v.state == NU_READY) button(ui.screen, 164, 193, 144, 39, KIT_ROYAL, KIT_PAPER, "Restart", NAV_RESTART, NULL);
+    if(v.state == NU_AVAILABLE) button(ui.screen, 164, 193, 144, 39, KIT_ROYAL, KIT_PAPER, tr("Install"), NAV_UPDATE_INSTALL, NULL);
+    else if(busy) button(ui.screen, 164, 193, 144, 39, KIT_PANEL, KIT_PAPER, tr("Cancel"), NAV_UPDATE_CANCEL, NULL);
+    else if(v.state == NU_READY) button(ui.screen, 164, 193, 144, 39, KIT_ROYAL, KIT_PAPER, tr("Restart"), NAV_RESTART, NULL);
 }
 /* The update moved on: the page follows, without waiting to be asked. */
 static void update_changed(unsigned which, void *user)
@@ -1035,7 +1075,7 @@ static void update_changed(unsigned which, void *user)
         paint_page();
         return;
     }
-    char title[40], detail[96];
+    char title[96], detail[192];
     update_texts(&v, title, sizeof(title), detail, sizeof(detail));
     text_if_changed(ui.update_title, title);
     text_if_changed(ui.update_detail, detail);
@@ -1051,59 +1091,64 @@ static void settings_page(void)
         update_settings();
         return;
     }
-    page_header(ui.screen, (header_t){.title = "Settings", .action = {
-        ACTION("System", KIT_PANEL, KIT_SKY, NAV_SYSTEM)}});
+    page_header(ui.screen, (header_t){.title = tr("Settings"), .action = {
+        ACTION(tr("System"), KIT_PANEL, KIT_SKY, NAV_SYSTEM)}});
     lv_obj_t *light = box(ui.screen, 12, 45, 296, 47, KIT_PANEL, 10);
     lv_obj_t *level = box(light, 3, 1, 121, 41, KIT_PANEL, 0);
     clickable(level, NAV_BRIGHT_LEVELS);
-    label(level, 7, 4, "Brightness", body_font, KIT_PAPER);
-    label(level, 7, 25, "PICK LEVEL >", small_font, KIT_SKY);
+    label(level, 7, 4, tr("Brightness"), body_font, KIT_PAPER);
+    label(level, 7, 25, tr("PICK LEVEL >"), small_font, KIT_SKY);
     ui.previous = button(light, 130, 3, 41, 41, KIT_RAISED, KIT_PAPER, "-", ACT_BRIGHT_DOWN, NULL);
     ui.value = label(light, 0, 0, "", body_font, KIT_PAPER);
     lv_obj_align(ui.value, LV_ALIGN_CENTER, 63, 0);
     ui.next = button(light, 247, 3, 45, 41, KIT_RAISED, KIT_PAPER, "+", ACT_BRIGHT_UP, NULL);
 
     /* Two tiles to a row, the right one wider for the longer names. */
+    static const struct { const char *name; int wide; } on_off_tiles[] = {
+        {N_("Auto dim"), 136}, {N_("Stay awake"), 152}, {N_("PIN lock"), 136}, {N_("Cat"), 152}};
+    int word = text_wide(tr("On"), body_font), other = text_wide(tr("Off"), body_font);
+    if(other > word) word = other;
+    ui.lamps = false;
+    for(unsigned i = 0; i < sizeof(on_off_tiles) / sizeof(*on_off_tiles); ++i)
+        if(11 + text_wide(tr(on_off_tiles[i].name), body_font) + 2 + word + 10 > on_off_tiles[i].wide) ui.lamps = true;
     lv_obj_t *dimmer = box(ui.screen, 12, 98, 136, 41, KIT_PANEL, 10);
     clickable(dimmer, ACT_DIM_TOGGLE);
-    label(dimmer, 11, 3, "Auto dim", body_font, KIT_PAPER);
-    label(dimmer, 11, 24, "1 MIN, OFF AFTER 5", small_font, KIT_MUTED);
-    ui.secondary = label(dimmer, 0, 0, "", body_font, KIT_SKY);
-    lv_obj_align(ui.secondary, LV_ALIGN_TOP_RIGHT, -10, 3);
+    label(dimmer, 11, 3, tr("Auto dim"), body_font, KIT_PAPER);
+    label(dimmer, 11, 24, tr("1 MIN, OFF AFTER 5"), small_font, KIT_MUTED);
+    ui.secondary = on_off(dimmer, ui.view.auto_dim);
     lv_obj_t *awake = box(ui.screen, 156, 98, 152, 41, KIT_PANEL, 10);
     clickable(awake, ACT_PLUGGED_AWAKE_TOGGLE);
-    label(awake, 11, 3, "Stay awake", body_font, KIT_PAPER);
-    label(awake, 11, 24, "WHILE USB IS CONNECTED", small_font, KIT_MUTED);
-    ui.awake_value = label(awake, 0, 0, "", body_font, KIT_SKY);
-    lv_obj_align(ui.awake_value, LV_ALIGN_TOP_RIGHT, -10, 3);
+    label(awake, 11, 3, tr("Stay awake"), body_font, KIT_PAPER);
+    label(awake, 11, 24, tr("WHILE USB IS CONNECTED"), small_font, KIT_MUTED);
+    ui.awake_value = on_off(awake, ui.view.plugged_awake);
 
     lv_obj_t *pin = box(ui.screen, 12, 145, 136, 41, KIT_PANEL, 10);
     clickable(pin, NAV_PIN);
-    label(pin, 11, 3, "PIN lock", body_font, KIT_PAPER);
-    label(pin, 11, 24, "START, DISPLAY OFF", small_font, KIT_MUTED);
-    lv_obj_align(label(pin, 0, 0, lock_enabled() ? "On" : "Off", body_font, KIT_SKY), LV_ALIGN_TOP_RIGHT, -10, 3);
+    label(pin, 11, 3, tr("PIN lock"), body_font, KIT_PAPER);
+    label(pin, 11, 24, tr("START, DISPLAY OFF"), small_font, KIT_MUTED);
+    on_off(pin, lock_enabled());
     lv_obj_t *pet = box(ui.screen, 156, 145, 152, 41, KIT_PANEL, 10);
     clickable(pet, NAV_CAT);
-    label(pet, 11, 3, "Cat", body_font, KIT_PAPER);
-    label(pet, 11, 24, "ON THE CLOCK CARD >", small_font, KIT_MUTED);
-    lv_obj_align(label(pet, 0, 0, cat_enabled() ? "On" : "Off", body_font, KIT_SKY), LV_ALIGN_TOP_RIGHT, -10, 3);
+    label(pet, 11, 3, tr("Cat"), body_font, KIT_PAPER);
+    label(pet, 11, 24, tr("ON THE CLOCK CARD >"), small_font, KIT_MUTED);
+    on_off(pet, cat_enabled());
 
     nu_view_t update;
     netupdate_view(&update);
     bool fresh = update.state == NU_AVAILABLE || update.state == NU_READY;
-    lv_obj_t *newer = box(ui.screen, 230, 192, 78, 39, KIT_PANEL, 10);
+    /* The caption names both languages in their own words, whichever is on:
+       someone who cannot read the screen still finds the way back. */
+    lv_obj_t *speech = box(ui.screen, 12, 192, 136, 41, KIT_PANEL, 10);
+    clickable(speech, NAV_LANGUAGE);
+    label(speech, 11, 3, tr("Language"), body_font, KIT_PAPER);
+    label(speech, 11, 24, "ENGLISH / РУССКИЙ", small_font, KIT_MUTED);
+    lv_obj_align(label(speech, 0, 0, lang() == LANG_RUSSIAN ? "RU" : "EN", body_font, KIT_SKY), LV_ALIGN_TOP_RIGHT, -10, 3);
+    lv_obj_t *newer = box(ui.screen, 156, 192, 152, 41, KIT_PANEL, 10);
     clickable(newer, NAV_UPDATE);
-    label(newer, 9, 3, "Update", body_font, KIT_PAPER);
+    label(newer, 11, 3, tr("Update"), body_font, KIT_PAPER);
     char installed[24];
     snprintf(installed, sizeof(installed), "%s >", update.version);
-    label(newer, 9, 24, fresh ? "NEW >" : installed, small_font, fresh ? KIT_YELLOW : KIT_MUTED);
-
-    lv_obj_t *health = box(ui.screen, 12, 192, 212, 39, KIT_PANEL, 10);
-    label(health, 11, 6, "POWER", small_font, KIT_MUTED);
-    ui.power_detail = label(health, 67, 6, "", small_font, KIT_PAPER);
-    ui.power_readout = label(health, 132, 6, "", small_font, KIT_PAPER);
-    label(health, 11, 21, "SYSTEM", small_font, KIT_MUTED);
-    ui.caption = label(health, 67, 21, "", small_font, KIT_PAPER);
+    label(newer, 11, 24, fresh ? tr("NEW >") : installed, small_font, fresh ? KIT_YELLOW : KIT_MUTED);
 }
 
 static void controls_values(void)
@@ -1114,7 +1159,7 @@ static void controls_values(void)
     text_if_changed(ui.volume, percent);
     disabled(ui.volume_down, ui.view.volume <= 0);
     disabled(ui.volume_up, ui.view.volume >= 100);
-    text_if_changed(ui.controls_caption, ui.view.system_error[0] ? ui.view.system_error : "PRESS PWR AGAIN FOR HOME");
+    text_if_changed(ui.controls_caption, ui.view.system_error[0] ? tr(ui.view.system_error) : tr("PRESS PWR AGAIN FOR HOME"));
 }
 
 static void open_controls(void)
@@ -1124,21 +1169,21 @@ static void open_controls(void)
     lv_obj_t *panel = ui.controls = box(ui.screen, 0, 0, 320, 240, KIT_INK, 0);
     lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
     button(panel, 7, 1, 42, 40, KIT_INK, KIT_PAPER, "<", NAV_BACK, NULL);
-    label(panel, 52, 9, "Quick controls", title_font, KIT_PAPER);
-    button(panel, 12, 45, 144, 43, KIT_ROYAL, KIT_PAPER, "Home", NAV_HOME, NULL);
-    button(panel, 164, 45, 144, 43, KIT_DEEP, KIT_PAPER, "Switch app", NAV_SWITCHER, NULL);
+    label(panel, 52, 9, tr("Quick controls"), title_font, KIT_PAPER);
+    button(panel, 12, 45, 144, 43, KIT_ROYAL, KIT_PAPER, tr("Home"), NAV_HOME, NULL);
+    button(panel, 164, 45, 144, 43, KIT_DEEP, KIT_PAPER, tr("Switch app"), NAV_SWITCHER, NULL);
     lv_obj_t *volume = box(panel, 12, 97, 296, 60, KIT_PANEL, 10);
-    label(volume, 12, 10, "SPEAKER VOLUME", small_font, KIT_MUTED);
+    label(volume, 12, 10, tr("SPEAKER VOLUME"), small_font, KIT_MUTED);
     ui.volume = label(volume, 11, 26, "", title_font, KIT_PAPER);
     ui.volume_down = button(volume, 164, 7, 56, 44, KIT_RAISED, KIT_PAPER, "-", ACT_VOLUME_DOWN, NULL);
     ui.volume_up = button(volume, 229, 7, 56, 44, KIT_RAISED, KIT_PAPER, "+", ACT_VOLUME_UP, NULL);
     if(lock_enabled()) {
-        button(panel, 12, 166, 64, 43, KIT_DEEP, KIT_PAPER, "Lock", NAV_LOCK, NULL);
-        button(panel, 84, 166, 100, 43, KIT_PANEL, KIT_PAPER, "Restart", NAV_RESTART, NULL);
-        button(panel, 192, 166, 116, 43, KIT_PANEL, KIT_YELLOW, "Power off", NAV_POWER_OFF, NULL);
+        button(panel, 12, 166, 64, 43, KIT_DEEP, KIT_PAPER, tr("Lock"), NAV_LOCK, NULL);
+        button(panel, 84, 166, 100, 43, KIT_PANEL, KIT_PAPER, tr_at("narrow", "Restart"), NAV_RESTART, NULL);
+        button(panel, 192, 166, 116, 43, KIT_PANEL, KIT_YELLOW, tr("Power off"), NAV_POWER_OFF, NULL);
     } else {
-        button(panel, 12, 166, 144, 43, KIT_PANEL, KIT_PAPER, "Restart", NAV_RESTART, NULL);
-        button(panel, 164, 166, 144, 43, KIT_PANEL, KIT_YELLOW, "Power off", NAV_POWER_OFF, NULL);
+        button(panel, 12, 166, 144, 43, KIT_PANEL, KIT_PAPER, tr("Restart"), NAV_RESTART, NULL);
+        button(panel, 164, 166, 144, 43, KIT_PANEL, KIT_YELLOW, tr("Power off"), NAV_POWER_OFF, NULL);
     }
     ui.controls_caption = label(panel, 13, 218, "", small_font, KIT_MUTED);
     controls_values();
@@ -1208,9 +1253,9 @@ static void draw_drawer(void)
 {
     lv_obj_t *panel = ui.drawer;
     lv_obj_clean(panel);
-    header_parts_t top = page_header(panel, (header_t){.title = ui.show_recent ? "Recent" : "Switch app", .action = {
-        ACTION(ui.show_recent ? "Pinned" : "Recent", KIT_PANEL, KIT_PAPER, NAV_RECENT),
-        ACTION("Library", KIT_DEEP, KIT_PAPER, NAV_LIBRARY)}});
+    header_parts_t top = page_header(panel, (header_t){.title = ui.show_recent ? tr("Recent") : tr("Switch app"), .action = {
+        ACTION(ui.show_recent ? tr_at("action", "Pinned") : tr("Recent"), KIT_PANEL, KIT_PAPER, NAV_RECENT),
+        ACTION(tr_at("action", "Library"), KIT_DEEP, KIT_PAPER, NAV_LIBRARY)}});
     disabled(top.action[0], !ui.recent[0]);
     unsigned current = current_program();
     if(ui.show_recent) {
@@ -1220,7 +1265,7 @@ static void draw_drawer(void)
             clickable(row, NAV_RECENT_FIRST + i);
             app_icon_create(row, id, 9, 4, 2);
             label(row, 49, 12, library_name(id), body_font, KIT_PAPER);
-            if(id == current) label(row, 243, 17, "OPEN", small_font, KIT_YELLOW);
+            if(id == current) label(row, 243, 17, tr("OPEN"), small_font, KIT_YELLOW);
         }
     } else {
         unsigned selected = 0;
@@ -1309,7 +1354,7 @@ static void paint_page(void)
         case LIBRARY:
         case PROGRAM: {
             bool listing = ui.page == LIBRARY;
-            page_header(ui.screen, (header_t){.title = listing ? "Library" : library_name(ui.active_id),
+            page_header(ui.screen, (header_t){.title = listing ? tr("Library") : library_name(ui.active_id),
                                               .app = listing ? 0 : ui.active_id});
             if(!listing && ui.kept.content && ui.kept.id == ui.active_id && !ui.qualifying) {
                 /* The app left for Home: its page returns as it was. */
@@ -1351,20 +1396,20 @@ static const char *source_text(power_source_t source)
 {
     switch(source) {
         case POWER_USB: return "USB";
-        case POWER_EXTERNAL: return "External";
-        case POWER_BATTERY: return "Battery";
-        default: return "Source unknown";
+        case POWER_EXTERNAL: return tr("External");
+        case POWER_BATTERY: return tr("Battery");
+        default: return tr("Source unknown");
     }
 }
 
 static const char *charge_text(const power_state_t *power)
 {
     switch(power->charge) {
-        case CHARGE_CHARGING: return "charging";
-        case CHARGE_DISCHARGING: return "discharging";
-        case CHARGE_FULL: return "full";
-        case CHARGE_IDLE: return "idle";
-        default: return "charge ?";
+        case CHARGE_CHARGING: return tr("charging");
+        case CHARGE_DISCHARGING: return tr("discharging");
+        case CHARGE_FULL: return tr("full");
+        case CHARGE_IDLE: return tr("idle");
+        default: return tr("charge ?");
     }
 }
 
@@ -1374,16 +1419,17 @@ static void show_power(void)
     const char *source = source_text(p->source);
     char reading[28], detail[48];
     bool percent_known = p->present == BATTERY_PRESENT && p->battery_pct >= 0 && p->battery_pct <= 100;
-    if(p->present == BATTERY_ABSENT) snprintf(reading, sizeof(reading), "No battery");
-    else if(p->present == BATTERY_UNKNOWN) snprintf(reading, sizeof(reading), "Batt. ?");
+    if(p->present == BATTERY_ABSENT) snprintf(reading, sizeof(reading), tr("No battery"));
+    else if(p->present == BATTERY_UNKNOWN) snprintf(reading, sizeof(reading), tr("Batt. ?"));
     else if(percent_known) snprintf(reading, sizeof(reading), "%d%%", p->battery_pct);
     else snprintf(reading, sizeof(reading), "--%%");
 
     if(ui.page == HOME) {
         if(p->present == BATTERY_ABSENT || (p->present == BATTERY_UNKNOWN && p->charge == CHARGE_UNKNOWN))
-            snprintf(detail, sizeof(detail), "%s%s", source, p->source == POWER_UNKNOWN ? "" : " power");
+            snprintf(detail, sizeof(detail), "%s", p->source == POWER_USB ? tr("USB power") : p->source == POWER_EXTERNAL ? tr("External power") :
+                     p->source == POWER_BATTERY ? tr("Battery power") : source);
         else
-            snprintf(detail, sizeof(detail), "%s / %s", p->source == POWER_UNKNOWN ? "Source ?" : source,
+            snprintf(detail, sizeof(detail), "%s / %s", p->source == POWER_UNKNOWN ? tr("Source ?") : source,
                      charge_text(p));
         /* A reading in words is set smaller, so the line keeps its length. */
         bool wide = strlen(reading) > 5;
@@ -1403,14 +1449,6 @@ static void show_power(void)
             lv_obj_set_x(ui.status, x);
             if(ui.radio_zone) lv_obj_set_x(ui.radio_zone, HOME_STATUS_X + x + STATUS_RADIOS_LEFT - 6);
         }
-    } else {
-        text_if_changed(ui.power_detail, p->source == POWER_UNKNOWN ? "Unknown" : source);
-        if(p->present == BATTERY_ABSENT || (p->present == BATTERY_UNKNOWN && p->charge == CHARGE_UNKNOWN))
-            text_if_changed(ui.power_readout, reading);
-        else {
-            snprintf(detail, sizeof(detail), "%s %s", reading, charge_text(p));
-            text_if_changed(ui.power_readout, detail);
-        }
     }
 }
 
@@ -1421,21 +1459,21 @@ static void home_values(void)
     if(v->clock_valid) snprintf(clock, sizeof(clock), "%02d:%02d", v->hour, v->minute);
     else snprintf(clock, sizeof(clock), "--:--");
     text_if_changed(ui.value, clock);
-    text_if_changed(ui.tag, v->clock_valid ? "LOCAL TIME" : "SET THE CLOCK");
+    text_if_changed(ui.tag, v->clock_valid ? tr("LOCAL TIME") : tr("SET THE CLOCK"));
     update_art(v->clock_valid && (v->hour < 6 || v->hour >= 18));
     if(v->focus_state == FOCUS_PAUSED || v->focus_state == FOCUS_RUNNING) {
         duration(line, sizeof(line), v->focus_seconds);
-        text_if_changed(ui.caption, v->focus_state == FOCUS_PAUSED ? "SESSION PAUSED" : "IN FOCUS");
+        text_if_changed(ui.caption, v->focus_state == FOCUS_PAUSED ? tr("SESSION PAUSED") : tr("IN FOCUS"));
         char remaining[80];
-        snprintf(remaining, sizeof(remaining), "%s remaining", line);
+        snprintf(remaining, sizeof(remaining), tr("%s remaining"), line);
         text_if_changed(ui.secondary, remaining);
     } else if(v->focus_state == FOCUS_DONE) {
-        text_if_changed(ui.caption, "SESSION COMPLETE");
-        text_if_changed(ui.secondary, "Review focus timer");
+        text_if_changed(ui.caption, tr("SESSION COMPLETE"));
+        text_if_changed(ui.secondary, tr("Review focus timer"));
     } else {
-        snprintf(line, sizeof(line), "%dm / %s", v->recommended_minutes,
-                 v->recommendation ? v->recommendation : "Focus session");
-        text_if_changed(ui.caption, "SUGGESTED SESSION");
+        snprintf(line, sizeof(line), tr("%dm / %s"), v->recommended_minutes,
+                 tr(v->recommendation ? v->recommendation : N_("Focus session")));
+        text_if_changed(ui.caption, tr("SUGGESTED SESSION"));
         text_if_changed(ui.secondary, line);
     }
 }
@@ -1443,21 +1481,21 @@ static void home_values(void)
 static void focus_values(void)
 {
     const view_t *v = &ui.view;
-    const char *states[] = {"READY", "IN FOCUS", "PAUSED", "SESSION COMPLETE"};
-    const char *actions[] = {"Start session", "Pause", "Resume", "Start again"};
-    char buf[32];
+    const char *states[] = {tr("READY"), tr("IN FOCUS"), tr("PAUSED"), tr("SESSION COMPLETE")};
+    const char *actions[] = {tr("Start session"), tr("Pause"), tr("Resume"), tr("Start again")};
+    char buf[72];
     duration(buf, sizeof(buf), v->focus_seconds);
     text_if_changed(ui.value, buf);
     if(ui.reset_armed && lv_tick_elaps(ui.focus_reset_tick) >= 4000) ui.reset_armed = false;
-    text_if_changed(ui.tag, ui.reset_armed ? "TAP RESET AGAIN TO END" : states[v->focus_state]);
-    if(v->focus_state == FOCUS_DONE) snprintf(buf, sizeof(buf), "%d SESSIONS DONE", v->session_count);
+    text_if_changed(ui.tag, ui.reset_armed ? tr("TAP RESET AGAIN TO END") : states[v->focus_state]);
+    if(v->focus_state == FOCUS_DONE) snprintf(buf, sizeof(buf), tr_n((unsigned long)v->session_count, "%d SESSION DONE", "%d SESSIONS DONE"), v->session_count);
     else if(v->clock_valid) {
         int finish=(v->hour*3600+v->minute*60+v->second+v->focus_seconds)/60%1440;
-        snprintf(buf, sizeof(buf), "%s %02d:%02d", v->focus_state==FOCUS_PAUSED ? "IF RESUMED" : "FINISH AT", finish/60, finish%60);
+        snprintf(buf, sizeof(buf), "%s %02d:%02d", v->focus_state==FOCUS_PAUSED ? tr("IF RESUMED") : tr("FINISH AT"), finish/60, finish%60);
     } else buf[0]=0;
     text_if_changed(ui.extra, buf);
     text_if_changed(ui.primary_text, actions[v->focus_state]);
-    text_if_changed(ui.alternate_text, ui.reset_armed ? "Reset?" : "Reset");
+    text_if_changed(ui.alternate_text, ui.reset_armed ? tr("Reset?") : tr("Reset"));
     bool active = v->focus_state == FOCUS_RUNNING || v->focus_state == FOCUS_PAUSED;
     const int times[] = {5, 25, 50};
     for(int i = 0; i < 3; ++i) {
@@ -1492,17 +1530,17 @@ static void render_values(void)
             break;
         case FOCUS: focus_values(); break;
         case NOTES:
-            if(v->memo_state == MEMO_RECORDING) snprintf(buf, sizeof(buf), "Recording");
-            else if(v->memo_state == MEMO_PLAYING) snprintf(buf, sizeof(buf), "Playing note");
-            else if(v->has_memo && v->memo_index) snprintf(buf, sizeof(buf), "Note %d of %d", v->memo_index, v->memo_count);
-            else snprintf(buf, sizeof(buf), v->has_memo ? "Saved note" : "No notes yet");
+            if(v->memo_state == MEMO_RECORDING) snprintf(buf, sizeof(buf), "%s", tr("Recording"));
+            else if(v->memo_state == MEMO_PLAYING) snprintf(buf, sizeof(buf), "%s", tr("Playing note"));
+            else if(v->has_memo && v->memo_index) snprintf(buf, sizeof(buf), tr("Note %d of %d"), v->memo_index, v->memo_count);
+            else snprintf(buf, sizeof(buf), "%s", v->has_memo ? tr("Saved note") : tr("No notes yet"));
             text_if_changed(ui.value, buf);
-            text_if_changed(ui.tag, v->memo_state == MEMO_RECORDING ? "MICROPHONE ON" :
-                                    v->memo_state == MEMO_PLAYING ? "SPEAKER ON" : "INTERNAL / 60 SEC MAX");
-            text_if_changed(ui.primary_text, v->memo_state == MEMO_RECORDING ? "Stop + save" : "Record");
-            text_if_changed(ui.alternate_text, v->memo_state == MEMO_PLAYING ? "Stop" : "Play");
+            text_if_changed(ui.tag, v->memo_state == MEMO_RECORDING ? tr("MICROPHONE ON") :
+                                    v->memo_state == MEMO_PLAYING ? tr("SPEAKER ON") : tr("INTERNAL / 60 SEC MAX"));
+            text_if_changed(ui.primary_text, v->memo_state == MEMO_RECORDING ? tr("Stop + save") : tr("Record"));
+            text_if_changed(ui.alternate_text, v->memo_state == MEMO_PLAYING ? tr("Stop") : tr("Play"));
             disabled(ui.primary, v->memo_state == MEMO_PLAYING);
-            text_if_changed(ui.caption, v->memo_detail[0] ? v->memo_detail : v->memo_status[0] ? v->memo_status : "Tap Record to begin");
+            text_if_changed(ui.caption, v->memo_detail[0] ? tr(v->memo_detail) : v->memo_status[0] ? v->memo_status : tr("Tap Record to begin"));
             disabled(ui.alternate, v->memo_state == MEMO_RECORDING || (!v->has_memo && v->memo_state != MEMO_PLAYING));
             disabled(ui.previous, v->memo_count < 2 || v->memo_state != MEMO_IDLE);
             disabled(ui.next, v->memo_count < 2 || v->memo_state != MEMO_IDLE);
@@ -1520,21 +1558,21 @@ static void render_values(void)
                 bool changed = v->edit_hour != v->alarm_hour || v->edit_minute != v->alarm_minute;
                 int minutes=(v->edit_hour*60+v->edit_minute-v->hour*60-v->minute+1440)%1440;
                 if (!minutes) minutes=1440;
-                if(!v->clock_valid) snprintf(buf,sizeof(buf),"SET LOCAL CLOCK FIRST");
-                else if(!changed && !v->alarm_enabled) snprintf(buf,sizeof(buf),"ALARM OFF");
-                else snprintf(buf,sizeof(buf),"%s %dH %02dM",changed ? "IF SET:" : "RINGS IN",minutes/60,minutes%60);
+                if(!v->clock_valid) snprintf(buf,sizeof(buf),"%s",tr("SET LOCAL CLOCK FIRST"));
+                else if(!changed && !v->alarm_enabled) snprintf(buf,sizeof(buf),"%s",tr("ALARM OFF"));
+                else snprintf(buf,sizeof(buf),tr("%s %dH %02dM"),changed ? tr("IF SET:") : tr("RINGS IN"),minutes/60,minutes%60);
                 text_if_changed(ui.extra, buf);
-                text_if_changed(ui.primary_text, !changed ? (v->alarm_enabled ? "Alarm set" : "Alarm off") :
-                                v->alarm_enabled ? "Save alarm" : "Set and enable");
+                text_if_changed(ui.primary_text, !changed ? (v->alarm_enabled ? tr("Alarm set") : tr("Alarm off")) :
+                                v->alarm_enabled ? tr("Save alarm") : tr("Set and enable"));
                 disabled(ui.primary, !changed);
-                text_if_changed(ui.alternate_text, changed ? "Revert time" :
-                                v->alarm_enabled ? "Turn off" : "Turn on");
+                text_if_changed(ui.alternate_text, changed ? tr("Revert time") :
+                                v->alarm_enabled ? tr("Turn off") : tr("Turn on"));
             } else {
                 bool saved = ui.awaiting_clock_save && v->clock_valid &&
                              v->edit_hour == v->hour && v->edit_minute == v->minute;
                 if(saved && !v->clock_save_error) ui.time_edited = false;
                 text_if_changed(ui.primary_text, v->clock_save_error && ui.awaiting_clock_save ?
-                                "Clock write failed - retry" : saved ? "Time saved" : "Save time");
+                                tr("Clock write failed - retry") : saved ? tr("Time saved") : tr("Save time"));
             }
             break;
         case SETTINGS:
@@ -1543,12 +1581,8 @@ static void render_values(void)
             disabled(ui.next, v->brightness >= 100);
             snprintf(buf, sizeof(buf), "%d%%", v->brightness);
             text_if_changed(ui.value, buf);
-            text_if_changed(ui.secondary, v->auto_dim ? "On" : "Off");
-            text_if_changed(ui.awake_value, v->plugged_awake ? "On" : "Off");
-            snprintf(buf, sizeof(buf), "%dK free / %lu min up", v->heap_kb,
-                     (unsigned long)(v->uptime_seconds / 60));
-            text_if_changed(ui.caption, buf);
-            show_power();
+            on_off_set(ui.secondary, v->auto_dim);
+            on_off_set(ui.awake_value, v->plugged_awake);
             break;
         case LIBRARY: case PROGRAM: break;
     }
@@ -1562,10 +1596,10 @@ static void confirm_discard(int route)
     lv_obj_set_style_bg_opa(ui.discard_overlay, LV_OPA_90, 0);
     lv_obj_add_flag(ui.discard_overlay, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *dialog = box(ui.discard_overlay, 15, 40, 290, 161, KIT_PANEL, 1);
-    label(dialog, 14, 14, "Discard edits?", title_font, KIT_PAPER);
-    label(dialog, 14, 55, "The time hasn't been saved.", body_font, KIT_MUTED);
-    button(dialog, 12, 102, 142, 44, KIT_ROYAL, KIT_PAPER, "Keep editing", NAV_KEEP_EDITS, NULL);
-    button(dialog, 162, 102, 116, 44, KIT_RAISED, KIT_PAPER, "Discard", NAV_DISCARD_EDITS, NULL);
+    label(dialog, 14, 14, tr("Discard edits?"), title_font, KIT_PAPER);
+    label(dialog, 14, 55, tr("The time hasn't been saved."), body_font, KIT_MUTED);
+    button(dialog, 12, 102, 142, 44, KIT_ROYAL, KIT_PAPER, tr("Keep editing"), NAV_KEEP_EDITS, NULL);
+    button(dialog, 162, 102, 116, 44, KIT_RAISED, KIT_PAPER, tr("Discard"), NAV_DISCARD_EDITS, NULL);
 }
 
 static void confirm_delete(void)
@@ -1576,10 +1610,10 @@ static void confirm_delete(void)
     lv_obj_set_style_bg_opa(ui.delete_overlay, LV_OPA_90, 0);
     lv_obj_add_flag(ui.delete_overlay, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *dialog = box(ui.delete_overlay, 19, 39, 282, 162, KIT_PANEL, 14);
-    label(dialog, 14, 16, "Delete this note?", title_font, KIT_PAPER);
-    label(dialog, 14, 54, "This erases the recording.", body_font, KIT_MUTED);
-    button(dialog, 12, 103, 125, 45, KIT_RAISED, KIT_PAPER, "Keep", NAV_KEEP, NULL);
-    button(dialog, 145, 103, 125, 45, KIT_ROYAL, KIT_PAPER, "Delete", NAV_DELETE, NULL);
+    label(dialog, 14, 16, tr("Delete this note?"), title_font, KIT_PAPER);
+    label(dialog, 14, 54, tr("This erases the recording."), body_font, KIT_MUTED);
+    button(dialog, 12, 103, 125, 45, KIT_RAISED, KIT_PAPER, tr("Keep"), NAV_KEEP, NULL);
+    button(dialog, 145, 103, 125, 45, KIT_ROYAL, KIT_PAPER, tr("Delete"), NAV_DELETE, NULL);
 }
 
 static void confirm_power(action_t action)
@@ -1592,11 +1626,11 @@ static void confirm_power(action_t action)
     lv_obj_set_style_bg_opa(ui.power_overlay, LV_OPA_90, 0);
     lv_obj_add_flag(ui.power_overlay, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *panel = box(ui.power_overlay, 15, 37, 290, 166, KIT_PANEL, 12);
-    label(panel, 14, 14, "SYSTEM POWER", small_font, KIT_SKY);
-    label(panel, 13, 36, restart ? "Restart Daylight?" : "Power off CoreS3?", title_font, KIT_PAPER);
-    label(panel, 14, 74, "Active tasks may stop.", body_font, KIT_MUTED);
-    button(panel, 12, 108, 127, 44, KIT_RAISED, KIT_PAPER, "Cancel", NAV_CANCEL_POWER, NULL);
-    button(panel, 147, 108, 131, 44, KIT_ROYAL, KIT_PAPER, restart ? "Restart" : "Power off",
+    label(panel, 14, 14, tr("SYSTEM POWER"), small_font, KIT_SKY);
+    label(panel, 13, 36, restart ? tr("Restart Daylight?") : tr("Power off CoreS3?"), title_font, KIT_PAPER);
+    label(panel, 14, 74, tr("Active tasks may stop."), body_font, KIT_MUTED);
+    button(panel, 12, 108, 127, 44, KIT_RAISED, KIT_PAPER, tr("Cancel"), NAV_CANCEL_POWER, NULL);
+    button(panel, 147, 108, 131, 44, KIT_ROYAL, KIT_PAPER, restart ? tr("Restart") : tr("Power off"),
            NAV_CONFIRM_POWER, NULL);
 }
 
@@ -1608,6 +1642,14 @@ void ui_lock(void)
     ui.edge_mark = NULL;
     lock_engage();
     lock_refresh(ui.view.clock_valid, ui.view.hour, ui.view.minute, -1);
+}
+
+void ui_language_changed(void)
+{
+    if(!ui.screen) return;
+    close_drawer();
+    close_controls();
+    paint_page();
 }
 
 void ui_system_button(void)
@@ -1650,13 +1692,13 @@ static void alarm_alert(void)
     lv_obj_set_style_bg_opa(ui.alarm_overlay, LV_OPA_90, 0);
     lv_obj_add_flag(ui.alarm_overlay, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *panel = box(ui.alarm_overlay, 22, 24, 276, 192, KIT_ROYAL, 14);
-    lv_obj_t *title = label(panel, 17, 17, "DAILY ALARM", small_font, KIT_PAPER);
+    lv_obj_t *title = label(panel, 17, 17, tr("DAILY ALARM"), small_font, KIT_PAPER);
     lv_obj_set_style_text_letter_space(title, 2, 0);
     char time[24];
     snprintf(time, sizeof(time), "%02d:%02d", ui.view.alarm_hour, ui.view.alarm_minute);
     label(panel, 14, 46, time, value_font, KIT_PAPER);
     art(panel, 203, 43, 58, 46, ART_BELL);
-    button(panel, 15, 128, 246, 47, KIT_PAPER, KIT_INK, "Dismiss alarm", ACT_ALARM_DISMISS, NULL);
+    button(panel, 15, 128, 246, 47, KIT_PAPER, KIT_INK, tr("Dismiss alarm"), ACT_ALARM_DISMISS, NULL);
 }
 
 #if DAYLIGHT_STAGE >= 4
@@ -1681,9 +1723,9 @@ static void radios_changed(unsigned which, void *user)
     bool linked = now.bluetooth == RADIO_BT_LINKED, was_linked = before.bluetooth == RADIO_BT_LINKED;
     before = now;
     unsigned showing = ui.page == PROGRAM ? ui.active_id : 0;
-    if(joined != was_joined && showing != 71) toast_show(joined ? TOAST_NOTE : TOAST_WARN, joined ? "Wi-Fi connected" : "Wi-Fi disconnected");
+    if(joined != was_joined && showing != 71) toast_show(joined ? TOAST_NOTE : TOAST_WARN, joined ? tr("Wi-Fi connected") : tr("Wi-Fi disconnected"));
     if(linked != was_linked && showing != 73)
-        toast_show(linked ? TOAST_NOTE : TOAST_WARN, linked ? "Bluetooth connected" : "Bluetooth disconnected");
+        toast_show(linked ? TOAST_NOTE : TOAST_WARN, linked ? tr("Bluetooth connected") : tr("Bluetooth disconnected"));
 }
 #ifdef ESP_PLATFORM
 /* A card put in, taken out or refused is said in a line, once the device is up. */
@@ -1697,10 +1739,10 @@ static void card_changed(unsigned which, void *user)
     sd_state_t was = before;
     before = card.state;
     if(card.state == was || was == SD_UNKNOWN || ui.view.uptime_seconds < 8) return;
-    if(card.state == SD_MOUNTED) toast_show(TOAST_NOTE, "SD card ready");
-    else if(card.state == SD_EJECTED) toast_show(TOAST_NOTE, "SD card can be taken out");
-    else if(card.state == SD_ABSENT && was == SD_MOUNTED) toast_show(TOAST_WARN, "SD card taken out");
-    else if(card.state == SD_UNSUPPORTED || card.state == SD_FAULT) toast_show(TOAST_WARN, card.detail[0] ? card.detail : "SD card cannot be read");
+    if(card.state == SD_MOUNTED) toast_show(TOAST_NOTE, tr("SD card ready"));
+    else if(card.state == SD_EJECTED) toast_show(TOAST_NOTE, tr("SD card can be taken out"));
+    else if(card.state == SD_ABSENT && was == SD_MOUNTED) toast_show(TOAST_WARN, tr("SD card taken out"));
+    else if(card.state == SD_UNSUPPORTED || card.state == SD_FAULT) toast_show(TOAST_WARN, card.detail[0] ? tr(card.detail) : tr("SD card cannot be read"));
 }
 #endif
 static void job_told(const char *text, bool trouble) { toast_show(trouble ? TOAST_WARN : TOAST_NOTE, text); }
@@ -1713,8 +1755,8 @@ static void battery_news(int percent, bool charging)
     static const int marks[] = {15, 5};
     for(unsigned i = 0; i < 2 && !charging; ++i)
         if(before > marks[i] && percent <= marks[i]) {
-            char line[40];
-            snprintf(line, sizeof(line), "Battery %d%%: connect a charger", percent);
+            char line[96];
+            snprintf(line, sizeof(line), tr("Battery %d%%: connect a charger"), percent);
             toast_show(TOAST_WARN, line);
             break;
         }
@@ -1950,7 +1992,7 @@ bool ui_check_core(char *summary, size_t cap)
     if(!ui_check_launch(13) || !ui.primary || !ui.presets[1] || !ui.extra || (ui.view.clock_valid && !*lv_label_get_text(ui.extra))) goto done;
     if(ui.view.focus_state == FOCUS_RUNNING || ui.view.focus_state == FOCUS_PAUSED) {
         check_tap(ui.alternate);
-        if(!ui.reset_armed || strcmp(lv_label_get_text(ui.alternate_text), "Reset?")) goto done;
+        if(!ui.reset_armed || strcmp(lv_label_get_text(ui.alternate_text), tr("Reset?"))) goto done;
     } else if(lv_obj_has_state(ui.presets[1], LV_STATE_DISABLED)) goto done;
 
     stage = "Voice Notes";

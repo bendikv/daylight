@@ -1,4 +1,5 @@
 #include "lock.h"
+#include "lang.h"
 #include "kit.h"
 #include "pixel_font.h"
 #include "settings.h"
@@ -207,10 +208,10 @@ static void say(void)
 {
     if (!lock.caption) return;
     unsigned wait = lock_wait_s();
-    char text[40];
-    if (wait >= 60) snprintf(text, sizeof(text), "Wrong PIN. Wait %u:%02u", wait / 60, wait % 60);
-    else if (wait) snprintf(text, sizeof(text), "Wrong PIN. Wait %u s", wait);
-    else snprintf(text, sizeof(text), "%s", lock.wrong ? "Wrong PIN" : "Enter PIN");
+    char text[96];
+    if (wait >= 60) snprintf(text, sizeof(text), tr("Wrong PIN. Wait %u:%02u"), wait / 60, wait % 60);
+    else if (wait) snprintf(text, sizeof(text), tr("Wrong PIN. Wait %u s"), wait);
+    else snprintf(text, sizeof(text), "%s", lock.wrong ? tr("Wrong PIN") : tr("Enter PIN"));
     if (strcmp(lv_label_get_text(lock.caption), text)) lv_label_set_text(lock.caption, text);
     lv_obj_set_style_text_color(lock.caption, lv_color_hex(lock.wrong || wait ? KIT_YELLOW : KIT_MUTED), 0);
     lv_obj_align(lock.caption, LV_ALIGN_TOP_MID, 0, 7);

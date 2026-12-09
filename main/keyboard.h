@@ -65,6 +65,9 @@ void keyboard_close(void);
 bool keyboard_is_open(void);
 /* The text typed so far; "" when closed. */
 const char *keyboard_text(void);
+/* The letters the keyboard opens with, as its language key chooses them:
+   Russian or English. Settings > Language sets them along with the texts. */
+void keyboard_letters(bool russian);
 /* Replaces the title with a notice until the next key. */
 void keyboard_message(const char *message);
 

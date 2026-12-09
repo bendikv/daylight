@@ -5,7 +5,7 @@
 
 enum { STAY_MS = 2800, WAIT_MS = 400, PATIENCE_MS = 350, STEP_MS = 110, STEP_PX = 32, RUNNER = 64 };
 static struct {
-    char text[64];
+    char text[128];
     toast_kind_t kind;
     lv_obj_t *bar, *runner;
     lv_timer_t *clock, *pace;

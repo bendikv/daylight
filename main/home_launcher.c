@@ -1,4 +1,5 @@
 #include "home_launcher.h"
+#include "lang.h"
 #include "crashlog.h"
 #include "settings.h"
 #include "worker.h"
@@ -25,9 +26,9 @@ enum { MAX_PAGES=12, TILES=4, W_CLOCK=128, W_ALARM, W_FOCUS, W_MEMOS, W_POWER, W
        W_CARD, W_TASKS, W_PACKING, W_SOUND, W_END, GUEST_BASE=160, GUEST_LIMIT=8 };
 typedef struct { const char *name; uint8_t app; } widget_t;
 static const widget_t widgets[] = {
-    {"Local clock",11}, {"Next alarm",12}, {"Focus session",13}, {"Voice memos",51},
-    {"Battery",5}, {"Wi-Fi link",71}, {"SD card",22}, {"Open tasks",31},
-    {"Packing",32}, {"Speaker volume",2}
+    {N_("Local clock"),11}, {N_("Next alarm"),12}, {N_("Focus session"),13}, {N_("Voice memos"),51},
+    {N_("Battery"),5}, {N_("Wi-Fi link"),71}, {N_("SD card"),22}, {N_("Open tasks"),31},
+    {N_("Packing"),32}, {N_("Speaker volume"),2}
 };
 typedef struct { char id[64], title[49]; uint8_t digest[32]; } guest_ref_t;
 typedef struct {
@@ -65,7 +66,7 @@ static struct {
     uint32_t child_count;
     lv_point_t start;
     uint32_t held_from;
-    char message[48];
+    char message[128];
     const view_t *view;
     void (*launch)(uint8_t);
     void (*repaint)(void);
@@ -140,7 +141,7 @@ static bool save(void)
     return true;
 }
 static const layout_t *current(void) { return home.mode==VIEW?&home.saved:&home.draft; }
-static const char *title(unsigned id) { return is_guest(id)?current()->refs[id-GUEST_BASE].title:is_widget(id)?widgets[id-W_CLOCK].name:library_name(id); }
+static const char *title(unsigned id) { return is_guest(id)?current()->refs[id-GUEST_BASE].title:is_widget(id)?tr(widgets[id-W_CLOCK].name):library_name(id); }
 static unsigned app_for(unsigned id) { return is_guest(id)?23:is_widget(id)?widgets[id-W_CLOCK].app:id; }
 static void tile_icon(lv_obj_t *o,unsigned id,int x,int y,int scale)
 {
@@ -193,15 +194,15 @@ static void card_reading(char *value,size_t n,char *detail,size_t d)
 #ifdef ESP_PLATFORM
     sd_info_t sd; sd_card_status(&sd);
     if(sd.state==SD_MOUNTED) {
-        snprintf(value,n,"%llu GB",(unsigned long long)((sd.capacity_bytes+500000000)/1000000000));
-        snprintf(detail,d,"%s",sd.detail);
+        snprintf(value,n,tr("%llu GB"),(unsigned long long)((sd.capacity_bytes+500000000)/1000000000));
+        snprintf(detail,d,"%s",tr(sd.detail));
     } else {
-        snprintf(value,n,"%s",sd.state==SD_ABSENT?"No card":sd.state==SD_EJECTED?"Ejected":"Unavailable");
-        snprintf(detail,d,"%s",sd.detail);
+        snprintf(value,n,"%s",sd.state==SD_ABSENT?tr("No card"):sd.state==SD_EJECTED?tr("Ejected"):tr("Unavailable"));
+        snprintf(detail,d,"%s",tr(sd.detail));
     }
 #else
     uint32_t serial=0; files_app_card_generation(&serial);
-    snprintf(value,n,"%s",serial?"Mounted":"No card");snprintf(detail,d,"Simulator card");
+    snprintf(value,n,"%s",serial?tr("Mounted"):tr("No card"));snprintf(detail,d,tr("Simulator card"));
 #endif
 }
 static void widget_read(unsigned id,const view_t *v,char *value,size_t n,char *detail,size_t d)
@@ -210,36 +211,36 @@ static void widget_read(unsigned id,const view_t *v,char *value,size_t n,char *d
     switch(id) {
     case W_CLOCK:
         if(v->clock_valid)snprintf(value,n,"%02d:%02d",v->hour,v->minute);
-        else snprintf(value,n,"Set time");
-        snprintf(detail,d,"Local time"); break;
+        else snprintf(value,n,tr("Set time"));
+        snprintf(detail,d,tr("Local time")); break;
     case W_ALARM:
         if(v->alarm_enabled) {
             snprintf(value,n,"%02d:%02d",v->alarm_hour,v->alarm_minute);
             if(v->clock_valid){int minutes=(v->alarm_hour-v->hour)*60+v->alarm_minute-v->minute;
-                snprintf(detail,d,"%s",v->alarm_ringing?"Ringing":minutes>0?"Today":"Tomorrow");}
-        } else {snprintf(value,n,"Off");snprintf(detail,d,"Set a daily alarm");} break;
+                snprintf(detail,d,"%s",v->alarm_ringing?tr("Ringing"):minutes>0?tr("Today"):tr("Tomorrow"));}
+        } else {snprintf(value,n,tr("Off"));snprintf(detail,d,tr("Set a daily alarm"));} break;
     case W_FOCUS:
         if(v->focus_state==FOCUS_RUNNING || v->focus_state==FOCUS_PAUSED) {
             snprintf(value,n,"%02d:%02d",v->focus_seconds/60,v->focus_seconds%60);
-            snprintf(detail,d,"%s",v->focus_state==FOCUS_PAUSED?"Paused":"In focus");
-        } else {snprintf(value,n,"%d min",v->focus_preset);snprintf(detail,d,"%s",v->focus_state==FOCUS_DONE?"Session complete":"Ready to focus");} break;
-    case W_MEMOS: snprintf(value,n,"%d memo%s",v->memo_count,v->memo_count==1?"":"s");
-        snprintf(detail,d,"%s",v->memo_state==MEMO_RECORDING?"Recording":v->memo_state==MEMO_PLAYING?"Playing":"Voice Notes"); break;
+            snprintf(detail,d,"%s",v->focus_state==FOCUS_PAUSED?tr("Paused"):tr("In focus"));
+        } else {snprintf(value,n,tr("%d min"),v->focus_preset);snprintf(detail,d,"%s",v->focus_state==FOCUS_DONE?tr("Session complete"):tr("Ready to focus"));} break;
+    case W_MEMOS: snprintf(value,n,tr_n((unsigned long)v->memo_count,"%d memo","%d memos"),v->memo_count);
+        snprintf(detail,d,"%s",v->memo_state==MEMO_RECORDING?tr("Recording"):v->memo_state==MEMO_PLAYING?tr("Playing"):tr("Voice Notes")); break;
     case W_POWER:
         if(v->power.present==BATTERY_PRESENT && v->power.battery_pct>=0 && v->power.battery_pct<=100)snprintf(value,n,"%d%%",v->power.battery_pct);
-        else snprintf(value,n,"%s",v->power.present==BATTERY_ABSENT?"No battery":"Unknown");
-        snprintf(detail,d,"%s / %s",power_source_name(v->power.source),charge_state_name(v->power.charge));break;
+        else snprintf(value,n,"%s",v->power.present==BATTERY_ABSENT?tr("No battery"):tr("Unknown"));
+        snprintf(detail,d,"%s / %s",tr(power_source_name(v->power.source)),tr(charge_state_name(v->power.charge)));break;
     case W_WIFI: {
-        wf_view_t w;wf_read(&w);snprintf(value,n,"%s",wf_state_name(w.state));
-        snprintf(detail,d,"%s",w.state==WF_READY?w.connected.ssid:w.state==WF_AP?w.ap_name:"Wi-Fi Manager");wf_wipe(&w,sizeof(w));break; }
+        wf_view_t w;wf_read(&w);snprintf(value,n,"%s",tr(wf_state_name(w.state)));
+        snprintf(detail,d,"%s",w.state==WF_READY?w.connected.ssid:w.state==WF_AP?w.ap_name:tr("Wi-Fi Manager"));wf_wipe(&w,sizeof(w));break; }
     case W_CARD: card_reading(value,n,detail,d);break;
     case W_TASKS: case W_PACKING: {
         tally_t *t=id==W_TASKS?&home.tallies.task:&home.tallies.packing;
-        if(!t->read){snprintf(value,n,"%s",home.org_finished?"Open to retry":home.org_requested?"Loading...":"Open to view");break;}
-        if(id==W_TASKS)snprintf(value,n,"%u open",t->count-t->marked);
-        else snprintf(value,n,"%u/%u packed",t->marked,t->count);
-        snprintf(detail,d,"%s",t->next[0]?t->next:t->count?"All done":id==W_TASKS?"No tasks yet":"No items yet");break; }
-    case W_SOUND:snprintf(value,n,"%d%%",v->volume);snprintf(detail,d,"%s",v->volume?"Speaker volume":"Muted");break;
+        if(!t->read){snprintf(value,n,"%s",home.org_finished?tr("Open to retry"):home.org_requested?tr("Loading..."):tr("Open to view"));break;}
+        if(id==W_TASKS)snprintf(value,n,tr("%u open"),t->count-t->marked);
+        else snprintf(value,n,tr("%u/%u packed"),t->marked,t->count);
+        snprintf(detail,d,"%s",t->next[0]?t->next:t->count?tr("All done"):id==W_TASKS?tr("No tasks yet"):tr("No items yet"));break; }
+    case W_SOUND:snprintf(value,n,"%d%%",v->volume);snprintf(detail,d,"%s",v->volume?tr("Speaker volume"):tr("Muted"));break;
     }
 }
 static void slide_values(slide_t *s,const view_t *view)
@@ -294,9 +295,9 @@ static void button_enabled(lv_obj_t *o,bool enabled)
 }
 static void navigation(lv_obj_t *p,int y,bool editing)
 {
-    char text[32];unsigned pages=current()->pages;
+    char text[96];unsigned pages=current()->pages;
     if(editing) {
-        snprintf(text,sizeof(text),home.mode==PIN_DESTINATION?"Pin on page %u / %u":home.mode==DESTINATION?"Move to page %u / %u":"Edit page %u / %u",home.page+1,pages);
+        snprintf(text,sizeof(text),home.mode==PIN_DESTINATION?tr("Pin on page %u / %u"):home.mode==DESTINATION?tr("Move to page %u / %u"):tr("Edit page %u / %u"),home.page+1,pages);
         lv_obj_t *name=label(p,47,y+5,226,text,&day_pixel_body,KIT_PAPER);
         lv_obj_set_style_text_align(name,LV_TEXT_ALIGN_CENTER,0);
         button(p,8,y,38,31,"<",PREV,KIT_PANEL);button(p,274,y,38,31,">",NEXT,KIT_PANEL);
@@ -331,7 +332,7 @@ static void grid(slide_t *s)
             label(o,9,52,131,name,size.x<=131?&day_pixel_body:&day_pixel_small,KIT_PAPER);
         }
     }
-    if(!any)button(p,52,55,216,49,"Add widget or app",ADD_FIRST,KIT_ROYAL);
+    if(!any)button(p,52,55,216,49,tr("Add widget or app"),ADD_FIRST,KIT_ROYAL);
 }
 /* The page after the last page of tiles is not part of the layout. Editing
    Home and Settings live there, so the pages themselves carry no controls. */
@@ -345,8 +346,8 @@ static void row(lv_obj_t *p,int y,unsigned bg,unsigned app,const char *name,cons
 }
 static void last_page(slide_t *s)
 {
-    row(s->obj,2,KIT_ROYAL,1,"Edit Home","WIDGETS, APPS AND PAGES",EDIT_HOME);
-    row(s->obj,87,KIT_PANEL,2,"Settings","BRIGHTNESS, DIMMING AND POWER",OPEN_SETTINGS);
+    row(s->obj,2,KIT_ROYAL,1,tr("Edit Home"),tr("WIDGETS, APPS AND PAGES"),EDIT_HOME);
+    row(s->obj,87,KIT_PANEL,2,tr("Settings"),tr("BRIGHTNESS, DIMMING AND POWER"),OPEN_SETTINGS);
 }
 static void make_slide(slide_t *s,uint8_t page)
 {
@@ -421,52 +422,52 @@ static void edit_grid(lv_obj_t *p)
     bool pin=home.mode==PIN_DESTINATION, move=home.mode==DESTINATION;
     navigation(p,42,true);
     if(home.page==0 && home.draft.classic) {
-        label(p,12,83,296,"Classic Home",&day_pixel_body,KIT_PAPER);
-        label(p,12,107,296,"Clock, focus and voice notes",&day_pixel_small,KIT_MUTED);
-        button(p,12,132,296,41,"Customize the tiles",CLASSIC,KIT_ROYAL);
+        label(p,12,83,296,tr("Classic Home"),&day_pixel_body,KIT_PAPER);
+        label(p,12,107,296,tr("Clock, focus and voice notes"),&day_pixel_small,KIT_MUTED);
+        button(p,12,132,296,41,tr("Customize the tiles"),CLASSIC,KIT_ROYAL);
     } else {
-        lv_obj_t *hint=label(p,48,65,224,pin?home.pending.title:move?"Tap the destination tile":"Tap to edit / drag to swap",&day_pixel_small,KIT_MUTED);
+        lv_obj_t *hint=label(p,48,65,224,pin?home.pending.title:move?tr("Tap the destination tile"):tr("Tap to edit / drag to swap"),&day_pixel_small,KIT_MUTED);
         lv_obj_set_style_text_align(hint,LV_TEXT_ALIGN_CENTER,0);
         for(unsigned i=0;i<TILES;i++) {
             unsigned id=home.draft.tiles[home.page][i];
             int x=8+(i%2)*155,y=78+(i/2)*57;
             lv_obj_t *o=box(p,x,y,149,52,id?KIT_PANEL:KIT_DEEP);
             if(id)tile_icon(o,id,8,7,1);
-            label(o,8,id?32:20,133,id?title(id):pin?"Pin here":move?"Move here":"+ Add tile",&day_pixel_small,id?KIT_PAPER:KIT_YELLOW);
+            label(o,8,id?32:20,133,id?title(id):pin?tr("Pin here"):move?tr("Move here"):tr("+ Add tile"),&day_pixel_small,id?KIT_PAPER:KIT_YELLOW);
             bind(o,SLOT_BASE+i);
         }
     }
-    if(pin || move)button(p,8,195,304,41,pin?"Cancel pin":"Cancel move",BACK,KIT_PANEL);
+    if(pin || move)button(p,8,195,304,41,pin?tr("Cancel pin"):tr("Cancel move"),BACK,KIT_PANEL);
     else {
-        button(p,8,195,88,41,"Cancel",EDIT_CANCEL,KIT_PANEL);
-        button(p,100,195,102,41,"Pages",SHOW_PAGES,KIT_DEEP);
-        button(p,206,195,106,41,"Save",EDIT_SAVE,KIT_ROYAL);
+        button(p,8,195,88,41,tr("Cancel"),EDIT_CANCEL,KIT_PANEL);
+        button(p,100,195,102,41,tr("Pages"),SHOW_PAGES,KIT_DEEP);
+        button(p,206,195,106,41,tr("Save"),EDIT_SAVE,KIT_ROYAL);
     }
 }
 static void item_menu(lv_obj_t *p)
 {
     uint8_t id=home.draft.tiles[home.page][home.selected];
-    label(p,10,51,298,id?title(id):"Add a tile",&day_pixel_body,KIT_PAPER);
-    button(p,8,82,149,44,"Add widget",SHOW_WIDGETS,KIT_ROYAL);
-    button(p,163,82,149,44,"Add app",SHOW_APPS,KIT_DEEP);
+    label(p,10,51,298,id?title(id):tr("Add a tile"),&day_pixel_body,KIT_PAPER);
+    button(p,8,82,149,44,tr("Add widget"),SHOW_WIDGETS,KIT_ROYAL);
+    button(p,163,82,149,44,tr("Add app"),SHOW_APPS,KIT_DEEP);
     if(id) {
-        button(p,8,134,149,44,"Move",MOVE,KIT_PANEL);
-        button(p,163,134,149,44,"Hide",HIDE,KIT_PANEL);
+        button(p,8,134,149,44,tr("Move"),MOVE,KIT_PANEL);
+        button(p,163,134,149,44,tr("Hide"),HIDE,KIT_PANEL);
     }
-    button(p,8,195,304,41,"Back",BACK,KIT_PANEL);
+    button(p,8,195,304,41,tr("Back"),BACK,KIT_PANEL);
 }
 static void palette(lv_obj_t *p)
 {
     bool list_widgets=home.mode==PICK_WIDGET;
-    button(p,8,42,73,32,"Back",BACK,KIT_PANEL);
-    label(p,90,49,219,list_widgets?"Choose a widget":"Choose an app",&day_pixel_body,KIT_PAPER);
+    button(p,8,42,73,32,tr("Back"),BACK,KIT_PANEL);
+    label(p,90,49,219,list_widgets?tr("Choose a widget"):tr("Choose an app"),&day_pixel_body,KIT_PAPER);
     lv_obj_t *list=box(p,8,80,304,155,KIT_INK);
     lv_obj_add_flag(list,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_MOMENTUM);
     lv_obj_set_scroll_dir(list,LV_DIR_VER);lv_obj_set_scrollbar_mode(list,LV_SCROLLBAR_MODE_AUTO);
     unsigned row=0;
     if(home.mode==PICK_CATEGORY) {
         lv_obj_t *o=box(list,0,row++*40,298,37,KIT_DEEP);
-        app_icon_create(o,23,7,10,1);label(o,34,9,255,"Choose from SD card",&day_pixel_body,KIT_PAPER);
+        app_icon_create(o,23,7,10,1);label(o,34,9,255,tr("Choose from SD card"),&day_pixel_body,KIT_PAPER);
         bind(o,OPEN_SD_LIBRARY);
     }
     for(unsigned id=list_widgets?W_CLOCK:1;id<(list_widgets?W_END:101);id++) {
@@ -485,17 +486,17 @@ static void palette(lv_obj_t *p)
 }
 static void pages(lv_obj_t *p)
 {
-    char heading[48];snprintf(heading,sizeof(heading),"Page %u of %u",home.page+1,home.draft.pages);
+    char heading[48];snprintf(heading,sizeof(heading),tr("Page %u of %u"),home.page+1,home.draft.pages);
     label(p,9,48,300,heading,&day_pixel_body,KIT_PAPER);
-    lv_obj_t *add=button(p,8,78,149,43,"New page",ADD_PAGE,KIT_ROYAL);
+    lv_obj_t *add=button(p,8,78,149,43,tr("New page"),ADD_PAGE,KIT_ROYAL);
     button_enabled(add,home.draft.pages<MAX_PAGES);
     bool empty=true;
     for(unsigned i=0;i<TILES;i++)if(home.draft.tiles[home.page][i])empty=false;
-    lv_obj_t *remove=button(p,163,78,149,43,"Remove page",REMOVE_PAGE,KIT_PANEL);
+    lv_obj_t *remove=button(p,163,78,149,43,tr("Remove page"),REMOVE_PAGE,KIT_PANEL);
     button_enabled(remove,empty && home.page>0 && home.draft.pages>1);
-    if(home.page==0)button(p,8,132,304,40,home.draft.classic?"Use tile layout":"Use classic Home",CLASSIC,KIT_DEEP);
-    else if(!empty)label(p,10,140,302,"Hide or move tiles to remove this page.",&day_pixel_small,KIT_MUTED);
-    button(p,8,195,304,41,"Back",BACK,KIT_PANEL);
+    if(home.page==0)button(p,8,132,304,40,home.draft.classic?tr("Use tile layout"):tr("Use classic Home"),CLASSIC,KIT_DEEP);
+    else if(!empty)label(p,10,140,302,tr("Hide or move tiles to remove this page."),&day_pixel_small,KIT_MUTED);
+    button(p,8,195,304,41,tr("Back"),BACK,KIT_PANEL);
 }
 static void repaint(void)
 {
@@ -544,7 +545,7 @@ static void place_pin(void)
         if(spare<0 && !used(GUEST_BASE+i,home.page,home.selected))spare=i;
     }
     home.mode=EDIT;
-    if(spare<0)snprintf(home.message,sizeof(home.message),"Eight SD apps pinned. Hide one first.");
+    if(spare<0)snprintf(home.message,sizeof(home.message),"%s",tr("Eight SD apps pinned. Hide one first."));
     else {
         home.draft.refs[spare]=home.pending;
         home.draft.tiles[home.page][home.selected]=(uint8_t)(GUEST_BASE+spare);
@@ -625,7 +626,7 @@ static void command(int code)
     case ADD_FIRST:home_launcher_edit();command(SLOT_BASE);return;
     case EDIT_CANCEL:home.page=home.origin;home.mode=VIEW;break;
     case EDIT_SAVE:
-        if(!save()){snprintf(home.message,sizeof(home.message),"Couldn't save. Retry or Cancel.");break;}
+        if(!save()){snprintf(home.message,sizeof(home.message),"%s",tr("Couldn't save. Retry or Cancel."));break;}
         home.mode=VIEW;break;
     case SHOW_PAGES:home.mode=PAGES;break;
     case ADD_PAGE:
@@ -763,10 +764,10 @@ void home_launcher_open(lv_obj_t *screen,void (*launch)(uint8_t),void (*redraw)(
         navigation(screen,NAV_Y,false);break;
     case EDIT:case DESTINATION:case PIN_DESTINATION:edit_grid(screen);break;
     case PIN_REPLACE:
-        label(screen,10,55,298,"Replace this tile?",&day_pixel_body,KIT_PAPER);
+        label(screen,10,55,298,tr("Replace this tile?"),&day_pixel_body,KIT_PAPER);
         label(screen,10,96,296,title(home.draft.tiles[home.page][home.selected]),&day_pixel_small,KIT_MUTED);
         label(screen,10,122,296,home.pending.title,&day_pixel_body,KIT_PAPER);
-        button(screen,8,193,149,41,"Keep",BACK,KIT_PANEL);button(screen,163,193,149,41,"Replace",PIN_CONFIRM,KIT_ROYAL);break;
+        button(screen,8,193,149,41,tr("Keep"),BACK,KIT_PANEL);button(screen,163,193,149,41,tr("Replace"),PIN_CONFIRM,KIT_ROYAL);break;
     case PAGES:pages(screen);break;
     case ITEM:item_menu(screen);break;
     case PICK_APP:case PICK_CATEGORY:case PICK_WIDGET:palette(screen);break;

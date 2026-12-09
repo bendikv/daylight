@@ -28,6 +28,7 @@ extern "C" {
 #include "wifi_app.h"
 #include "kit.h"
 #include "pixel_font.h"
+#include "lang.h"
 }
 
 #include <SDL.h>
@@ -40,6 +41,9 @@ extern "C" {
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <map>
+#include <regex>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -119,6 +123,144 @@ void step(uint32_t elapsed)
     lv_timer_handler();
 }
 
+// ---- The suite in Russian ----
+// `daylight-sim --screenshots DIR --lang ru` runs every test with the screen in
+// Russian. A test still names what it looks for in English; said() gives what
+// the screen says for it: the entry of the Russian texts, or, for a line put
+// together from values ("Note 2 of 2"), the entry it was made from with the
+// same values in it.
+bool russian_run = false;
+std::set<std::string> texts_missing;                    // asked of tr() in Russian, and not there
+std::map<std::string, std::string> latin_shown, crowded; // what a screenshot showed in Latin letters; labels that do not fit
+
+struct said_pattern { std::regex match; std::string form[3]; bool counted; size_t weight; };
+
+std::string value_pattern(const std::string &format, size_t &at)
+{
+    // at is on a '%': returns the pattern for its value and moves past it; "" for "%%".
+    static const std::regex spec("^%[-+ 0#]*[0-9]*(\\.[0-9]+)?(hh|h|ll|l|z|j|t)?([diouxXcsfgeEGp%])");
+    std::smatch found;
+    std::string rest = format.substr(at);
+    if (!std::regex_search(rest, found, spec)) { ++at; return "%"; }
+    at += found.length(0);
+    char kind = found.str(3)[0];
+    return kind == '%' ? "" : kind == 's' ? "([\\s\\S]*?)" : kind == 'c' ? "([\\s\\S])" : kind == 'x' || kind == 'X' ? "([0-9a-fA-F]+)" :
+           kind == 'f' || kind == 'g' || kind == 'e' ? "(-?[0-9.]+)" : "(-?[0-9]+)";
+}
+
+std::vector<said_pattern> &said_patterns()
+{
+    static std::vector<said_pattern> patterns;
+    if (!patterns.empty()) return patterns;
+    auto add = [&](const char *english, const char *const *forms, int count) {
+        std::string format = english, pattern;
+        size_t weight = 0, values = 0;
+        for (size_t at = 0; at < format.size();) {
+            if (format[at] == '%') {
+                std::string value = value_pattern(format, at);
+                if (value.empty()) pattern += "%", ++weight;
+                else pattern += value, ++values;
+            } else {
+                if (std::strchr("\\^$.|?*+()[]{}", format[at])) pattern += '\\';
+                pattern += format[at++];
+                ++weight;
+            }
+        }
+        if (!values || !weight) return;
+        said_pattern made{std::regex(pattern), {}, count > 1, weight};
+        for (int n = 0; n < count; ++n) made.form[n] = forms[n];
+        patterns.push_back(made);
+    };
+    for (unsigned n = 0; n < lang_ru_line_count; ++n) add(lang_ru_lines[n].english, &lang_ru_lines[n].text, 1);
+    for (unsigned n = 0; n < lang_ru_count_count; ++n) add(lang_ru_counts[n].english, lang_ru_counts[n].form, 3);
+    std::stable_sort(patterns.begin(), patterns.end(), [](const said_pattern &a, const said_pattern &b) { return a.weight > b.weight; });
+    return patterns;
+}
+
+std::string said(const std::string &english)
+{
+    if (lang() != LANG_RUSSIAN || english.empty()) return english;
+    const char *known = tr(english.c_str());
+    if (known != english.c_str()) return known;
+    texts_missing.erase(english); // a test's own asking is not the firmware's
+    for (const auto &pattern : said_patterns()) {
+        std::smatch values;
+        if (!std::regex_match(english, values, pattern.match)) continue;
+        int form = 0;
+        if (pattern.counted) {
+            unsigned long count = 0;
+            for (size_t n = 1; n < values.size(); ++n)
+                if (!values.str(n).empty() && std::isdigit(static_cast<unsigned char>(values.str(n)[0]))) { count = std::stoul(values.str(n)); break; }
+            form = count % 10 == 1 && count % 100 != 11 ? 0 : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? 1 : 2;
+        }
+        std::string out;
+        const std::string &format = pattern.form[form];
+        size_t next = 1;
+        for (size_t at = 0; at < format.size();) {
+            if (format[at] != '%') { out += format[at++]; continue; }
+            std::string value = value_pattern(format, at);
+            if (value.empty()) out += '%';
+            else if (next < values.size()) {
+                std::string inner = values.str(next++);
+                out += inner == english ? inner : said(inner);
+            }
+        }
+        return out;
+    }
+    // A line the firmware joins from parts: "External / full".
+    static const std::regex joint(R"(\s+/\s+|\s{2,}|: )");
+    std::sregex_iterator part(english.begin(), english.end(), joint), none;
+    if (part == none) return english;
+        std::string out, joined;
+    size_t from = 0;
+    // A part may be in the catalog with its joint in front: " / TOKEN".
+    auto add = [&](const std::string &piece) {
+        const std::string whole = joined + piece;
+        const char *known = joined.empty() ? whole.c_str() : tr(whole.c_str());
+        texts_missing.erase(whole);
+        out += known != whole.c_str() ? std::string(known) : joined + said(piece);
+    };
+    for (; part != none; ++part) {
+        add(english.substr(from, static_cast<size_t>(part->position()) - from));
+        joined = part->str();
+        from = static_cast<size_t>(part->position() + part->length());
+    }
+    add(english.substr(from));
+    return out;
+}
+// True when shown is english as the screen would say it, in any place (tr_at).
+bool says(const char *shown, const std::string &english)
+{
+    if (said(english) == shown) return true;
+    if (lang() != LANG_RUSSIAN) return false;
+        if (english == shown) return true; // what somebody typed, or a name from outside, stays as it is
+    // A joined line may carry such a text in any of its parts: "Purchase: Tea" is "Покупка: Tea".
+    static const std::regex joint(R"(\s+/\s+|\s{2,}|: )");
+    std::vector<std::string> made{""};
+    size_t from = 0;
+    for (std::sregex_iterator part(english.begin(), english.end(), joint), none;; ++part) {
+        const bool last = part == none;
+        const std::string piece = english.substr(from, last ? std::string::npos : static_cast<size_t>(part->position()) - from);
+        const std::string turned = said(piece), join = last ? "" : part->str();
+        std::vector<std::string> next;
+        for (const auto &start : made) {
+            next.push_back(start + turned + join);
+            if (turned != piece && next.size() < 64) next.push_back(start + piece + join);
+        }
+        made.swap(next);
+        if (last) break;
+        from = static_cast<size_t>(part->position() + part->length());
+    }
+    for (const auto &line : made)
+        if (line == shown) return true;
+    for (unsigned n = 0; n < lang_ru_line_count; ++n) {
+        const char *mark = std::strchr(lang_ru_lines[n].english, '\004');
+        if (mark && english == mark + 1 && !std::strcmp(lang_ru_lines[n].text, shown)) return true;
+    }
+    return false;
+}
+void audit(const std::string &shot);
+
 void setup(int initial_seconds)
 {
     clock_base = initial_seconds;
@@ -134,6 +276,9 @@ void setup(int initial_seconds)
     model_init(&model);
     model.view.clock_valid = true;
     std::snprintf(model.view.memo_status, sizeof(model.view.memo_status), "Audio needs the device");
+    lang_init();
+    lang_on_missing([](const char *english) { if (!std::strpbrk(english, "\xD0\xD1")) texts_missing.insert(english); });
+    if (russian_run) lang_set(LANG_RUSSIAN);
     netupdate_init(); /* as on the device: Settings names the firmware it runs */
     ui_init(dispatch);
     step(40);
@@ -158,6 +303,7 @@ void save_png(const std::filesystem::path &path)
     if (!png_image_write_to_file(&img, path.string().c_str(), 0, rgb.data(), 0, nullptr)) {
         throw std::runtime_error(img.message);
     }
+    audit(path.filename().string());
 }
 
 void touch(int x, int y, bool down)
@@ -181,7 +327,7 @@ void tap(int x, int y)
 
 bool has_text(lv_obj_t *obj, const char *text)
 {
-    if (lv_obj_check_type(obj, &lv_label_class) && std::strcmp(lv_label_get_text(obj), text) == 0) {
+    if (lv_obj_check_type(obj, &lv_label_class) && says(lv_label_get_text(obj), text)) {
         return true;
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
@@ -195,9 +341,17 @@ void expect(bool condition, const char *message)
     if (!condition) throw std::runtime_error(message);
 }
 
+// What the screen says, for a failure in a Russian run.
+void dump_labels(lv_obj_t *obj)
+{
+    if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) return;
+    if (lv_obj_check_type(obj, &lv_label_class) && *lv_label_get_text(obj)) std::fprintf(stderr, "    [%s]\n", lv_label_get_text(obj));
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) dump_labels(lv_obj_get_child(obj, i));
+}
 void expect_text(const char *text)
 {
     if (!has_text(lv_screen_active(), text) && !has_text(lv_layer_top(), text)) {
+        if (russian_run) { std::fprintf(stderr, "  wanted [%s], the screen says:\n", said(text).c_str()); dump_labels(lv_screen_active()); dump_labels(lv_layer_top()); }
         throw std::runtime_error(std::string("Touch navigation missed label: ") + text);
     }
 }
@@ -439,24 +593,24 @@ void test_switcher(const std::filesystem::path &directory)
     tap(27, 19);
 }
 
-void check_power_readings(bool settings)
+void check_power_readings()
 {
     struct PowerCase {
         power_state_t state;
-        const char *level, *detail, *source, *status;
+        const char *level, *detail;
     };
     const PowerCase samples[] = {
-        {power_decode(-1,-1,-1,-1,-1,false), "Batt. ?", "Source unknown", "Unknown", "Batt. ?"},
-        {power_decode(0x20,0x15,100,8,1,true), "No battery", "USB power", "USB", "No battery"},
-        {power_decode(0x28,0x14,100,8,1,false), "100%", "External / full", "External", "100% full"},
-        {power_decode(0x08,0x55,24,8,1,false), "24%", "Battery / discharging", "Battery", "24% discharging"},
-        {power_decode(0x28,0x32,73,8,1,true), "73%", "USB / charging", "USB", "73% charging"},
+        {power_decode(-1,-1,-1,-1,-1,false), "Batt. ?", "Source unknown"},
+        {power_decode(0x20,0x15,100,8,1,true), "No battery", "USB power"},
+        {power_decode(0x28,0x14,100,8,1,false), "100%", "External / full"},
+        {power_decode(0x08,0x55,24,8,1,false), "24%", "Battery / discharging"},
+        {power_decode(0x28,0x32,73,8,1,true), "73%", "USB / charging"},
     };
     for (const auto &sample : samples) {
         model.view.power = sample.state;
         step(40);
-        expect_text(settings ? sample.source : sample.level);
-        expect_text(settings ? sample.status : sample.detail);
+        expect_text(sample.level);
+        expect_text(sample.detail);
     }
 }
 
@@ -564,7 +718,7 @@ void test_home_animation()
 
 lv_obj_t *find_label(lv_obj_t *obj, const char *text)
 {
-    if (lv_obj_check_type(obj, &lv_label_class) && !std::strcmp(lv_label_get_text(obj), text)) return obj;
+    if (lv_obj_check_type(obj, &lv_label_class) && says(lv_label_get_text(obj), text)) return obj;
     for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
         if (auto *child=find_label(lv_obj_get_child(obj, i), text)) return child;
     return nullptr;
@@ -624,6 +778,25 @@ void tap_label(const char *name)
     lv_obj_update_layout(lv_screen_active());
     lv_area_t bounds;lv_obj_get_coords(obj,&bounds);
     tap((bounds.x1+bounds.x2)/2,(bounds.y1+bounds.y2)/2);
+}
+
+// A Settings tile says On or Off in a word, or with a lamp where the words
+// have no room (Russian): a small square, filled for On and hollow for Off.
+bool tile_says(const char *name, bool on)
+{
+    lv_obj_t *title = find_label(lv_screen_active(), name);
+    if (!title) return false;
+    lv_obj_t *tile = lv_obj_get_parent(title);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(tile); ++i) {
+        lv_obj_t *child = lv_obj_get_child(tile, i);
+        if (lv_obj_check_type(child, &lv_label_class)) {
+            if (says(lv_label_get_text(child), on ? "On" : "Off")) return true;
+        } else if (lv_obj_get_width(child) == 10 && lv_obj_get_height(child) == 10 && lv_obj_get_child_count(child) == 1) {
+            const lv_color_t rim = lv_obj_get_style_bg_color(child, LV_PART_MAIN), core = lv_obj_get_style_bg_color(lv_obj_get_child(child, 0), LV_PART_MAIN);
+            return lv_color_eq(rim, core) == on;
+        }
+    }
+    return false;
 }
 
 void from_home(unsigned id)
@@ -738,6 +911,7 @@ void test_keyboard(const std::filesystem::path &directory)
 {
     char report[160] = "";
     expect(keyboard_selftest(report, sizeof(report)), report);
+    expect(lang_selftest(report, sizeof(report)), report);
     expect(apps_selftest(report, sizeof(report)), report);
     expect(kit_selftest(report, sizeof(report)), report);
     expect(events_selftest(report, sizeof(report)), report);
@@ -959,11 +1133,11 @@ void test_in_place()
     tap_pin();
     expect(lv_obj_get_parent(wait_label("Metronome"))==row && lv_obj_get_parent(row)==box,"Pinning kept the same row");
     expect(lv_obj_get_scroll_y(list)==scrolled,"Pinning kept the list where it was");
-    expect(!std::strcmp(lv_label_get_text(lv_obj_get_child(pin,0)),"Unpin"),"The button now says Unpin");
+    expect(said("Unpin")==lv_label_get_text(lv_obj_get_child(pin,0)),"The button now says Unpin");
     auto did=kit_last();
     expect(did.reused>40 && did.made==0 && did.removed==0 && did.repainted==1,"Pinning repainted one button");
     tap_pin();
-    expect(!std::strcmp(lv_label_get_text(lv_obj_get_child(pin,0)),"Pin") && lv_obj_get_scroll_y(list)==scrolled,"Unpinning restores the button");
+    expect(said("Pin")==lv_label_get_text(lv_obj_get_child(pin,0)) && lv_obj_get_scroll_y(list)==scrolled,"Unpinning restores the button");
     // A search is a different page: it starts again from the top.
     tap_label("Favorites");
     wait_label("Show all");
@@ -1123,13 +1297,13 @@ void test_notices(const std::filesystem::path &directory)
     auto on_top=[](const char *text){return find_label(lv_layer_top(),text)!=nullptr;};
     expect_text("Daylight");
     toast_dismiss();
-    toast_show(TOAST_NOTE,"Tasks saved");
+    toast_show(TOAST_NOTE,said("Tasks saved").c_str());
     step(40);
-    expect(on_top("Tasks saved") && !std::strcmp(toast_text(),"Tasks saved"),"A notice shows its line");
+    expect(on_top("Tasks saved") && said("Tasks saved")==toast_text(),"A notice shows its line");
     lv_area_t bar;lv_obj_get_coords(lv_obj_get_parent(find_label(lv_layer_top(),"Tasks saved")),&bar);
     expect(bar.x1==8 && bar.x2==311 && bar.y1==206 && bar.y2==233,"The notice sits at the foot of the screen");
     save_png(directory/"notice.png");
-    toast_show(TOAST_WARN,"Battery 15%: connect a charger");
+    toast_show(TOAST_WARN,said("Battery 15%: connect a charger").c_str());
     step(40);
     expect(!on_top("Tasks saved") && on_top("Battery 15%: connect a charger"),"A newer notice takes the place of the old one");
     save_png(directory/"notice-warning.png");
@@ -1146,9 +1320,9 @@ void test_notices(const std::filesystem::path &directory)
     // While the keyboard is open the notice waits.
     from_home(3);tap_label("Search apps");
     expect(keyboard_is_open(),"The keyboard opened");
-    toast_show(TOAST_NOTE,"Expenses saved");
+    toast_show(TOAST_NOTE,said("Expenses saved").c_str());
     step(900);
-    expect(!on_top("Expenses saved") && !std::strcmp(toast_text(),"Expenses saved"),"A notice waits while the keyboard is open");
+    expect(!on_top("Expenses saved") && said("Expenses saved")==toast_text(),"A notice waits while the keyboard is open");
     fill_text("timer");
     tap_label("Search");expect(!keyboard_is_open(),"The keyboard closed");
     step(500);
@@ -1313,7 +1487,7 @@ void test_cat(const std::filesystem::path &directory)
     expect(cat_do("hungry"), "hungry");
     for (int i = 0; i < 200 && cat_field("asks") != "food"; ++i) cat_ticks(1);
     for (int i = 0; i < 80 && !*toast_text(); ++i) cat_ticks(1);
-    expect(cat_field("doing") == "ask" && std::string(toast_text()) == "The cat is hungry" && cat_said == CAT_SAYS_MEOW && cat_said_count == 1,
+    expect(cat_field("doing") == "ask" && said("The cat") + " " + said("is hungry") == toast_text() && cat_said == CAT_SAYS_MEOW && cat_said_count == 1,
            "A hungry cat asks once, with a meow and a line");
     cat_ticks(9);
     save_png(directory / "cat-ask.png");
@@ -1397,7 +1571,7 @@ void test_cat(const std::filesystem::path &directory)
     save_png(directory / "cat-ginger.png");
     expect(cat_do("lonely"), "lonely");
     for (int i = 0; i < 300 && !*toast_text(); ++i) cat_ticks(1);
-    expect(std::string(toast_text()) == "Mishka wants company", "It asks by its name");
+    expect("Mishka " + said("wants company") == toast_text(), "It asks by its name");
     x = std::stoi(cat_field("x"));
     tap(x, 42 + 70);
     cat_until_idle(directory, "company", 0);
@@ -1585,7 +1759,7 @@ void test_lock(const std::filesystem::path &directory)
     press_system_key();expect_text("Daylight");
 
     // Settings > PIN lock: a new PIN, typed twice.
-    open_settings();expect_text("PIN lock");expect_text("Off");
+    open_settings();expect(tile_says("PIN lock", false), "Settings shows the PIN lock off");
     tap_label("PIN lock");
     expect(keyboard_is_open() && has_text(lv_screen_active(), "New PIN"), "PIN lock asks for a new PIN");
     lv_point_t none;
@@ -1600,7 +1774,7 @@ void test_lock(const std::filesystem::path &directory)
     expect(keyboard_is_open() && !lock_enabled(), "A different second PIN is refused");
     tap_key(KEYBOARD_ERASE);type_pad("0");tap_label("Turn on");
     expect(!keyboard_is_open() && lock_enabled() && !lock_locked(), "The PIN is set, and the device stays open");
-    expect(!std::strcmp(toast_text(), "PIN lock is on"), "Setting the PIN is said");
+    expect(said("PIN lock is on") == toast_text(), "Setting the PIN is said");
     expect_text("PIN lock");expect_text("Settings");
     save_png(directory/"settings-pin.png");
 
@@ -1677,7 +1851,7 @@ void test_lock(const std::filesystem::path &directory)
     for (int i = 0; i < 4; ++i) tap_key(KEYBOARD_ERASE);
     type_pad("2580");tap_label("Turn off");
     expect(!keyboard_is_open() && !lock_enabled() && !lock_locked(), "The PIN turns the lock off");
-    expect(!std::strcmp(toast_text(), "PIN lock is off"), "Turning it off is said");
+    expect(said("PIN lock is off") == toast_text(), "Turning it off is said");
     ui_lock();step(30);
     expect(!lock_locked(), "Nothing locks any more");
     for (unsigned depth = 0; depth < 4 && !has_text(lv_screen_active(), "Daylight"); ++depth) press_system_key();
@@ -1951,6 +2125,59 @@ void test_media_browsers(const std::filesystem::path &directory)
 #include "utility_workflows.inc"
 #include "bluetooth_workflow.inc"
 
+// After each screenshot: which labels do not fit where they stand, and, in a
+// Russian run, which still show English words. Written beside the pictures.
+void audit_walk(lv_obj_t *obj, const std::string &shot)
+{
+    if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) return;
+    if (lv_obj_check_type(obj, &lv_label_class)) {
+        std::string text = lv_label_get_text(obj);
+        lv_area_t own, frame;
+        lv_obj_get_coords(obj, &own);
+        bool on_screen = own.x2 >= 0 && own.x1 < width && own.y2 >= 0 && own.y1 < height;
+        if (on_screen && !text.empty()) {
+            if (russian_run && std::regex_search(text, std::regex("[A-Za-z]{3}"))) latin_shown.emplace(text, shot);
+            lv_obj_t *parent = lv_obj_get_parent(obj);
+            lv_obj_get_coords(parent, &frame);
+            bool scrolls = false;
+            for (lv_obj_t *above = parent; above; above = lv_obj_get_parent(above))
+                if (lv_obj_get_scroll_x(above) || lv_obj_get_scroll_right(above) > 0) scrolls = true;
+            if (!scrolls && lv_label_get_long_mode(obj) == LV_LABEL_LONG_MODE_CLIP && (own.x2 > frame.x2 || own.x1 < frame.x1 || own.x2 >= width))
+                crowded.emplace(text + "  [past its box by " + std::to_string(std::max<int>(own.x2 - frame.x2, own.x2 - width + 1)) + "]", shot);
+            for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i) {
+                lv_obj_t *other = lv_obj_get_child(parent, static_cast<int32_t>(i));
+                if (other == obj || !lv_obj_check_type(other, &lv_label_class) || lv_obj_has_flag(other, LV_OBJ_FLAG_HIDDEN) || !*lv_label_get_text(other)) continue;
+                lv_area_t theirs;
+                lv_obj_get_coords(other, &theirs);
+                if (own.x1 <= theirs.x2 && theirs.x1 <= own.x2 && own.y1 <= theirs.y2 && theirs.y1 <= own.y2 && own.x1 <= theirs.x1)
+                    crowded.emplace(text + "  [over \"" + lv_label_get_text(other) + "\"]", shot);
+            }
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) audit_walk(lv_obj_get_child(obj, static_cast<int32_t>(i)), shot);
+}
+void audit(const std::string &shot)
+{
+    audit_walk(lv_screen_active(), shot);
+    audit_walk(lv_layer_top(), shot);
+}
+void audit_write(const std::filesystem::path &directory)
+{
+    auto write = [&](const char *name, const std::map<std::string, std::string> &lines) {
+        FILE *file = std::fopen((directory / name).string().c_str(), "w");
+        if (!file) return;
+        for (const auto &line : lines) std::fprintf(file, "%-24s %s\n", line.second.c_str(), line.first.c_str());
+        std::fclose(file);
+    };
+    write("crowded.txt", crowded);
+    if (!russian_run) return;
+    write("latin.txt", latin_shown);
+    FILE *file = std::fopen((directory / "missing.txt").string().c_str(), "w");
+    if (!file) return;
+    for (const auto &text : texts_missing) std::fprintf(file, "%s\n", text.c_str());
+    std::fclose(file);
+}
+
 void screenshots(const std::filesystem::path &directory)
 {
     char code[9];
@@ -1961,7 +2188,7 @@ void screenshots(const std::filesystem::path &directory)
     std::filesystem::create_directories(directory);
     setup(9 * 3600 + 41 * 60);
     expect_text("Daylight");
-    check_power_readings(false);
+    check_power_readings();
     save_png(directory / "home.png");
     test_home_animation();
     launcher_workflows(directory);
@@ -1991,7 +2218,7 @@ void screenshots(const std::filesystem::path &directory)
     model.view.has_memo = true;
     model.view.memo_index = 2;
     model.view.memo_count = 2;
-    std::snprintf(model.view.memo_detail, sizeof(model.view.memo_detail), "Ready to play");
+    std::snprintf(model.view.memo_detail, sizeof(model.view.memo_detail), "Ready to record");
     tap(240, 210);
     expect_text("Note 2 of 2");
     expect(last_action == ACT_MEMO_REFRESH, "Entering notes refreshes storage");
@@ -2112,7 +2339,29 @@ void screenshots(const std::filesystem::path &directory)
     tap(27, 21);
     open_settings();
     expect_text("Auto dim");
-    check_power_readings(true);
+    {
+        // Language: a tap changes it, keeps it and builds the page again in the other; the tile
+        // names both in their own words whichever is on. A second tap comes back.
+        lang_t was = lang(), other = was == LANG_RUSSIAN ? LANG_ENGLISH : LANG_RUSSIAN;
+        expect_text("Language");
+        expect_text("ENGLISH / РУССКИЙ");
+        expect_text(was == LANG_RUSSIAN ? "RU" : "EN");
+        tap(80, 212);
+        expect(lang() == other && settings_int("daylight", "lang_v1", -1) == other, "A tap on Language changes it and keeps it");
+        expect(settings_int("dl_keys", "lang_v1", 0) == (other == LANG_RUSSIAN), "The keyboard's letters follow the language");
+        lv_obj_t *title = find_label(lv_screen_active(), "Settings");
+        expect(title && !std::strcmp(lv_label_get_text(title), other == LANG_RUSSIAN ? "Настройки" : "Settings"),
+               "Settings is built again in the other language");
+        expect_text(other == LANG_RUSSIAN ? "RU" : "EN");
+        expect_text("ENGLISH / РУССКИЙ");
+        expect_text("Auto dim");
+        if (!russian_run) save_png(directory / "settings-russian.png");
+        tap(80, 212);
+        expect(lang() == was && settings_int("daylight", "lang_v1", -1) == was, "A second tap comes back");
+        expect_text(was == LANG_RUSSIAN ? "RU" : "EN");
+        // The rest of the suite types in Latin letters whatever the language.
+        keyboard_letters(false);
+    }
     int initial_brightness = model.view.brightness;
     tap_label("Brightness");tap_label("20%");
     expect(model.view.brightness==20,"Brightness preset applies immediately");
@@ -2166,6 +2415,7 @@ void screenshots(const std::filesystem::path &directory)
     test_media_browsers(directory);
     test_everyday_files_media();
     std::puts("Touch navigation, quick controls, app reordering, power states, day/night motion and idle checks passed.");
+    audit_write(directory);
 }
 
 void interact()
@@ -2225,6 +2475,10 @@ int main(int argc, char **argv)
     try {
         if (argc == 1) interact();
         else if (argc == 3 && std::strcmp(argv[1], "--screenshots") == 0) screenshots(argv[2]);
+        else if (argc == 5 && std::strcmp(argv[1], "--screenshots") == 0 && std::strcmp(argv[3], "--lang") == 0 && std::strcmp(argv[4], "ru") == 0) {
+            russian_run = true;
+            try { screenshots(argv[2]); } catch (...) { save_png(std::filesystem::path(argv[2]) / "failure.png"); audit_write(argv[2]); if (russian_run) { std::fprintf(stderr, "  the screen says:\n"); dump_labels(lv_screen_active()); dump_labels(lv_layer_top()); } throw; }
+        }
         else if (argc == 4 && std::strcmp(argv[1], "--open") == 0) {
             // Opens one app over and over, for a profiler: daylight-sim --open ID TIMES
             setup(7 * 3600 + 60);
@@ -2237,7 +2491,7 @@ int main(int argc, char **argv)
             auto spent = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started);
             std::printf("%d opens, %.1f us each\n", times, times ? spent.count() / double(times) : 0.0);
         }
-        else throw std::runtime_error("Usage: daylight-sim [--screenshots DIR | --open ID TIMES]");
+        else throw std::runtime_error("Usage: daylight-sim [--screenshots DIR [--lang ru] | --open ID TIMES]");
     } catch (const std::exception &error) {
         std::fprintf(stderr, "%s\n", error.what());
         return 1;

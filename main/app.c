@@ -1,6 +1,7 @@
 #include "board.h"
 #include "netupdate.h"
 #include "cat_voice.h"
+#include "lang.h"
 #include "cat.h"
 #include "update.h"
 #include "toast.h"
@@ -113,21 +114,21 @@ static void request_power(bool restart)
 {
     const char *error = NULL;
     if (files_app_busy()) {
-        error = "Finish or cancel the file operation";
+        error = N_("Finish or cancel the file operation");
     } else if (!memos_prepare_shutdown()) {
-        error = "Audio busy or note could not be saved";
+        error = N_("Audio busy or note could not be saved");
     } else {
         uint64_t now = millis();
-        if (!store_save(&model, now, wall_time(now)) || !settings_flush()) error = "Could not save settings";
+        if (!store_save(&model, now, wall_time(now)) || !settings_flush()) error = N_("Could not save settings");
         else if (restart) esp_restart();
-        else if (!board_power_off()) error = "Power controller did not respond";
+        else if (!board_power_off()) error = N_("Power controller did not respond");
         else {
             vTaskDelay(pdMS_TO_TICKS(1000));
-            error = "Device is still powered";
+            error = N_("Device is still powered");
         }
         memos_cancel_shutdown();
     }
-    snprintf(model.view.system_error, sizeof(model.view.system_error), "%s", error ? error : "Restart failed");
+    snprintf(model.view.system_error, sizeof(model.view.system_error), "%s", error ? error : N_("Restart failed"));
 }
 
 static bool apply(input_t e, uint64_t now)
@@ -147,6 +148,17 @@ static bool apply(input_t e, uint64_t now)
             printf("DL AWAKE setting=%d auto_dim=%d plugged=%d dims=%d\n", model.view.plugged_awake, model.view.auto_dim, plugged,
                    standby_dims(model.view.auto_dim, model.view.plugged_awake, plugged));
             return changed;
+        }
+        if (e.hour == -3) {
+            /* "lang", "lang en", "lang ru": the language of the screen. */
+            bool changed = e.minute >= 0 && lang() != (lang_t)e.minute;
+            if (changed && board_display_lock(2000)) {
+                lang_set((lang_t)e.minute);
+                ui_language_changed();
+                board_display_unlock();
+            }
+            printf("DL LANG %s\n", lang() == LANG_RUSSIAN ? "ru" : "en");
+            return false;
         }
         const view_t *v = &model.view;
         printf("DL STATUS app=%s version=%s uptime=%" PRIu32 " display=320x240 ui_ready_ms=%" PRIu32 " clock=%s time=%02d:%02d focus=%d "
@@ -201,6 +213,7 @@ void app_main(void)
     if (!inputs) { ESP_LOGE("daylight", "Cannot allocate input queue"); return; }
     model_init(&model);
     store_init();
+    lang_init();
     /* What ended the last start, and whether this one should be a careful one. */
     crashlog_start();
     ESP_ERROR_CHECK(board_init());
@@ -225,9 +238,9 @@ void app_main(void)
         ui_render(&model.view);
         /* With a PIN set, the device starts locked. */
         ui_lock();
-        if (crashlog_safe_start()) toast_show(TOAST_WARN, "Safe start: card, Wi-Fi and Home layout are off");
-        else if (update_on_trial()) toast_show(TOAST_NOTE, "New firmware: on trial for half a minute");
-        else if (crashlog_restarted_by_fault()) toast_show(TOAST_WARN, "Restarted after a fault");
+        if (crashlog_safe_start()) toast_show(TOAST_WARN, tr("Safe start: card, Wi-Fi and Home layout are off"));
+        else if (update_on_trial()) toast_show(TOAST_NOTE, tr("New firmware: on trial for half a minute"));
+        else if (crashlog_restarted_by_fault()) toast_show(TOAST_WARN, tr("Restarted after a fault"));
         lv_refr_now(NULL);
         first_paint_ms = (uint32_t)millis();
         board_display_unlock();
@@ -308,7 +321,7 @@ void app_main(void)
         bool audio = model.view.memo_state != MEMO_IDLE, timing = model.view.focus_state == FOCUS_RUNNING;
         if (board_display_lock(50)) {
             if (finished || alarm || pending_key || tested) lv_display_trigger_activity(NULL);
-            if (confirmed) toast_show(TOAST_NOTE, "New firmware confirmed");
+            if (confirmed) toast_show(TOAST_NOTE, tr("New firmware confirmed"));
             /* From a dark display the key only brings the light back. */
             if (pending_key && standby_screen() != SCREEN_OFF) ui_system_button();
             pending_key = false;

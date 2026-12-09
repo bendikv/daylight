@@ -1,4 +1,5 @@
 #include "console.h"
+#include "lang.h"
 #include "netupdate.h"
 #include "esp_system.h"
 #include "update.h"
@@ -132,7 +133,7 @@ static void receive_update(size_t size)
     static uint8_t frame[FRAME + 4];
     char why[120] = "";
     if (!update_begin(size, why, sizeof(why))) { printf("DL ERR %s\n", why); return; }
-    if (board_display_lock(500)) { toast_show(TOAST_NOTE, "Receiving new firmware"); board_display_unlock(); }
+    if (board_display_lock(500)) { toast_show(TOAST_NOTE, tr("Receiving new firmware")); board_display_unlock(); }
     printf("DL UPDATE ready frame=%d\n", FRAME);
     fflush(stdout);
     size_t done = 0;
@@ -160,7 +161,7 @@ static void receive_update(size_t size)
     }
     bool ok = update_finish(why, sizeof(why));
     if (board_display_lock(500)) {
-        toast_show(ok ? TOAST_NOTE : TOAST_WARN, ok ? "New firmware is ready: restart to try it" : "The update was not accepted");
+        toast_show(ok ? TOAST_NOTE : TOAST_WARN, ok ? tr("New firmware is ready: restart to try it") : tr("The update was not accepted"));
         board_display_unlock();
     }
     printf(ok ? "DL UPDATE done %s\n" : "DL ERR %s\n", why);
@@ -352,6 +353,10 @@ static void interpret(const char *line)
     else if (!strcmp(line, "awake")) command(-2, -1);
     else if (!strcmp(line, "awake on")) command(-2, 1);
     else if (!strcmp(line, "awake off")) command(-2, 0);
+    /* Settings > Language: what it is, or setting it. */
+    else if (!strcmp(line, "lang")) command(-3, -1);
+    else if (!strcmp(line, "lang en")) command(-3, 0);
+    else if (!strcmp(line, "lang ru")) command(-3, 1);
     else if (!strcmp(line, "check card") || !strcmp(line,"check sd")) {
         sd_info_t sd;
         sd_card_status(&sd);
@@ -459,6 +464,12 @@ static void interpret(const char *line)
             board_display_unlock();
         }
         printf("DL CHECK %s icons=%u double_size=%u %s\n",ok && icons==31 && doubled==31?"ok":"failed",icons,doubled,msg);
+    } else if (!strcmp(line,"check lang")) {
+        /* The test reads in each language in turn, so the display waits for it. */
+        char msg[160]="Display busy";
+        bool ok=board_display_lock(2000);
+        if(ok){ok=lang_selftest(msg,sizeof(msg));board_display_unlock();}
+        printf("DL CHECK %s %s\n",ok?"ok":"failed",msg);
     } else if (!strcmp(line,"check keyboard")) {
         /* Types on a plain app page, so Home's page swipe cannot see the strokes. */
         char msg[160]="Display busy";

@@ -1,4 +1,5 @@
 #include "keyboard.h"
+#include "lang.h"
 #include "settings.h"
 #include "kit.h"
 #include "pixel_font.h"
@@ -94,6 +95,12 @@ static bool russian(void)
 {
     if (language < 0) language = settings_int("dl_keys", "lang_v1", 0) == 1;
     return language == 1;
+}
+void keyboard_letters(bool in_russian)
+{
+    if (russian() == in_russian) return;
+    language = in_russian;
+    settings_set_int("dl_keys", "lang_v1", language);
 }
 static uint8_t home_page(keyboard_kind_t kind)
 {
@@ -506,7 +513,7 @@ static void bar_tap(lv_event_t *event)
     if (id == REVEAL) {
         bool masked = !lv_textarea_get_password_mode(kb.input);
         lv_textarea_set_password_mode(kb.input, masked);
-        lv_label_set_text(lv_obj_get_child(kb.reveal, 0), masked ? "Show" : "Hide");
+        lv_label_set_text(lv_obj_get_child(kb.reveal, 0), masked ? tr("Show") : tr("Hide"));
     } else finish(id == ACCEPT);
 }
 static lv_obj_t *plain(lv_obj_t *parent, int x, int y, int w, int h, int fill)
@@ -599,7 +606,7 @@ lv_obj_t *keyboard_open(lv_obj_t *owner, const keyboard_t *request)
 static lv_obj_t *build(lv_obj_t *owner, const keyboard_t *request, const char *value)
 {
     const bool tall = request->multiline;
-    const char *accept = request->accept && *request->accept ? request->accept : "Done";
+    const char *accept = request->accept && *request->accept ? request->accept : tr("Done");
     kb.kind = request->kind;
     kb.secret = request->secret;
     kb.multiline = tall;
@@ -633,11 +640,11 @@ static lv_obj_t *build(lv_obj_t *owner, const keyboard_t *request, const char *v
     int accept_width = text_width(accept, accept_font) + 18;
     if (accept_width < 62) accept_width = 62;
     int right = 318 - accept_width;
-    bar_button(2, 54, "Cancel", &day_pixel_small, KIT_RAISED, CANCEL);
+    bar_button(2, 54, tr("Cancel"), &day_pixel_small, KIT_RAISED, CANCEL);
     bar_button(right, accept_width, accept, accept_font, KIT_ROYAL, ACCEPT);
     if (kb.secret) {
         right -= 50;
-        kb.reveal = bar_button(right, 48, "Show", &day_pixel_small, KIT_RAISED, REVEAL);
+        kb.reveal = bar_button(right, 48, tr("Show"), &day_pixel_small, KIT_RAISED, REVEAL);
     }
     kb.title = caption(kb.root, 62, 4, kb.name, &day_pixel_small, KIT_MUTED);
     kb.count = caption(kb.root, 62, 16, "", &day_pixel_small, KIT_LINE);

@@ -7,6 +7,8 @@
 void ui_init(void (*dispatch)(action_t));
 void ui_render(const view_t *view);
 void ui_system_button(void);
+/* The language was changed from outside Settings: what is showing is built again. */
+void ui_language_changed(void);
 /* Shows the lock screen when a PIN is set (lock.h): at start, when the display
    has turned itself off, from Quick controls. */
 void ui_lock(void);

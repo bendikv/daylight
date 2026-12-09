@@ -1,4 +1,5 @@
 #include "model.h"
+#include "lang.h"
 
 #include <limits.h>
 #include <string.h>
@@ -11,16 +12,16 @@ static void update_recommendation(model_t *m)
     const bool have_clock = v->clock_valid && v->hour >= 0 && v->hour < 24;
 
     if (v->session_count > 0 && v->session_count % 4 == 0) {
-        v->recommendation = "Take a breather";
+        v->recommendation = N_("Take a breather");
         v->recommended_minutes = 5;
     } else if (have_clock && (v->hour >= 21 || v->hour < 7)) {
-        v->recommendation = "Wind down";
+        v->recommendation = N_("Wind down");
         v->recommended_minutes = 5;
     } else if (have_clock && v->hour < 12 && v->session_count > 0) {
-        v->recommendation = "Deep focus";
+        v->recommendation = N_("Deep focus");
         v->recommended_minutes = 50;
     } else {
-        v->recommendation = have_clock && v->hour < 12 ? "Morning focus" : "Find your focus";
+        v->recommendation = have_clock && v->hour < 12 ? N_("Morning focus") : N_("Find your focus");
         v->recommended_minutes = 25;
     }
     if (have_clock && !(v->session_count > 0 && v->session_count % 4 == 0)) {
@@ -29,7 +30,7 @@ static void update_recommendation(model_t *m)
         for (int i = 1; i < 3; ++i) if (counts[i] > counts[best]) best = i;
         if (counts[best] >= 3 && counts[best] > counts[(best + 1) % 3] &&
             counts[best] > counts[(best + 2) % 3]) {
-            v->recommendation = "Your usual pace";
+            v->recommendation = N_("Your usual pace");
             v->recommended_minutes = lengths[best];
         }
     }
@@ -298,10 +299,10 @@ power_state_t power_decode(int status1, int status2, int gauge, int modules, int
 const char *power_source_name(power_source_t source)
 {
     switch (source) {
-    case POWER_USB: return "usb";
-    case POWER_EXTERNAL: return "external";
-    case POWER_BATTERY: return "battery";
-    default: return "unknown";
+    case POWER_USB: return N_("usb");
+    case POWER_EXTERNAL: return N_("external");
+    case POWER_BATTERY: return N_("battery");
+    default: return N_("unknown");
     }
 }
 
@@ -310,17 +311,17 @@ const char *battery_presence_name(battery_presence_t present)
     switch (present) {
     case BATTERY_PRESENT: return "present";
     case BATTERY_ABSENT: return "absent";
-    default: return "unknown";
+    default: return N_("unknown");
     }
 }
 
 const char *charge_state_name(charge_state_t charge)
 {
     switch (charge) {
-    case CHARGE_CHARGING: return "charging";
-    case CHARGE_FULL: return "full";
-    case CHARGE_DISCHARGING: return "discharging";
-    case CHARGE_IDLE: return "not_charging";
-    default: return "unknown";
+    case CHARGE_CHARGING: return N_("charging");
+    case CHARGE_FULL: return N_("full");
+    case CHARGE_DISCHARGING: return N_("discharging");
+    case CHARGE_IDLE: return N_("not_charging");
+    default: return N_("unknown");
     }
 }
