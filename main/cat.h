@@ -51,6 +51,16 @@ typedef struct {
 
 /* The first Home page was built: the cat moves in. NULL: the page is going. */
 void cat_attach(lv_obj_t *page);
+/* The same on a page laid out otherwise. All in the page's own pixels: the
+   line it sits on, the lower line it jumps down to (the same line when there
+   is none), how far left and right it goes, where it sits, where it rubs its
+   head, where its pile and its bowl go, and how tall the page is. */
+typedef struct { int floor, ground, left, right, home_x, rub_x, pile_x, bowl_x, tall; } cat_place_t;
+void cat_attach_at(lv_obj_t *page, const cat_place_t *where);
+/* The sun or the moon on its page, in the page's pixels. Now and then the
+   cat jumps at it, hangs on by its claws and slides off, and the marks stay
+   a few seconds. No radius: there is none within reach. */
+void cat_sky(int x, int y, int radius);
 void cat_world(const cat_world_t *world);
 /* 0: the display is lit. 1: dimmed. 2: off. */
 void cat_rest(int level);

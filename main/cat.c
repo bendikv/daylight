@@ -17,7 +17,18 @@
    bottom edge. One cell of a drawing is CELL pixels square: the cat is 60 by
    48. The script's distances were written for two-pixel cells; U() brings
    them to the size in use. */
-enum { FLOOR = 84, GROUND = 172, LEFT = 14, RIGHT = 306, HOME_X = 200, RUB_X = 199, PILE_X = 292, TICK_MS = 125, CELL = 3, THINGS = 12 };
+enum { TICK_MS = 125, CELL = 3, THINGS = 12 };
+/* Where it lives on its page; the clock card unless the page says otherwise. */
+static const cat_place_t on_the_clock_card = {.floor = 84, .ground = 172, .left = 14, .right = 306, .home_x = 200, .rub_x = 199, .pile_x = 292, .bowl_x = 252, .tall = 172};
+static cat_place_t place = {.floor = 84, .ground = 172, .left = 14, .right = 306, .home_x = 200, .rub_x = 199, .pile_x = 292, .bowl_x = 252, .tall = 172};
+#define FLOOR (place.floor)
+#define GROUND (place.ground)
+#define LEFT (place.left)
+#define RIGHT (place.right)
+#define HOME_X (place.home_x)
+#define RUB_X (place.rub_x)
+#define PILE_X (place.pile_x)
+#define BOWL_X (place.bowl_x)
 #define U(n) ((n) * CELL / 2)
 enum { PINK = 0xFF8FA8 }; /* nose, tongue, inner ear: the one colour outside the kit */
 enum { ASK_EVERY_S = 20 * 60, ASK_FOR_TICKS = 400, MEAL_TO_PILE_S = 3600, PILE_LASTS_S = 12 * 3600, NIGHT_FROM = 22, NIGHT_TO = 7 };
@@ -27,10 +38,10 @@ static const char *const need_names[NEEDS] = {"food", "play", "company"};
 
 typedef enum {
     A_IDLE, A_SWISH, A_WASH, A_TUMMY, A_EAT, A_POOP, A_CLAWS, A_PEEK, A_SNEEZE, A_RUB, A_SLEEP, A_YARN, A_DOWN,
-    A_ASK, A_PETTED, A_ANNOYED, A_WOKEN, A_HOME, A_SULK, A_STRETCH, ACTS
+    A_SKY, A_ASK, A_PETTED, A_ANNOYED, A_WOKEN, A_HOME, A_SULK, A_STRETCH, ACTS
 } act_t;
 static const char *const act_names[ACTS] = {"idle", "swish", "wash", "tummy", "eat", "poop", "claws", "peek", "sneeze", "rub", "sleep",
-                                            "yarn", "down", "ask", "petted", "annoyed", "woken", "home", "sulk", "stretch"};
+                                            "yarn", "down", "sky", "ask", "petted", "annoyed", "woken", "home", "sulk", "stretch"};
 
 enum { T_NONE, T_PROP, T_SCRATCH };
 typedef struct {
@@ -69,6 +80,8 @@ static struct cat_state {
     /* where its activity has got to */
     uint16_t line;
     int i, j, k, h, n, step, d, way;
+    int sky_x, sky_y, sky_r; /* the sun or the moon on its page; no radius, none within reach */
+    int lit_x, lit_y, lit_r; /* the same as it was when it jumped */
     float to, v, x0, x1, turn;
     uint32_t ticks, taps[4], seed;
     uint8_t tap_count;
@@ -283,9 +296,9 @@ static bool act_tummy(void)
 static bool act_eat(void)
 {
     BEGIN;
-    cat.bowl = thing_new(CAT_BOWL_FULL, 252, FLOOR);
+    cat.bowl = thing_new(CAT_BOWL_FULL, BOWL_X, FLOOR);
     say(CAT_SAYS_TRILL);
-    WALK(252 - U(26), U(2));
+    WALK(BOWL_X - U(26), U(2));
     cat.dir = 1;
     for (cat.i = 0; cat.i < 40; ++cat.i) {
         cat.pose = (cat.i >> 1) % 2 ? CAT_EAT_B : CAT_EAT_A;
@@ -556,6 +569,66 @@ static bool act_down(void)
     WALK(HOME_X, U(2));
     END;
 }
+/* It jumps at the sun or the moon, hangs on by its claws and slides off.
+   The marks its claws leave stay a few seconds. */
+static bool act_sky(void)
+{
+    enum { REACH = U(22), PAWS = U(26) }; /* its claws, from the middle of its feet */
+    BEGIN;
+    if (!cat.sky_r) return false;
+    cat.d = cat.sky_x - REACH >= LEFT + U(20) ? 1 : -1;
+    WALK(card((float)(cat.sky_x - REACH * cat.d)), U(2));
+    cat.dir = cat.d;
+    HOLD(CAT_SIT_WIDE, 8); /* it has seen it */
+    HOLD(CAT_BOW, 2);
+    HOLD(CAT_BOW_B, 2);
+    HOLD(CAT_BOW, 2);
+    if (!cat.sky_r) return false;
+    cat.lit_x = cat.sky_x;
+    cat.lit_y = cat.sky_y;
+    cat.lit_r = cat.sky_r;
+    cat.x = card((float)(cat.lit_x - REACH * cat.d));
+    cat.n = FLOOR - PAWS - (cat.lit_y - cat.lit_r / 2); /* how far up its claws go */
+    if (cat.n < U(8)) return false;
+    for (cat.i = 1; cat.i <= 5; ++cat.i) {
+        cat.pose = CAT_LEAP;
+        cat.dy = -(int)lroundf((float)cat.n * sinf(1.5707963f * (float)cat.i / 5));
+        YIELD;
+    }
+    for (cat.i = 0; cat.i < 8; ++cat.i) { /* it has it */
+        cat.pose = cat.i % 2 ? CAT_CLAWS_B : CAT_CLAWS_A;
+        if (cat.i % 4 == 0) say(CAT_SAYS_SCRATCH);
+        YIELD;
+    }
+    for (cat.i = 0, cat.step = 0; cat.dy < 0; ++cat.i) { /* and has not: slowly while its claws are in it, then down */
+        cat.k = FLOOR + cat.dy - PAWS;
+        if (cat.k < cat.lit_y + cat.lit_r - 2 * CELL) {
+            cat.pose = cat.i % 2 ? CAT_CLAWS_B : CAT_CLAWS_A;
+            if (cat.i % 3 == 0 && cat.k + 4 * CELL <= cat.lit_y + cat.lit_r - 2) { /* a mark, where the whole of it is on the disc */
+                thing_t *mark = &cat.things[thing_new(1, (float)(cat.lit_x - CELL - CELL / 2), (float)cat.k)];
+                mark->kind = T_SCRATCH;
+                mark->until = cat.ticks + 40;
+            }
+            if (cat.i % 6 == 3) say(CAT_SAYS_SCRATCH);
+            cat.dy += CELL;
+        } else {
+            cat.pose = CAT_CLAWS_A;
+            cat.step += 5;
+            cat.dy += 4 + cat.step;
+        }
+        if (cat.dy > 0) cat.dy = 0;
+        YIELD;
+    }
+    cat.dy = 0;
+    HOLD(CAT_FLAT, 8);
+    HOLD(CAT_SIT_SHUT, 4);
+    for (cat.i = 0; cat.i < 12; ++cat.i) { /* a wash, as if nothing had happened */
+        cat.pose = cat.i < 6 ? CAT_WASH_A : (cat.i >> 1) % 2 ? CAT_WASH_C : CAT_WASH_B;
+        YIELD;
+    }
+    HOLD(CAT_SIT_A, 3);
+    END;
+}
 /* Back to its place: up from the foot of the page when it is down there. */
 static bool act_home(void)
 {
@@ -655,7 +728,7 @@ static bool act_stretch(void)
     END;
 }
 static bool (*const acts[ACTS])(void) = {act_idle, act_swish, act_wash, act_tummy, act_eat, act_poop, act_claws, act_peek, act_sneeze, act_rub,
-                                         act_sleep, act_yarn, act_down, act_ask, act_petted, act_annoyed, act_woken, act_home, act_sulk,
+                                         act_sleep, act_yarn, act_down, act_sky, act_ask, act_petted, act_annoyed, act_woken, act_home, act_sulk,
                                          act_stretch};
 
 /* Activities that begin on the card: from the foot of the page it goes home first. */
@@ -718,6 +791,11 @@ static void choose(void)
     }
     static const uint8_t often[] = {A_SWISH, A_SWISH, A_SWISH, A_SWISH, A_SWISH, A_WASH, A_WASH, A_WASH, A_TUMMY, A_TUMMY, A_TUMMY,
                                     A_SNEEZE, A_RUB, A_RUB, A_CLAWS, A_CLAWS, A_PEEK, A_SLEEP, A_SLEEP, A_DOWN};
+    /* Where there is a sun or a moon within reach it has a go at it now and then. */
+    if (cat.sky_r && !rnd(9)) {
+        start(A_SKY);
+        return;
+    }
     uint32_t pick = rnd(sizeof(often) + 2);
     if (pick < sizeof(often)) start((act_t)often[pick]);
     /* Bored, it plays by itself. With needs off it eats and plays now and then for the look of it. */
@@ -845,8 +923,9 @@ static void draw(lv_event_t *event)
         const thing_t *thing = &cat.things[n];
         if (thing->kind == T_NONE || thing->hide) continue;
         if (thing->kind == T_SCRATCH) {
-            kit_fill(layer, &page, (int)thing->x, (int)thing->y, CELL, 3 * CELL, KIT_SKY);
-            kit_fill(layer, &page, (int)thing->x + 2 * CELL, (int)thing->y + CELL, CELL, 3 * CELL, KIT_SKY);
+            int ink = thing->prop ? KIT_DEEP : KIT_SKY; /* dark on the sun and the moon */
+            kit_fill(layer, &page, (int)thing->x, (int)thing->y, CELL, 3 * CELL, ink);
+            kit_fill(layer, &page, (int)thing->x + 2 * CELL, (int)thing->y + CELL, CELL, 3 * CELL, ink);
             continue;
         }
         const cat_prop_art_t *art = &cat_props[thing->prop];
@@ -926,9 +1005,31 @@ static void forget_drawn(void)
     cat.was_shown = false;
     for (int n = 0; n <= THINGS; ++n) cat.things[n].was_shown = false;
 }
-void cat_attach(lv_obj_t *page)
+static void settle(void);
+static void attach(lv_obj_t *page);
+void cat_attach_at(lv_obj_t *page, const cat_place_t *where)
 {
     load();
+    if (!where) where = &on_the_clock_card;
+    if (page && memcmp(where, &place, sizeof(place))) { /* another page: it is in its place there, with its pile */
+        bool pile = cat.pile >= 0;
+        place = *where;
+        settle();
+        if (pile) cat.things[cat.pile].x = (float)PILE_X, cat.things[cat.pile].y = (float)FLOOR;
+        cat.x = (float)HOME_X;
+        cat.sky_r = 0;
+    }
+    attach(page);
+}
+void cat_attach(lv_obj_t *page) { cat_attach_at(page, NULL); }
+void cat_sky(int x, int y, int radius)
+{
+    cat.sky_x = x;
+    cat.sky_y = y;
+    cat.sky_r = radius;
+}
+static void attach(lv_obj_t *page)
+{
     if (cat.stage) { /* the page it was on is going */
         lv_obj_t *old = cat.stage;
         cat.stage = NULL;
@@ -942,7 +1043,7 @@ void cat_attach(lv_obj_t *page)
     lv_obj_remove_style_all(stage);
     lv_obj_remove_flag(stage, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_pos(stage, 0, 0);
-    lv_obj_set_size(stage, 320, GROUND);
+    lv_obj_set_size(stage, 320, place.tall);
     /* Only a touch on the cat itself is the cat's. */
     lv_obj_add_flag(stage, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_ADV_HITTEST);
     lv_obj_add_event_cb(stage, hit_test, LV_EVENT_HIT_TEST, NULL);
@@ -1109,7 +1210,7 @@ bool cat_do(const char *what)
             keep();
             return true;
         }
-    for (int act = A_SWISH; act <= A_DOWN; ++act)
+    for (int act = A_SWISH; act <= A_SKY; ++act)
         if (!strcmp(what, act_names[act])) {
             if (cat.dozing) return false;
             start((act_t)act);
@@ -1147,7 +1248,7 @@ static struct {
 static bool sound_state(void)
 {
     return cat.pose < CAT_POSES && cat.x > -60 && cat.x < 380 && cat.y >= FLOOR && cat.y <= GROUND && !cat.overflow && cat.dy <= 2 &&
-           cat.dy >= -U(20);
+           (cat.dy >= -U(20) || cat.act == A_SKY);
 }
 /* Runs until the cat has finished what it is doing and whatever follows from it. */
 static bool run_out(const char *what)
@@ -1180,7 +1281,7 @@ static void test_world(int hour, uint32_t uptime_s)
 static bool rules(void)
 {
     /* Every activity runs to its end and leaves the cat on the card. */
-    for (int act = A_SWISH; act <= A_DOWN; ++act) {
+    for (int act = A_SWISH; act <= A_SKY; ++act) {
         cat.queued = -1;
         start((act_t)act);
         if (!run_out(act_names[act])) return false;
@@ -1189,6 +1290,21 @@ static bool rules(void)
         if (act == A_YARN && cat.need[NEED_PLAY] != 1) return fail("The yarn did not amuse it");
         if (act == A_POOP && cat.pile < 0) return fail("No pile");
     }
+    /* It jumps at a sun, its claws mark it, and it comes down again. */
+    settle();
+    cat.x = HOME_X;
+    cat_sky(150, 40, 18);
+    start(A_SKY);
+    bool jumped = false, marked = false;
+    for (unsigned n = 0; n < 400 && cat.running; ++n) {
+        tick();
+        if (!sound_state()) return fail("The jump at the sun left the cat in a bad state");
+        if (cat.dy < -U(8)) jumped = true;
+        for (int t = 0; t < THINGS; ++t)
+            if (cat.things[t].kind == T_SCRATCH && cat.things[t].prop && cat.things[t].until) marked = true;
+    }
+    cat_sky(0, 0, 0);
+    if (cat.running || !jumped || !marked || cat.dy || cat.y != FLOOR) return fail("The jump at the sun");
     /* A tap on the pile cleans it up; a touch beside the cat is not the cat's. */
     if (!touched(PILE_X, FLOOR - 4) || cat.pile >= 0) return fail("The pile stayed");
     settle();
@@ -1316,7 +1432,16 @@ static bool rules(void)
     }
     return true;
 }
+static bool on_the_card_test(char *message, size_t capacity);
 bool cat_selftest(char *message, size_t capacity)
+{
+    cat_place_t here = place; /* the rules are written for the clock card */
+    place = on_the_clock_card;
+    bool ok = on_the_card_test(message, capacity);
+    place = here;
+    return ok;
+}
+static bool on_the_card_test(char *message, size_t capacity)
 {
     load();
     saved = cat;
