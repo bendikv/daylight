@@ -1,4 +1,5 @@
 #include "file_tools.h"
+#include "lang.h"
 #include "worker.h"
 #include "kit.h"
 #include "apps.h"
@@ -52,9 +53,9 @@ static void update_progress(lv_timer_t *unused)
 {
     (void)unused;
     if(!t.progress || !t.pending)return;
-    char line[42];
-    if(atomic_load(&t.pending->canceled))strcpy(line,"Canceling...");
-    else snprintf(line,sizeof(line),"Reading file  %u%%",atomic_load(&t.pending->percent));
+    char line[72];
+    if(atomic_load(&t.pending->canceled))snprintf(line,sizeof(line),"%s",tr("Canceling..."));
+    else snprintf(line,sizeof(line),tr("Reading file  %u%%"),atomic_load(&t.pending->percent));
     if(strcmp(lv_label_get_text(t.progress),line))lv_label_set_text(t.progress,line);
 }
 static bool path_for_manifest(const char *r,const char *relative,char p[272],char m[FILES_PATH])
@@ -71,7 +72,7 @@ static bool apply_text(const char *r,request_t *j,const char *relative,const cha
     if(compare){
         op->op=FS_READ;files_store_run(&store,op,out);
         ok=out->ok&&out->editable&&!strcmp(out->text,j->original);
-        if(!ok)snprintf(j->message,sizeof(j->message),"File changed or unavailable. Your draft is still open.");
+        if(!ok)snprintf(j->message,sizeof(j->message),"%s",tr("File changed or unavailable. Your draft is still open."));
     }
     if(ok){
         op->op=create?FS_CREATE:FS_SAVE;strcpy(op->text,value);files_store_run(&store,op,out);
@@ -120,10 +121,10 @@ static void work(void *arg)
                 if(stat(path,&st)==0)continue;
                 if(errno!=ENOENT)goto release;
                 ok=apply_text(r,j,j->path,j->text,true,false);
-                if(ok)snprintf(j->message,sizeof(j->message),"Saved to Internal/Note-%04u.txt",i);
+                if(ok)snprintf(j->message,sizeof(j->message),tr("Saved to Internal/Note-%04u.txt"),i);
                 goto release;
             }
-            snprintf(j->message,sizeof(j->message),"Quick note names are full. Rename older notes in Files.");
+            snprintf(j->message,sizeof(j->message),"%s",tr("Quick note names are full. Rename older notes in Files."));
         }else ok=apply_text(r,j,j->path,j->text,j->create,!j->create);
         goto release;
     }
@@ -131,14 +132,14 @@ static void work(void *arg)
         if(!path_for_manifest(r,j->path,mp,manifest))goto release;
         char line[FILES_PATH+80];const char *name=strrchr(j->path,'/');
         snprintf(line,sizeof(line),"%s  %s\n",j->hash,name?name+1:j->path);
-        ok=apply_text(r,j,manifest,line,true,false);if(ok)strcpy(j->message,"Companion .sha256 saved");goto release;
+        ok=apply_text(r,j,manifest,line,true,false);if(ok)snprintf(j->message,sizeof(j->message),"%s",tr("Companion .sha256 saved"));goto release;
     }
     if(j->op==LOAD_MANIFEST || (j->app==27 && j->op==READ_FILE)){
         bool explicit_load=j->op==LOAD_MANIFEST;
         bool valid=path_for_manifest(r,j->path,mp,manifest) && file_read_companion(mp,j->path,j->expected);
         j->invalid_manifest=!valid && errno!=ENOENT && errno!=ENAMETOOLONG;
         if(!valid && explicit_load){
-            if(errno==EINVAL)snprintf(j->message,sizeof(j->message),"No digest for this file in its companion.");
+            if(errno==EINVAL)snprintf(j->message,sizeof(j->message),"%s",tr("No digest for this file in its companion."));
             goto release;
         }
     }
@@ -154,18 +155,18 @@ release:
     files_access_end(j->volume);
     if(ok&&j->app==30){
         if(j->op==READ_FILE){
-            if(!book_records(j,false)){snprintf(j->message,sizeof(j->message),"Reading record unavailable. Open it again after checking Internal.");ok=false;}
+            if(!book_records(j,false)){snprintf(j->message,sizeof(j->message),"%s",tr("Reading record unavailable. Open it again after checking Internal."));ok=false;}
             else if(j->book.page)ok=read_book_page(j);
         }else if(j->op==READ_PAGE&&!book_records(j,true)){
-            snprintf(j->message,sizeof(j->message),"Cannot save reading position");ok=false;
+            snprintf(j->message,sizeof(j->message),"%s",tr("Cannot save reading position"));ok=false;
         }
     }
     j->ok=ok;
 finish:
     if(!j->ok&&!j->message[0]) {
-        const char *msg=errno==EBUSY?"Volume busy or card changed":errno==EILSEQ?"This page is not UTF-8 plain text":errno==EEXIST?"Name already exists":
-            errno==ERANGE?"Page outside this book":errno==ENOENT?"File or manifest missing":errno==EFBIG?"File position exceeds this filesystem limit":
-            errno==ECANCELED?"Canceled":"Storage operation failed";
+        const char *msg=errno==EBUSY?tr("Volume busy or card changed"):errno==EILSEQ?tr("This page is not UTF-8 plain text"):errno==EEXIST?tr("Name already exists"):
+            errno==ERANGE?tr("Page outside this book"):errno==ENOENT?tr("File or manifest missing"):errno==EFBIG?tr("File position exceeds this filesystem limit"):
+            errno==ECANCELED?tr("Canceled"):tr("Storage operation failed");
         snprintf(j->message,sizeof(j->message),"%s",msg);
     }
 }
@@ -186,7 +187,7 @@ static void complete(void *a)
     }
     if(j->op==READ_FILE){t.have_undo=false;t.search[0]=0;t.match=0;}
     if(j->op==WRITE||j->op==WRITE_MARK||j->op==WRITE_MANIFEST){
-        note(j->message[0]?j->message:j->op==WRITE_MARK?(removed_mark?"Bookmark removed":"Bookmark saved"):"Saved",PANEL);return;
+        note(j->message[0]?j->message:j->op==WRITE_MARK?(removed_mark?tr("Bookmark removed"):tr("Bookmark saved")):tr("Saved"),PANEL);return;
     }
     t.state=PANEL;show();
 }
@@ -196,15 +197,15 @@ static bool told(const void *arg,char *text,size_t size)
     const request_t *j=arg;
     if(j->op!=WRITE&&j->op!=WRITE_MARK&&j->op!=WRITE_MANIFEST)return false;
     const char *leaf=strrchr(j->path,'/');leaf=leaf?leaf+1:j->path;
-    if(j->ok)snprintf(text,size,"%s: %.40s",j->op==WRITE_MARK?"Bookmarks saved":"Saved",leaf);
-    else snprintf(text,size,"Not saved: %.48s",j->message);
+    if(j->ok)snprintf(text,size,"%s: %.40s",j->op==WRITE_MARK?tr("Bookmarks saved"):tr("Saved"),leaf);
+    else snprintf(text,size,tr("Not saved: %.48s"),j->message);
     return !j->ok;
 }
 static void submit(operation_t op, const request_t *src)
 {
-    request_t *j=malloc(sizeof(*j));if(!j){note("Not enough memory",t.selected?PANEL:LAND);return;}
+    request_t *j=malloc(sizeof(*j));if(!j){note(tr("Not enough memory"),t.selected?PANEL:LAND);return;}
     *j=*src;j->op=op;j->message[0]=0;j->ok=false;atomic_init(&j->canceled,false);atomic_init(&j->percent,0);j->total=0;
-    if(!worker_submit_told(&t,j,work,complete,told)){free(j);note("Worker unavailable",t.selected?PANEL:LAND);return;}
+    if(!worker_submit_told(&t,j,work,complete,told)){free(j);note(tr("Worker unavailable"),t.selected?PANEL:LAND);return;}
     t.pending=j;t.state=WAIT;show();
     if(t.progress)t.progress_timer=lv_timer_create(update_progress,220,NULL);
 }
@@ -236,96 +237,97 @@ static void show_page(void)
 {
     if(!t.p)return;
     request_t *j=t.doc;t.field=t.progress=NULL;ft_canvas(t.p);
-    if(!j){ft_text(t.p,7,35,299,"Not enough memory",false);return;}
+    if(!j){ft_text(t.p,7,35,299,tr("Not enough memory"),false);return;}
     if(t.state==WAIT){
         bool hashing=j->app==27 && t.pending && t.pending->op!=WRITE_MANIFEST;
-        const char *busy=hashing?"Reading file  0%":t.pending && (t.pending->op==WRITE || t.pending->op==WRITE_MARK || t.pending->op==WRITE_MANIFEST)?"Saving...":"Opening file...";
+        char reading[72];snprintf(reading,sizeof(reading),tr("Reading file  %u%%"),0u);
+        const char *busy=hashing?reading:t.pending && (t.pending->op==WRITE || t.pending->op==WRITE_MARK || t.pending->op==WRITE_MANIFEST)?tr("Saving..."):tr("Opening file...");
         lv_obj_t *heading=ft_heading(t.p,10,43,298,busy);
         if(hashing){
             t.progress=heading;
             ft_text(t.p,10,83,298,t.pending->path,false);
-            button(6,142,148,42,"Cancel",CANCEL);
+            button(6,142,148,42,tr("Cancel"),CANCEL);
         }
         return;
     }
-    if(t.state==ALERT){ft_text(t.p,8,30,302,t.notice,true);button(7,141,149,43,"Back",BACK);return;}
-    if(t.state==DISCARD){ft_text(t.p,8,30,301,"Discard the unsaved draft?",true);button(7,136,147,43,"Keep draft",BACK);button(160,136,151,43,"Discard",DROP);return;}
+    if(t.state==ALERT){ft_text(t.p,8,30,302,t.notice,true);button(7,141,149,43,tr("Back"),BACK);return;}
+    if(t.state==DISCARD){ft_text(t.p,8,30,301,tr("Discard the unsaved draft?"),true);button(7,136,147,43,tr("Keep draft"),BACK);button(160,136,151,43,tr("Discard"),DROP);return;}
     if(t.state==KEYS){
-        const char *name=t.key==EXPECTED?"Expected SHA-256":t.key==FIND?"Find text":t.key==MAKE_NAME?"New file name":t.key==JUMP?"Go to page":"Edit draft";
+        const char *name=t.key==EXPECTED?tr("Expected SHA-256"):t.key==FIND?tr("Find text"):t.key==MAKE_NAME?tr("New file name"):t.key==JUMP?tr("Go to page"):tr("Edit draft");
         const char *initial=t.key==EDIT?j->text:t.key==EXPECTED?j->expected:t.key==FIND?t.search:t.key==MAKE_NAME?"note.txt":"";
         size_t limit=t.key==EDIT?FILES_TEXT:t.key==JUMP?12:t.key==MAKE_NAME?120:64;
-        const char *accept=t.key==EDIT?"Apply":t.key==FIND?"Find":t.key==JUMP?"Go":t.key==EXPECTED?"Check":"Next";
+        const char *accept=t.key==EDIT?tr("Apply"):t.key==FIND?tr("Find"):t.key==JUMP?tr("Go"):t.key==EXPECTED?tr("Check"):tr("Next");
         t.field=ft_keyboard(t.p,(keyboard_t){.title=name,.value=initial,.multiline=t.key==EDIT,.limit=limit,.accept=accept,
             .kind=t.key==EDIT?KEYS_SENTENCE:t.key==EXPECTED?KEYS_HEX:t.key==JUMP?KEYS_DIGITS:KEYS_TEXT},action,APPLY,BACK);
         return;
     }
     if(t.state==LAND){
         lv_obj_t *card=ft_card(t.p,7,6,306,j->app==24?87:112);
-        const char *title=j->app==24?"Plain text":j->app==27?"Check a file":last_book.path[0]?"Last book":"Your reading list";
+        const char *title=j->app==24?tr("Plain text"):j->app==27?tr("Check a file"):last_book.path[0]?tr("Last book"):tr("Your reading list");
         ft_heading(card,12,13,282,title);
-        const char *intro=j->app==24?"Edit UTF-8 files up to 2 KiB. Larger documents open for reading.":
-            j->app==27?"Compare a file with a trusted SHA-256 digest or its .sha256 companion.":
-            last_book.path[0]?last_book.path:"Open plain text or Markdown. Daylight remembers your page.";
-        ft_text(card,12,49,280,j->app==24?"Quick notes save in Internal storage.":intro,true);
+        const char *intro=j->app==24?tr("Edit UTF-8 files up to 2 KiB. Larger documents open for reading."):
+            j->app==27?tr("Compare a file with a trusted SHA-256 digest or its .sha256 companion."):
+            last_book.path[0]?last_book.path:tr("Open plain text or Markdown. Daylight remembers your page.");
+        ft_text(card,12,49,280,j->app==24?tr("Quick notes save in Internal storage."):intro,true);
         if(j->app==24){
-            ft_primary(t.p,7,99,306,42,"Quick note",QUICK_NOTE,action);
-            button(7,149,149,42,"Open file",OPEN);button(163,149,150,42,"New file",NEW);
+            ft_primary(t.p,7,99,306,42,tr("Quick note"),QUICK_NOTE,action);
+            button(7,149,149,42,tr("Open file"),OPEN);button(163,149,150,42,tr("New file"),NEW);
         }else if(j->app==30 && last_book.path[0]){
-            ft_primary(t.p,7,132,149,46,"Continue",RESUME,action);
-            button(163,132,150,46,"Open file",OPEN);
+            ft_primary(t.p,7,132,149,46,tr("Continue"),RESUME,action);
+            button(163,132,150,46,tr("Open file"),OPEN);
         }else{
-            ft_primary(t.p,7,132,306,46,"Open file",OPEN,action);
+            ft_primary(t.p,7,132,306,46,tr("Open file"),OPEN,action);
         }
         return;
     }
     if(t.state==MARKS){
-        ft_heading(t.p,6,5,300,"Bookmarks");
-        for(unsigned k=0;k<j->book.count;++k){char s[52];snprintf(s,sizeof(s),"Page %" PRIu64,j->book.marks[k]+1);button(6,28+32*k,210,29,s,(cmd_t)(MARK_BASE+k));button(222,28+32*k,90,29,"Remove",(cmd_t)(MARK_REMOVE_BASE+k));}
-        if(!j->book.count)ft_text(t.p,8,56,299,"No bookmarks for this book",false);
-        button(6,159,150,35,"Back",BACK);return;
+        ft_heading(t.p,6,5,300,tr("Bookmarks"));
+        for(unsigned k=0;k<j->book.count;++k){char s[52];snprintf(s,sizeof(s),tr("Page %llu"),(unsigned long long)(j->book.marks[k]+1));button(6,28+32*k,210,29,s,(cmd_t)(MARK_BASE+k));button(222,28+32*k,90,29,tr("Remove"),(cmd_t)(MARK_REMOVE_BASE+k));}
+        if(!j->book.count)ft_text(t.p,8,56,299,tr("No bookmarks for this book"),false);
+        button(6,159,150,35,tr("Back"),BACK);return;
     }
     if(t.state==OPTIONS){
-        button(5,2,151,40,"Open file",OPEN);button(161,2,152,40,"Back",BACK);
-        if(j->app==24&&j->editable){button(5,47,151,40,"Find",FIND);button(161,47,152,40,"New file",NEW);
-            if(dirty())button(5,92,151,40,"Discard draft",ABANDON);}
-        if(j->app==27){button(5,47,151,40,"Enter digest",EXPECTED);button(161,47,152,40,"Load .sha256",MANIFEST_READ);
-            button(5,92,151,40,"Save .sha256",MANIFEST_SAVE);}
-        if(j->app==30||(!j->editable&&j->app==24)){button(5,47,151,40,"Go to page",JUMP);}
+        button(5,2,151,40,tr("Open file"),OPEN);button(161,2,152,40,tr("Back"),BACK);
+        if(j->app==24&&j->editable){button(5,47,151,40,tr("Find"),FIND);button(161,47,152,40,tr("New file"),NEW);
+            if(dirty())button(5,92,151,40,tr("Discard draft"),ABANDON);}
+        if(j->app==27){button(5,47,151,40,tr("Enter digest"),EXPECTED);button(161,47,152,40,tr("Load .sha256"),MANIFEST_READ);
+            button(5,92,151,40,tr("Save .sha256"),MANIFEST_SAVE);}
+        if(j->app==30||(!j->editable&&j->app==24)){button(5,47,151,40,tr("Go to page"),JUMP);}
         if(j->app==30){
             bool marked=false;for(unsigned i=0;i<j->book.count;++i)marked|=j->book.marks[i]==j->book.page;
-            button(161,47,152,40,marked?"Unmark page":"Mark page",MARK);button(5,92,151,40,"Bookmarks",BOOKMARKS);
+            button(161,47,152,40,marked?tr("Unmark page"):tr("Mark page"),MARK);button(5,92,151,40,tr("Bookmarks"),BOOKMARKS);
         }
         return;
     }
     char location[FILES_PATH+12];const char *leaf=strrchr(j->path,'/');
-    snprintf(location,sizeof(location),"%s / %s",j->volume?"SD":"Internal",leaf?leaf+1:j->path);
-    ft_text(t.p,7,10,216,location,false);button(232,1,81,34,"More",MORE);
+    snprintf(location,sizeof(location),"%s / %s",j->volume?"SD":tr("Internal"),leaf?leaf+1:j->path);
+    ft_text(t.p,7,10,216,location,false);button(232,1,81,34,tr("More"),MORE);
     if(j->app==27){
         lv_obj_t *card=ft_card(t.p,7,41,306,94);
-        const char *verdict=!j->expected[0]?(j->invalid_manifest?"Check .sha256 file":"No expected digest"):strcmp(j->hash,j->expected)?"Mismatch":"Match";
+        const char *verdict=!j->expected[0]?(j->invalid_manifest?tr("Check .sha256 file"):tr("No expected digest")):strcmp(j->hash,j->expected)?tr("Mismatch"):tr("Match");
         lv_obj_t *status=ft_heading(card,9,7,288,verdict);
         lv_obj_set_style_text_color(status,lv_color_hex(j->expected[0] && strcmp(j->hash,j->expected)?KIT_YELLOW:KIT_MUTED),0);
         ft_text(card,9,39,290,"SHA-256",false);
         // Fixed rows keep all 64 hexadecimal characters readable.
         char digest[70];snprintf(digest,sizeof(digest),"%.32s\n%.32s",j->hash,j->hash+32);ft_text(card,9,54,290,digest,true);
-        button(7,146,147,45,"Verify again",VERIFY);ft_primary(t.p,161,146,152,45,"Enter digest",EXPECTED,action);return;
+        button(7,146,147,45,tr("Verify again"),VERIFY);ft_primary(t.p,161,146,152,45,tr("Enter digest"),EXPECTED,action);return;
     }
     if(j->app==24&&j->editable){
         lv_obj_t *pane=ft_scroll(t.p,35,101);
-        lv_obj_set_style_text_font(ft_text(pane,3,4,295,j->text[0]?j->text:"(empty)",true),&day_pixel_body,0);
-        ft_text(t.p,6,137,306,strcmp(j->text,j->original)||j->create?"Unsaved draft":"Saved on disk",false);
-        button(5,155,98,40,"Edit",EDIT);if(t.have_undo)button(108,155,98,40,"Undo",UNDO);
-        if(dirty())ft_primary(t.p,211,155,102,40,"Save file",SAVE,action);
+        lv_obj_set_style_text_font(ft_text(pane,3,4,295,j->text[0]?j->text:tr("(empty)"),true),&day_pixel_body,0);
+        ft_text(t.p,6,137,306,strcmp(j->text,j->original)||j->create?tr("Unsaved draft"):tr("Saved on disk"),false);
+        button(5,155,98,40,tr("Edit"),EDIT);if(t.have_undo)button(108,155,98,40,tr("Undo"),UNDO);
+        if(dirty())ft_primary(t.p,211,155,102,40,tr("Save file"),SAVE,action);
         return;
     }
-    lv_obj_t *pane=ft_scroll(t.p,34,117);lv_obj_set_style_text_font(ft_text(pane,4,4,294,j->text[0]?j->text:"(empty)",true),&day_pixel_body,0);
+    lv_obj_t *pane=ft_scroll(t.p,34,117);lv_obj_set_style_text_font(ft_text(pane,4,4,294,j->text[0]?j->text:tr("(empty)"),true),&day_pixel_body,0);
     lv_obj_t *track=ft_card(t.p,7,149,306,3);
     unsigned progress=(unsigned)(306*(double)(j->book.page+1)/pages(j));
     lv_obj_t *value=ft_card(track,0,0,progress?progress:1,3);
     lv_obj_set_style_bg_color(value,lv_color_hex(KIT_ROYAL),0);
     char s[62];snprintf(s,sizeof(s),"%" PRIu64 " / %" PRIu64,j->book.page+1,pages(j));button(108,153,95,42,s,JUMP);
-    if(j->book.page)button(4,153,101,42,"Prev",PREV);
-    if(j->book.page+1<pages(j))button(207,153,106,42,"Next",NEXT);
+    if(j->book.page)button(4,153,101,42,tr("Prev"),PREV);
+    if(j->book.page+1<pages(j))button(207,153,106,42,tr("Next"),NEXT);
 }
 static void show(void)
 {
@@ -336,8 +338,8 @@ static void show(void)
 }
 static void go_page(uint64_t pg)
 {
-    if(pg>=pages(t.doc)){note("Page outside this book",PANEL);return;}
-    request_t *j=malloc(sizeof(*j));if(!j){note("Not enough memory",PANEL);return;}
+    if(pg>=pages(t.doc)){note(tr("Page outside this book"),PANEL);return;}
+    request_t *j=malloc(sizeof(*j));if(!j){note(tr("Not enough memory"),PANEL);return;}
     *j=*t.doc;j->book.page=pg;submit(READ_PAGE,j);free(j);
 }
 static void action(int c)
@@ -347,7 +349,7 @@ static void action(int c)
         unsigned k=(unsigned)(c-MARK_REMOVE_BASE);
         if(k>=j->book.count)return;
         request_t *copy=malloc(sizeof(*copy));
-        if(!copy){note("Not enough memory",PANEL);return;}
+        if(!copy){note(tr("Not enough memory"),PANEL);return;}
         *copy=*j;
         memmove(copy->book.marks+k,copy->book.marks+k+1,(copy->book.count-k-1)*sizeof(uint64_t));
         --copy->book.count;
@@ -358,7 +360,7 @@ static void action(int c)
     case QUICK_NOTE:
         memset(j,0,sizeof(*j));atomic_init(&j->canceled,false);atomic_init(&j->percent,0);
         j->app=24;j->create=j->editable=j->quick_note=true;
-        strcpy(j->path,"Quick note");t.selected=true;t.have_undo=false;t.key=EDIT;t.state=KEYS;break;
+        strcpy(j->path,tr("Quick note"));t.selected=true;t.have_undo=false;t.key=EDIT;t.state=KEYS;break;
     case OPEN:case NEW:
         if(dirty()){t.discard_action=(cmd_t)c;t.state=DISCARD;break;}
         pick(c==NEW);return;
@@ -370,7 +372,7 @@ static void action(int c)
         uint32_t serial=0,generation=0;
         if(last_book.volume){
             generation=files_app_card_generation(&serial);
-            if(!serial || serial!=last_book.serial){note("Insert the card containing this book",LAND);return;}
+            if(!serial || serial!=last_book.serial){note(tr("Insert the card containing this book"),LAND);return;}
         }
         t.key=OPEN;chosen(last_book.volume,generation,last_book.path);return;
     }
@@ -378,7 +380,7 @@ static void action(int c)
     case EXPECTED:case EDIT:case FIND:case JUMP:t.key=(cmd_t)c;t.state=KEYS;break;
     case UNDO:if(t.have_undo){strcpy(j->text,t.previous);t.have_undo=false;}t.state=PANEL;break;
     case SAVE:
-        if(!j->create&&!strcmp(j->text,j->original)){note("Already saved",PANEL);return;}
+        if(!j->create&&!strcmp(j->text,j->original)){note(tr("Already saved"),PANEL);return;}
         submit(WRITE,j);return;
     case VERIFY:submit(REHASH,j);return;
     case MANIFEST_READ:submit(LOAD_MANIFEST,j);return;
@@ -388,19 +390,19 @@ static void action(int c)
     case BOOKMARKS:t.state=MARKS;break;
     case MARK:{
         for(unsigned k=0;k<j->book.count;++k)if(j->book.marks[k]==j->book.page){action((int)(MARK_REMOVE_BASE+k));return;}
-        if(j->book.count==BOOK_MARKS){note("Four bookmarks saved. Remove one in Bookmarks.",OPTIONS);return;}
-        request_t *copy=malloc(sizeof(*copy));if(!copy){note("Not enough memory",PANEL);return;}*copy=*j;
+        if(j->book.count==BOOK_MARKS){note(tr("Four bookmarks saved. Remove one in Bookmarks."),OPTIONS);return;}
+        request_t *copy=malloc(sizeof(*copy));if(!copy){note(tr("Not enough memory"),PANEL);return;}*copy=*j;
         copy->book.marks[copy->book.count++]=copy->book.page;submit(WRITE_MARK,copy);free(copy);return;}
     case CANCEL:if(t.pending){atomic_store(&t.pending->canceled,true);update_progress(NULL);}return;
     case APPLY:{
         const char *s=lv_textarea_get_text(t.field);
-        if(t.key==EDIT){size_t n=strlen(s);if(n>FILES_TEXT||!files_utf8(s,n,true)){keyboard_message("Use up to 2048 UTF-8 bytes");return;}
+        if(t.key==EDIT){size_t n=strlen(s);if(n>FILES_TEXT||!files_utf8(s,n,true)){keyboard_message(tr("Use up to 2048 UTF-8 bytes"));return;}
             if(strcmp(s,j->text)){strcpy(t.previous,j->text);strcpy(j->text,s);t.have_undo=true;}t.state=PANEL;}
-        else if(t.key==MAKE_NAME){if(!files_join(j->path,sizeof(j->path),t.folder,s)){keyboard_message("Enter a valid file name");return;}j->editable=true;j->create=true;t.selected=true;t.key=EDIT;t.state=KEYS;}
-        else if(t.key==EXPECTED){char exp[65];if(!file_digest_text(s,exp,false)){keyboard_message("Enter 64 hex digits");return;}strcpy(j->expected,exp);submit(REHASH,j);return;}
-        else if(t.key==JUMP){char *end;errno=0;uint64_t n=strtoull(s,&end,10);if(!*s||*end||errno||!n||n>pages(j)){keyboard_message("Page outside this book");return;}go_page(n-1);return;}
+        else if(t.key==MAKE_NAME){if(!files_join(j->path,sizeof(j->path),t.folder,s)){keyboard_message(tr("Enter a valid file name"));return;}j->editable=true;j->create=true;t.selected=true;t.key=EDIT;t.state=KEYS;}
+        else if(t.key==EXPECTED){char exp[65];if(!file_digest_text(s,exp,false)){keyboard_message(tr("Enter 64 hex digits"));return;}strcpy(j->expected,exp);submit(REHASH,j);return;}
+        else if(t.key==JUMP){char *end;errno=0;uint64_t n=strtoull(s,&end,10);if(!*s||*end||errno||!n||n>pages(j)){keyboard_message(tr("Page outside this book"));return;}go_page(n-1);return;}
         else if(t.key==FIND){
-            size_t n=strlen(s);if(!n||n>=sizeof(t.search)){keyboard_message("Enter 1 to 63 bytes");return;}
+            size_t n=strlen(s);if(!n||n>=sizeof(t.search)){keyboard_message(tr("Enter 1 to 63 bytes"));return;}
             size_t start=!strcmp(t.search,s)&&t.match<strlen(j->text)?t.match+1:0;strcpy(t.search,s);
             const char *found=strstr(j->text+start,t.search);if(!found)found=strstr(j->text,t.search);
             if(!found){note("No match",PANEL);return;}t.match=(size_t)(found-j->text);char m[128];snprintf(m,sizeof(m),"Match at byte %u\n\n%.83s",(unsigned)t.match+1,found);

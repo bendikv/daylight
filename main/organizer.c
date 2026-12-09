@@ -1,4 +1,5 @@
 #include "organizer.h"
+#include "lang.h"
 #include "worker.h"
 #include "kit.h"
 #include "apps.h"
@@ -20,41 +21,39 @@ typedef enum { LIST,OPTIONS,FORM,KEY,ITEM,TOTALS,CONFIRM,BUSY,MESSAGE,CHOICES,PR
 typedef enum { LOAD,SAVE,EXPORT } io_t;
 enum{NEW=1,MORE,PREV,NEXT,BACK,EDIT,TOGGLE,COMPLETED,FILTER,TRIP,SUMS,EXPORT_CSV,
      REMOVE,ACCEPT,FORM_SAVE,KEY_SAVE,RELOAD,ALL_GROUPS,CHOOSE_GROUP,TODAY,TOMORROW,NO_DATE,NEEDED,REPEAT,PRIORITY_BASE=35,FIELD_BASE=40,ROW_BASE=100,TOGGLE_ROW=200,GROUP_ROW=300};
-typedef struct{unsigned id;io_t op;bool ok;int64_t today;org_db_t db;char message[100];} job_t;
+typedef struct{unsigned id;io_t op;bool ok;int64_t today;org_db_t db;char message[160];} job_t;
 static struct{
  lv_obj_t *p,*field;unsigned id,index,page;bool completed,new_record,needed;int64_t today;
- state_t state,job_origin;int key,confirm;char query[40],form[4][100],status[110];org_db_t *db;
+ state_t state,job_origin;int key,confirm;char query[40],form[4][100],status[160];org_db_t *db;
 } o;
 static const char *const field_names[3][4]={
- {"Task","Priority 1-3","Due YYYY-MM-DD",""},
- {"Item","Kit","Quantity",""},
- {"Purchase","Category","Currency","Amount"}};
+ {N_("Task"),N_("Priority 1-3"),N_("Due YYYY-MM-DD"),""},
+ {N_("Item"),N_("Kit"),N_("Quantity"),""},
+ {N_("Purchase"),N_("Category"),N_("Currency"),N_("Amount")}};
 static int fields(void){return o.id==33?4:3;}
 static void render(void);
 static void command(int cmd);
 static bool matches(const char *s,const char *q)
 {
- size_t n=strlen(q);if(!n)return true;
- for(;*s;++s)if(!strncasecmp(s,q,n))return true;
- return false;
+ return lang_contains(s,q);
 }
 static bool visible(const org_item_t *r)
 {
  if(o.id==31&&!!r->flags!=o.completed)return false;
  if(!*o.query)return true;
  if(o.id==31)return matches(r->name,o.query);
- return !strcasecmp(r->group,o.query);
+ return !lang_compare(r->group,o.query);
 }
 static void row_detail(const org_item_t *r,char *s,size_t n)
 {
- if(o.id==31)snprintf(s,n,"Priority %" PRId64 "   /   %s",r->a,org_day(r->detail)>=0?r->detail:"No due date");
- if(o.id==32)snprintf(s,n,"%s   /   %s   /   Qty %" PRId64,r->flags?"Packed":"To pack",r->group,r->a);
+ if(o.id==31)snprintf(s,n,tr("Priority %lld   /   %s"),(long long)r->a,org_day(r->detail)>=0?r->detail:tr("No due date"));
+ if(o.id==32)snprintf(s,n,tr("%s   /   %s   /   Qty %lld"),r->flags?tr("Packed"):tr("To pack"),r->group,(long long)r->a);
  if(o.id==33)snprintf(s,n,"%s  %" PRId64 ".%02" PRId64 "   /   %s",r->extra,r->a/100,r->a%100,r->group);
 }
 static void io_run(void *ptr)
 {
  job_t *j=ptr;const char *root;
- if(!files_access_begin(0,0,&root)){snprintf(j->message,sizeof(j->message),"Storage busy or unavailable");return;}
+ if(!files_access_begin(0,0,&root)){snprintf(j->message,sizeof(j->message),"%s",N_("Storage busy or unavailable"));return;}
  if(j->op==LOAD){
   j->ok=org_load(root,j->id,&j->db);j->today=-1;
   if(j->id==31){
@@ -68,23 +67,23 @@ static void io_run(void *ptr)
  }
  if(j->op==SAVE)j->ok=org_save(root,j->id,&j->db);
  if(j->op==EXPORT){char name[32];j->ok=org_export(root,j->id,&j->db,name,sizeof(name));
-  if(j->ok)snprintf(j->message,sizeof(j->message),"Exported to Internal/%s",name);}
+  if(j->ok)snprintf(j->message,sizeof(j->message),tr("Exported to Internal/%s"),name);}
  files_access_end(0);
- if(!j->ok)snprintf(j->message,sizeof(j->message),"Could not %s records",j->op==LOAD?"load":j->op==SAVE?"save":"export");
+ if(!j->ok)snprintf(j->message,sizeof(j->message),"%s",j->op==LOAD?N_("Could not load records"):j->op==SAVE?N_("Could not save records"):N_("Could not export records"));
 }
 /* The app was left while a list was being written: say how it ended. */
 static bool io_told(const void *ptr,char *text,size_t size)
 {
- const job_t *j=ptr;const char *list=j->id==31?"Tasks":j->id==32?"Packing list":"Expenses";
- if(j->ok)snprintf(text,size,"%s %s",list,j->op==EXPORT?"exported":"saved");
- else snprintf(text,size,"%s not saved: %.36s",list,j->message);
+ const job_t *j=ptr;const char *list=j->id==31?tr("Tasks"):j->id==32?tr("Packing list"):tr("Expenses");
+ if(j->ok)snprintf(text,size,j->op==EXPORT?tr("%s exported"):tr("%s saved"),list);
+ else snprintf(text,size,tr("%s not saved: %.36s"),list,tr(j->message));
  return !j->ok;
 }
 static void io_done(void *ptr)
 {
  job_t *j=ptr;
  if(j->ok&&j->op==LOAD)o.today=j->today;
- if(j->ok&&j->op!=EXPORT){if(!o.db)o.db=malloc(sizeof(*o.db));if(o.db)*o.db=j->db;else snprintf(j->message,sizeof(j->message),"Not enough memory");}
+ if(j->ok&&j->op!=EXPORT){if(!o.db)o.db=malloc(sizeof(*o.db));if(o.db)*o.db=j->db;else snprintf(j->message,sizeof(j->message),"%s",N_("Not enough memory"));}
  snprintf(o.status,sizeof(o.status),"%s",j->message);
  if(!j->ok && j->op==SAVE && o.job_origin==FORM)o.state=FORM;
  else o.state=j->ok&&o.db&&j->op!=EXPORT?LIST:MESSAGE;
@@ -92,14 +91,14 @@ static void io_done(void *ptr)
 }
 static job_t *job(io_t op)
 {
- job_t *j=calloc(1,sizeof(*j));if(!j){snprintf(o.status,sizeof(o.status),"Not enough memory");o.state=MESSAGE;render();return NULL;}
+ job_t *j=calloc(1,sizeof(*j));if(!j){snprintf(o.status,sizeof(o.status),"%s",N_("Not enough memory"));o.state=MESSAGE;render();return NULL;}
  j->id=o.id;j->op=op;if(o.db)j->db=*o.db;return j;
 }
 static void submit(job_t *j)
 {
  if(!j)return;
  if(worker_submit_told(&o,j,io_run,io_done,j->op==LOAD?NULL:io_told)){o.job_origin=o.state;o.state=BUSY;render();}
- else{free(j);strcpy(o.status,"Cannot start write");o.state=MESSAGE;render();}
+ else{free(j);strcpy(o.status,N_("Cannot start write"));o.state=MESSAGE;render();}
 }
 static void button(int x,int y,int w,int h,const char *s,int c){ft_button(o.p,x,y,w,h,s,c,command);}
 static void fill_form(void)
@@ -123,20 +122,20 @@ static void render_page(void)
 {
  if(!o.p)return;
  o.field=NULL;ft_canvas(o.p);
- if(o.state==BUSY){ft_heading(o.p,10,57,298,o.job_origin==FORM?"Saving record...":"Reading records...");return;}
- if(o.state==MESSAGE){ft_text(o.p,9,26,302,o.status,true);button(7,130,148,42,o.db?"Back":"Retry",o.db?BACK:RELOAD);return;}
+ if(o.state==BUSY){ft_heading(o.p,10,57,298,o.job_origin==FORM?tr("Saving record..."):tr("Reading records..."));return;}
+ if(o.state==MESSAGE){ft_text(o.p,9,26,302,tr(o.status),true);button(7,130,148,42,o.db?tr("Back"):tr("Retry"),o.db?BACK:RELOAD);return;}
  if(o.state==KEY){
-  bool filter=o.key<0;const char *title=filter?(o.id==31?"Find task":o.id==32?"Filter kit":"Filter category"):field_names[o.id-31][o.key];
+  bool filter=o.key<0;const char *title=filter?(o.id==31?tr("Find task"):o.id==32?tr("Filter kit"):tr("Filter category")):tr(field_names[o.id-31][o.key]);
   /* Each field gets the keys it can use: a pad for priority, date, quantity and amount. */
   keyboard_kind_t kind=filter?KEYS_TEXT:o.id==31&&o.key==1?KEYS_DIGITS:o.id==31&&o.key==2?KEYS_DATE:
       o.id==32&&o.key==2?KEYS_DIGITS:o.id==33&&o.key==3?KEYS_NUMBER:KEYS_TEXT;
   o.field=ft_keyboard(o.p,(keyboard_t){.title=title,.value=filter?o.query:o.form[o.key],.limit=filter?39:95,
-      .accept=filter?"Find":"Done",.kind=kind},command,KEY_SAVE,BACK);
+      .accept=filter?tr("Find"):tr("Done"),.kind=kind},command,KEY_SAVE,BACK);
   return;
  }
  if(o.state==PRIORITY){
-  ft_heading(o.p,8,6,302,"Task priority");
-  const char *labels[]={"1 / High","2 / Normal","3 / Low"};
+  ft_heading(o.p,8,6,302,tr("Task priority"));
+  const char *labels[]={tr("1 / High"),tr("2 / Normal"),tr("3 / Low")};
   for(int i=0;i<3;i++){
    if(atoi(o.form[1])==i+1)ft_primary(o.p,7,38+48*i,306,42,labels[i],PRIORITY_BASE+i,command);
    else button(7,38+48*i,306,42,labels[i],PRIORITY_BASE+i);
@@ -144,45 +143,45 @@ static void render_page(void)
   return;
  }
  if(o.state==CHOICES){
-  ft_heading(o.p,8,5,298,o.id==32?"Choose kit":"Choose category");
+  ft_heading(o.p,8,5,298,o.id==32?tr("Choose kit"):tr("Choose category"));
   lv_obj_t *list=ft_scroll(o.p,35,154);int y=0;
-  ft_button(list,0,y,303,37,o.id==32?"All kits":"All categories",ALL_GROUPS,command);y+=40;
+  ft_button(list,0,y,303,37,o.id==32?tr("All kits"):tr("All categories"),ALL_GROUPS,command);y+=40;
   for(unsigned i=0;i<o.db->count;i++){
    const char *g=o.db->rows[i].group;bool first=true;
-   for(unsigned k=0;k<i;k++)if(!strcasecmp(g,o.db->rows[k].group))first=false;
+   for(unsigned k=0;k<i;k++)if(!lang_compare(g,o.db->rows[k].group))first=false;
    if(first){ft_button(list,0,y,303,37,g,GROUP_ROW+i,command);y+=40;}
   }
   return;
  }
  if(o.state==FORM){
   for(int i=0;i<fields();++i){
-   char s[152];snprintf(s,sizeof(s),"%s: %s",field_names[o.id-31][i],o.form[i][0]?o.form[i]:"Tap to enter");
+   char s[190];snprintf(s,sizeof(s),"%s: %s",tr(field_names[o.id-31][i]),o.form[i][0]?o.form[i]:tr("Tap to enter"));
    button(5,1+i*33,309,31,s,FIELD_BASE+i);
   }
   if(o.id==31){
    if(o.today>=0){
-    button(5,101,95,32,"Today",TODAY);button(105,101,101,32,"Tomorrow",TOMORROW);
+    button(5,101,95,32,tr("Today"),TODAY);button(105,101,101,32,tr("Tomorrow"),TOMORROW);
    }
-   button(212,101,102,32,"No date",NO_DATE);
+   button(212,101,102,32,tr("No date"),NO_DATE);
   }
   if(o.status[0]){
-   lv_obj_t *err=ft_text(o.p,8,137,303,o.status,false);lv_obj_set_style_text_color(err,lv_color_hex(KIT_YELLOW),0);
+   lv_obj_t *err=ft_text(o.p,8,137,303,tr(o.status),false);lv_obj_set_style_text_color(err,lv_color_hex(KIT_YELLOW),0);
   }
-  button(5,155,145,40,"Cancel",BACK);ft_primary(o.p,155,155,159,40,"Save",FORM_SAVE,command);return;
+  button(5,155,145,40,tr("Cancel"),BACK);ft_primary(o.p,155,155,159,40,tr("Save"),FORM_SAVE,command);return;
  }
  if(o.state==CONFIRM){
-  ft_text(o.p,7,30,301,o.confirm==TRIP?(o.query[0]?"Start a fresh run for this kit?":"Reset packed marks for all kits?"):"Delete this record?",true);
+  ft_text(o.p,7,30,301,o.confirm==TRIP?(o.query[0]?tr("Start a fresh run for this kit?"):tr("Reset packed marks for all kits?")):tr("Delete this record?"),true);
   if(o.confirm==REMOVE && o.index<o.db->count)ft_heading(o.p,7,58,302,o.db->rows[o.index].name);
-  button(7,120,145,43,"Cancel",BACK);button(158,120,153,43,o.confirm==TRIP?"Reset marks":"Delete",ACCEPT);return;
+  button(7,120,145,43,tr("Cancel"),BACK);button(158,120,153,43,o.confirm==TRIP?tr("Reset marks"):tr("Delete"),ACCEPT);return;
  }
  if(o.state==OPTIONS){
-  const char *choice=o.id==31?(o.completed?"Active tasks":"Completed"):o.id==32?"New trip":"Totals";
+  const char *choice=o.id==31?(o.completed?tr("Active tasks"):tr("Completed")):o.id==32?tr("New trip"):tr("Totals");
   button(5,10,153,46,choice,o.id==31?COMPLETED:o.id==32?TRIP:SUMS);
-  button(161,10,153,46,o.id==32?"Choose kit":o.id==33?"Category filter":"Find task",o.id==31?FILTER:CHOOSE_GROUP);
-  button(5,64,153,45,"Export CSV",EXPORT_CSV);button(161,64,153,45,"Back",BACK);return;
+  button(161,10,153,46,o.id==32?tr("Choose kit"):o.id==33?tr("Category filter"):tr("Find task"),o.id==31?FILTER:CHOOSE_GROUP);
+  button(5,64,153,45,tr("Export CSV"),EXPORT_CSV);button(161,64,153,45,tr("Back"),BACK);return;
  }
  if(o.state==TOTALS){
-  char text[1800];size_t at=(size_t)snprintf(text,sizeof(text),"Totals / %s\n\n",o.query[0]?o.query:"All categories");
+  char text[1800];size_t at=(size_t)snprintf(text,sizeof(text),tr("Totals / %s\n\n"),o.query[0]?o.query:tr("All categories"));
   for(unsigned i=0;i<o.db->count;++i){
    org_item_t *r=&o.db->rows[i];if(!visible(r))continue;
    bool earlier=false;for(unsigned k=0;k<i;++k)if(visible(&o.db->rows[k])&&!strcmp(r->extra,o.db->rows[k].extra))earlier=true;
@@ -190,56 +189,56 @@ static void render_page(void)
    int64_t sum=0;for(unsigned k=i;k<o.db->count;++k)if(visible(&o.db->rows[k])&&!strcmp(r->extra,o.db->rows[k].extra))sum+=o.db->rows[k].a;
    at+=(size_t)snprintf(text+at,sizeof(text)-at,"%s  %" PRId64 ".%02" PRId64 "\n",r->extra,sum/100,sum%100);
   }
-  lv_obj_t *pane=ft_scroll(o.p,2,140);lv_obj_set_style_text_font(ft_text(pane,3,3,292,text,true),&day_pixel_body,0);button(4,150,150,43,"Back",BACK);return;
+  lv_obj_t *pane=ft_scroll(o.p,2,140);lv_obj_set_style_text_font(ft_text(pane,3,3,292,text,true),&day_pixel_body,0);button(4,150,150,43,tr("Back"),BACK);return;
  }
  if(o.state==ITEM&&o.index<o.db->count){
   const org_item_t *row=&o.db->rows[o.index];
-  char info[170];
-  if(o.id==31)snprintf(info,sizeof(info),"Priority %" PRId64 "   /   %s\nDue  %s",row->a,row->flags?"Complete":"Active",org_day(row->detail)>=0?row->detail:"No due date");
-  else if(o.id==32)snprintf(info,sizeof(info),"%s   /   %s\nQuantity  %" PRId64,row->group,row->flags?"Packed":"To pack",row->a);
+  char info[220];
+  if(o.id==31)snprintf(info,sizeof(info),tr("Priority %lld   /   %s\nDue  %s"),(long long)row->a,row->flags?tr("Complete"):tr("Active"),org_day(row->detail)>=0?row->detail:tr("No due date"));
+  else if(o.id==32)snprintf(info,sizeof(info),tr("%s   /   %s\nQuantity  %lld"),row->group,row->flags?tr("Packed"):tr("To pack"),(long long)row->a);
   else snprintf(info,sizeof(info),"%s\n%s  %" PRId64 ".%02" PRId64,row->group,row->extra,row->a/100,row->a%100);
   lv_obj_t *pane=ft_scroll(o.p,2,108);
   lv_obj_t *name=ft_heading(pane,6,5,291,row->name);
   lv_obj_update_layout(name);
   ft_text(pane,6,lv_obj_get_height(name)+13,292,info,true);
-  button(4,114,100,35,"Edit",EDIT);button(108,114,104,35,"Delete",REMOVE);button(216,114,100,35,"Back",BACK);
-  if(o.id!=33)button(4,155,210,39,o.id==31?(o.db->rows[o.index].flags?"Reopen task":"Mark complete"):(o.db->rows[o.index].flags?"Unpack item":"Pack item"),TOGGLE);
-  else ft_primary(o.p,4,155,309,39,"Repeat purchase",REPEAT,command);
+  button(4,114,100,35,tr("Edit"),EDIT);button(108,114,104,35,tr("Delete"),REMOVE);button(216,114,100,35,tr("Back"),BACK);
+  if(o.id!=33)button(4,155,210,39,o.id==31?(o.db->rows[o.index].flags?tr("Reopen task"):tr("Mark complete")):(o.db->rows[o.index].flags?tr("Unpack item"):tr("Pack item")),TOGGLE);
+  else ft_primary(o.p,4,155,309,39,tr("Repeat purchase"),REPEAT,command);
   return;
  }
- char status[100];
- snprintf(status,sizeof(status),"%s%s%s",o.id==31?(o.completed?"Completed":"Active"):o.id==32?"Packing lists":"Expenses",*o.query?" / ":"",o.query);
+ char status[150];
+ snprintf(status,sizeof(status),"%s%s%s",o.id==31?(o.completed?tr("Completed"):tr("Active")):o.id==32?tr("Packing lists"):tr("Expenses"),*o.query?" / ":"",o.query);
  if(o.id==31&&!o.completed&&o.today>=0){
   unsigned due=0;for(unsigned i=0;i<o.db->count;++i){int64_t d=org_day(o.db->rows[i].detail);if(visible(&o.db->rows[i])&&d>=0&&d<=o.today)++due;}
-  snprintf(status,sizeof(status),"Active / %u due%s%.39s",due,*o.query?" / ":"",o.query);
+  snprintf(status,sizeof(status),tr("Active / %u due%s%.39s"),due,*o.query?" / ":"",o.query);
  }
  unsigned total=0,marked=0;
  for(unsigned i=0;i<o.db->count;++i)if(visible(&o.db->rows[i])){++total;marked+=o.db->rows[i].flags?1:0;}
- if(o.id==32)snprintf(status,sizeof(status),"%u / %u packed%s%.39s",marked,total,*o.query?" / ":"",o.query);
- if(o.id==33)snprintf(status,sizeof(status),"%u purchase%s%s%.39s",total,total==1?"":"s",*o.query?" / ":"",o.query);
- ft_text(o.p,7,9,198,status,false);button(206,1,107,32,"Options",MORE);
+ if(o.id==32)snprintf(status,sizeof(status),tr("%u / %u packed%s%.39s"),marked,total,*o.query?" / ":"",o.query);
+ if(o.id==33)snprintf(status,sizeof(status),tr_n(total,"%u purchase%s%.39s","%u purchases%s%.39s"),total,*o.query?" / ":"",o.query);
+ ft_text(o.p,7,9,198,status,false);button(206,1,107,32,tr("Options"),MORE);
  lv_obj_t *list=ft_scroll(o.p,38,113);unsigned seen=0,shown=0;
  for(unsigned i=0;i<o.db->count;++i)if(visible(&o.db->rows[i]) && !(o.id==32 && o.needed && o.db->rows[i].flags)){
   if(seen>=o.page*5 && seen<(o.page+1)*5){
    char text[150];row_detail(&o.db->rows[i],text,sizeof(text));
    bool toggle=o.id!=33;
    ft_row(list,shown*51,toggle?239:303,o.db->rows[i].name,text,ROW_BASE+(int)i,command);
-   if(toggle)ft_button(list,244,shown*51,59,47,o.id==32?(o.db->rows[i].flags?"Undo":"Pack"):(o.completed?"Undo":"Done"),TOGGLE_ROW+i,command);
+   if(toggle)ft_button(list,244,shown*51,59,47,o.id==32?(o.db->rows[i].flags?tr("Undo"):tr("Pack")):(o.completed?tr("Undo"):tr("Done")),TOGGLE_ROW+i,command);
    ++shown;
   }++seen;
  }
  if(!shown){
-  const char *empty=o.id==32 && o.needed && total && marked==total?"Everything packed":*o.query?"No matching records":o.id==31?(o.completed?"No completed tasks":"No active tasks"):o.id==32?"Nothing to pack yet":"No expenses yet";
+  const char *empty=o.id==32 && o.needed && total && marked==total?tr("Everything packed"):*o.query?tr("No matching records"):o.id==31?(o.completed?tr("No completed tasks"):tr("No active tasks")):o.id==32?tr("Nothing to pack yet"):tr("No expenses yet");
   lv_obj_t *card=ft_card(list,1,1,302,98);
   ft_heading(card,10,11,282,empty);
-  const char *help=o.id==32 && o.needed && marked==total && total?"Tap All items to review this kit.":*o.query?"Change the filter in Options.":o.id==31?(o.completed?"Completed tasks appear here.":"Tap New to add your first task."):o.id==32?"Add the first item to a kit.":"Add a purchase and its amount.";
+  const char *help=o.id==32 && o.needed && marked==total && total?tr("Tap All items to review this kit."):*o.query?tr("Change the filter in Options."):o.id==31?(o.completed?tr("Completed tasks appear here."):tr("Tap New to add your first task.")):o.id==32?tr("Add the first item to a kit."):tr("Add a purchase and its amount.");
   ft_text(card,10,55,280,help,true);
  }
- ft_primary(o.p,5,156,102,40,"New",NEW,command);
- if(o.page)button(112,156,94,40,"Prev",PREV);
- else if(o.id==32)button(110,156,98,40,o.needed?"All items":"To pack",NEEDED);
- else if(o.id==33)button(110,156,98,40,"Totals",SUMS);
- if((o.page+1)*5<seen)button(212,156,102,40,"Next",NEXT);
+ ft_primary(o.p,5,156,102,40,tr("New"),NEW,command);
+ if(o.page)button(112,156,94,40,tr("Prev"),PREV);
+ else if(o.id==32)button(110,156,98,40,o.needed?tr("All items"):tr("To pack"),NEEDED);
+ else if(o.id==33)button(110,156,98,40,tr("Totals"),SUMS);
+ if((o.page+1)*5<seen)button(212,156,102,40,tr("Next"),NEXT);
 
 }
 static void render(void)
@@ -272,18 +271,18 @@ static void command(int c)
  case NO_DATE:strcpy(o.form[2],"-");o.status[0]=0;break;
  case NEEDED:o.needed=!o.needed;o.page=0;break;
  case REPEAT:
-  if(o.db->count>=ORG_MAX){strcpy(o.status,"Record limit reached");o.state=MESSAGE;break;}
+  if(o.db->count>=ORG_MAX){strcpy(o.status,N_("Record limit reached"));o.state=MESSAGE;break;}
   o.status[0]=0;o.new_record=false;fill_form();o.new_record=true;o.state=FORM;break;
  case CHOOSE_GROUP:o.state=CHOICES;break;
  case ALL_GROUPS:o.query[0]=0;o.page=0;o.state=LIST;break;
- case NEW:case EDIT:o.status[0]=0;o.new_record=c==NEW;if(o.new_record&&o.db->count==ORG_MAX){strcpy(o.status,"Record limit reached");o.state=MESSAGE;break;}fill_form();o.state=FORM;break;
+ case NEW:case EDIT:o.status[0]=0;o.new_record=c==NEW;if(o.new_record&&o.db->count==ORG_MAX){strcpy(o.status,N_("Record limit reached"));o.state=MESSAGE;break;}fill_form();o.state=FORM;break;
  case MORE:o.state=OPTIONS;break;
  case PREV:if(o.page)--o.page;break;
  case NEXT:++o.page;break;
  case COMPLETED:o.completed=!o.completed;o.page=0;o.state=LIST;break;
  case FILTER:o.key=-1;o.state=KEY;break;
  case KEY_SAVE:{const char *s=lv_textarea_get_text(o.field);size_t cap=o.key<0?sizeof(o.query):sizeof(o.form[0]);
-  if(strlen(s)>=cap){strcpy(o.status,"Value exceeds byte limit");o.state=MESSAGE;break;}
+  if(strlen(s)>=cap){strcpy(o.status,N_("Value exceeds byte limit"));o.state=MESSAGE;break;}
   if(o.key<0){strcpy(o.query,s);o.page=0;o.state=LIST;}else{strcpy(o.form[o.key],s);o.state=FORM;}break;}
  case FORM_SAVE:{
   char input[450];snprintf(input,sizeof(input),"%s\n%s\n%s%s%s",o.form[0],o.form[1],o.form[2],fields()==4?"\n":"",fields()==4?o.form[3]:"");

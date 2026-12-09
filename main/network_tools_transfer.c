@@ -1,4 +1,5 @@
 #include "network_tools_io.h"
+#include "lang.h"
 #include "events.h"
 #include <errno.h>
 #include <stdio.h>
@@ -88,8 +89,8 @@ static void receipt(httpd_req_t *r,const char *action, size_t bytes, uint32_t cr
     host.ui.crc=crc;
     host.ui.remote_peer=remote;
     portEXIT_CRITICAL(&guard);
-    char status[68];
-    snprintf(status,sizeof(status),"%s %lu bytes / CRC %08lx",action,(unsigned long)bytes,(unsigned long)crc);
+    char status[128];
+    snprintf(status,sizeof(status),tr("%s %lu bytes / CRC %08lx"),tr(action),(unsigned long)bytes,(unsigned long)crc);
     say(status);
 }
 static void measure_handler(void)
@@ -195,7 +196,7 @@ static const char page_script[] =
 static esp_err_t landing(httpd_req_t *r)
 {
     if (!local_request(r))
-        return httpd_resp_send_err(r, HTTPD_403_FORBIDDEN, "Session closed");
+        return httpd_resp_send_err(r, HTTPD_403_FORBIDDEN, tr("Session closed"));
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
     httpd_resp_set_hdr(r, "Referrer-Policy", "no-referrer");
     if (host.phone_test) {
@@ -252,13 +253,13 @@ static esp_err_t download(httpd_req_t *r, const char *path)
 {
     FILE *f = fopen(path, "rb");
     if (!f)
-        return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "Selected file unavailable");
+        return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, tr("Selected file unavailable"));
     uint32_t crc;
     size_t size;
     char value[16], filename[96];
     if (!file_crc(f, &crc, &size) || fseek(f, 0, SEEK_SET) != 0) {
         fclose(f);
-        return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "File exceeds limit or changed");
+        return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, tr("File exceeds limit or changed"));
     }
     const char *name = strrchr(path, '/');
     name = name ? name + 1 : path;
@@ -289,7 +290,7 @@ static esp_err_t download(httpd_req_t *r, const char *path)
     if (err == ESP_OK)
         err = httpd_resp_send_chunk(r, NULL, 0);
     if (err == ESP_OK)
-        receipt(r,"Sent",size,crc);
+        receipt(r,N_("Sent"),size,crc);
     return err;
 }
 static bool crc_header(const char *s, uint32_t *v)
@@ -316,14 +317,14 @@ static esp_err_t upload(httpd_req_t *r, const char *path)
     if ((host.phone_test && r->content_len != PHONE_TEST_BYTES) || r->content_len > TRANSFER_LIMIT ||
         httpd_req_get_hdr_value_str(r, "X-CRC32", sum, sizeof(sum)) != ESP_OK ||
         !crc_header(sum, &expected))
-        return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "Invalid size or checksum");
+        return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, tr("Invalid size or checksum"));
     struct stat st;
     if (stat(path, &st) == 0 || errno != ENOENT)
         return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST,
-                                   "Destination already exists or is inaccessible");
+                                   tr("Destination already exists or is inaccessible"));
     const char *slash = strrchr(path,'/');
     if (!slash || (size_t)(slash-path)+14>=sizeof(tmp))
-        return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Destination path too long");
+        return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,tr("Destination path too long"));
     int fd=-1;
     for (unsigned attempt=0;attempt<8 && fd<0;attempt++) {
         snprintf(tmp,sizeof(tmp),"%.*s/DL%06lX.TMP",(int)(slash-path),path,(unsigned long)(esp_random() & 0xffffff));
@@ -333,7 +334,7 @@ static esp_err_t upload(httpd_req_t *r, const char *path)
     }
     if (fd < 0)
         return httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR,
-                                   "Cannot create staging file");
+                                   tr("Cannot create staging file"));
     unsigned char buf[768];
     bool ok = true;
     size_t total = 0;
@@ -367,26 +368,26 @@ static esp_err_t upload(httpd_req_t *r, const char *path)
         ok = live() && stat(path, &st) != 0 && errno == ENOENT && rename(tmp, path) == 0;
     if (!ok) {
         unlink(tmp);
-        say("Upload interrupted / original preserved");
-        return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "File was not saved");
+        say(N_("Upload interrupted / original preserved"));
+        return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, tr("File was not saved"));
     }
-    receipt(r,"Saved",total,expected);
+    receipt(r,N_("Saved"),total,expected);
     return httpd_resp_sendstr(r, "Saved");
 }
 static esp_err_t file_request(httpd_req_t *r)
 {
     if (!authorized(r))
-        return httpd_resp_send_err(r, HTTPD_403_FORBIDDEN, "Code invalid or session closed");
+        return httpd_resp_send_err(r, HTTPD_403_FORBIDDEN, tr("Code invalid or session closed"));
     if ((r->method == HTTP_PUT) != host.ui.receive)
         return httpd_resp_send_err(r, HTTPD_403_FORBIDDEN,
-                                   "Direction differs from device selection");
+                                   tr("Direction differs from device selection"));
     const char *root;
     if (!files_access_begin(host.volume, host.generation, &root))
-        return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "Storage busy or removed");
+        return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, tr("Storage busy or removed"));
     char path[272];
     esp_err_t err;
     if (!files_resolve(root, host.path, path))
-        err = httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "Selected path unavailable");
+        err = httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, tr("Selected path unavailable"));
     else
         err = r->method == HTTP_PUT ? upload(r, path) : download(r, path);
     files_access_end(host.volume);
@@ -441,7 +442,7 @@ static void server_task(void *unused)
         ++host.ui.revision;
         portEXIT_CRITICAL(&guard);
         events_post(EVENT_NETWORK);
-        say("Open the local address in a browser");
+        say(N_("Open the local address in a browser"));
         while (live()) {
             vTaskDelay(pdMS_TO_TICKS(400));
             wf_read(&wifi);
@@ -452,11 +453,11 @@ static void server_task(void *unused)
         }
         transfer_end();
         httpd_stop(server);
-        say("Session ended / code expired");
+        say(N_("Session ended / code expired"));
     } else {
-        char status[68];
-        snprintf(status,sizeof(status),"HTTP server: %.40s",esp_err_to_name(start_error));
-        say(ap ? status : "Start the local access point first");
+        char status[128];
+        snprintf(status,sizeof(status),tr("HTTP server: %.40s"),esp_err_to_name(start_error));
+        say(ap ? status : N_("Start the local access point first"));
     }
     portENTER_CRITICAL(&guard);
     host.ui.working = false;
@@ -497,7 +498,7 @@ static bool start_session(bool receive, unsigned volume, uint32_t generation, co
         return true;
     portENTER_CRITICAL(&guard);
     host.ui.working = false;
-    snprintf(host.ui.status,sizeof(host.ui.status),"Transfer worker memory unavailable");
+    snprintf(host.ui.status,sizeof(host.ui.status),"%s",N_("Transfer worker memory unavailable"));
     ++host.ui.revision;
     portEXIT_CRITICAL(&guard);
     events_post(EVENT_NETWORK);
@@ -524,7 +525,7 @@ bool transfer_start(bool receive, unsigned volume, uint32_t generation, const ch
     (void)volume;
     (void)generation;
     (void)path;
-    strcpy(sim.status, "Hotspot needs the CoreS3");
+    strcpy(sim.status, N_("Hotspot needs the CoreS3"));
     ++sim.revision;
     events_post(EVENT_NETWORK);
     return false;

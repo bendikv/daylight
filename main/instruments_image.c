@@ -1,4 +1,5 @@
 #include "instruments_internal.h"
+#include "lang.h"
 #include "settings.h"
 #include "worker.h"
 #include "kit.h"
@@ -76,7 +77,7 @@ static void autosave(lv_timer_t *timer)
 {
     if(!art.dirty || art.pressed || lv_tick_elaps(art.changed)<2500) return;
     if(paint_draft(true)) art.dirty=false;
-    else lv_label_set_text(art.info,"Draft unavailable / export BMP to keep your work");
+    else lv_label_set_text(art.info,tr("Draft unavailable / export BMP to keep your work"));
     if(timer)lv_timer_pause(timer);
 }
 static void changed(void)
@@ -284,7 +285,7 @@ static void show_image(image_result_t *result)
         char message[128];
         snprintf(message,sizeof(message),"%s   %ux%u",strrchr(art.path,'/')+1,art.source.w,art.source.h);
         note(message);
-    }else note(!art.path[0]?"No BMP or JPEG found":"Image unavailable, unsupported or too large");
+    }else note(!art.path[0]?tr("No BMP or JPEG found"):tr("Image unavailable, unsupported or too large"));
     draw();
 }
 #ifdef ESP_PLATFORM
@@ -330,8 +331,8 @@ static void request_image(const char *path,uint32_t generation,int step)
     job.token=atomic_load(&picture_request);
     image_job_t *queued=malloc(sizeof(*queued));
     if(queued)*queued=job;
-    if(!queued || !worker_submit(&art,queued,decode_job,image_ready)){free(queued);note("Image reader unavailable");return;}
-    note("Opening image...");
+    if(!queued || !worker_submit(&art,queued,decode_job,image_ready)){free(queued);note(tr("Image reader unavailable"));return;}
+    note(tr("Opening image..."));
 #else
     image_result_t result={0};decode_image(&job,&result);show_image(&result);
 #endif
@@ -372,26 +373,26 @@ static void action(lv_event_t *e)
     if(cmd==1 || cmd==4){load_image(cmd==1?1:-1);return;}
     if(cmd==2){art.zoom=art.zoom%3+1;art.px=art.py=0;}
     if(cmd==2 || cmd==3){
-        snprintf(msg,sizeof(msg),"%ux / %u deg%s",art.zoom,((art.rotation+(cmd==3))%4)*90,art.zoom>1?" / drag to pan":" / fit");
+        snprintf(msg,sizeof(msg),tr("%ux / %u deg%s"),art.zoom,((art.rotation+(cmd==3))%4)*90,art.zoom>1?tr(" / drag to pan"):tr(" / fit"));
         note(msg);
     }
     if(cmd==3){art.rotation=(art.rotation+1)%4;art.px=art.py=0;}
     if(cmd==5 || (cmd>=20 && cmd<28)){
         art.brush=cmd==5?(art.brush+1)%8:(unsigned)(cmd-20);
-        snprintf(msg,sizeof(msg),"Brush #%06X",(unsigned)colors[art.brush]);note(msg);
+        snprintf(msg,sizeof(msg),tr("Brush #%06X"),(unsigned)colors[art.brush]);note(msg);
     }
     if((cmd==6 || cmd==10) && recall_stroke(art.history,art.pixels,cmd==10)){
-        changed();note(cmd==6?"Stroke undone":"Stroke restored");
+        changed();note(cmd==6?tr("Stroke undone"):tr("Stroke restored"));
     }
-    if(cmd==7){art.fill=!art.fill;note(art.fill?"Tap an area to fill":"Draw on the grid");}
+    if(cmd==7){art.fill=!art.fill;note(art.fill?tr("Tap an area to fill"):tr("Draw on the grid"));}
     if(cmd==8){
         char path[256];uint8_t rgb[SIDE*SIDE*3];
         for(int i=0;i<SIDE*SIDE;++i){
             uint32_t c=colors[art.pixels[i]];rgb[3*i]=c>>16;rgb[3*i+1]=c>>8;rgb[3*i+2]=c;
         }
         bool ok=instrument_output_path(path,sizeof(path),"PX","BMP")&&bmp_save(path,rgb,SIDE,SIDE);
-        if(ok)snprintf(msg,sizeof(msg),"Internal / %s",strrchr(path,'/')+1);
-        else strcpy(msg,"Could not save bitmap");
+        if(ok)snprintf(msg,sizeof(msg),"%s / %s",tr("Internal"),strrchr(path,'/')+1);
+        else snprintf(msg,sizeof(msg),"%s",tr("Could not save bitmap"));
         note(msg);
     }
     if(art.id==59)palette();
@@ -421,7 +422,7 @@ static void touch(lv_event_t *e)
         if(art.id==59){
             art.stroke_started=true;
             if(art.fill){
-                fill_color(art.pixels,x,y,art.brush);art.fill=false;art.pressed=false;finish_stroke();palette();note("Filled");draw();return;
+                fill_color(art.pixels,x,y,art.brush);art.fill=false;art.pressed=false;finish_stroke();palette();note(tr("Filled"));draw();return;
             }
         }
     }else if(!art.pressed || (x==art.lastx && y==art.lasty))return;
@@ -444,20 +445,20 @@ void instrument_image_open(unsigned id,lv_obj_t *p)
 {
     art.parent=p;art.id=id;art.brush=1;art.zoom=1;
     art.info=instrument_label(p,6,159,309,"");art.screen=calloc(WIDTH*HEIGHT,sizeof(uint16_t));
-    if(!art.screen){note("Not enough memory for image");return;}
+    if(!art.screen){note(tr("Not enough memory for image"));return;}
     art.desc=(lv_image_dsc_t){.header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RGB565,.w=WIDTH,.h=HEIGHT,.stride=WIDTH*2},
         .data_size=WIDTH*HEIGHT*2,.data=(const uint8_t*)art.screen};
     art.img=lv_image_create(p);lv_obj_set_pos(art.img,5,8);lv_image_set_src(art.img,&art.desc);
     lv_obj_add_flag(art.img,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_add_event_cb(art.img,touch,LV_EVENT_PRESSED,NULL);lv_obj_add_event_cb(art.img,touch,LV_EVENT_PRESSING,NULL);
     lv_obj_add_event_cb(art.img,touch,LV_EVENT_RELEASED,NULL);lv_obj_add_event_cb(art.img,touch,LV_EVENT_PRESS_LOST,NULL);
-    const char *const viewer[]={"Next file","Previous","Zoom","Rotate"},*const painting[]={"Color","Undo","Fill","Export BMP"};
+    const char *const viewer[]={tr("Next file"),tr("Previous"),tr("Zoom"),tr("Rotate")},*const painting[]={tr("Color"),tr_at("paint","Undo"),tr("Fill"),tr("Export BMP")};
     const int vc[]={1,4,2,3},pc[]={5,6,7,8};
     for(int i=0;i<4;++i){
         lv_obj_t *b=instrument_button(p,172,4+i*37,140,id==59?painting[i]:viewer[i],action,id==59?pc[i]:vc[i]);
         if(id==59 && i==1){
             art.undo_key=b;lv_obj_set_width(b,68);
-            art.redo_key=instrument_button(p,244,4+i*37,68,"Redo",action,10);
+            art.redo_key=instrument_button(p,244,4+i*37,68,tr("Redo"),action,10);
         }
         if(id==59 && i==2) art.fill_key=b;
         if(id==58 && i==2) art.zoom_key=b;
@@ -473,15 +474,15 @@ void instrument_image_open(unsigned id,lv_obj_t *p)
             lv_obj_set_style_bg_color(art.swatch[i],lv_color_hex(colors[i]),0);
         }
         art.poll=lv_timer_create(autosave,2800,NULL);if(art.poll)lv_timer_pause(art.poll);
-        note("Draw or tap a color / draft saved locally");palette();draw();
+        note(tr("Draw or tap a color / draft saved locally"));palette();draw();
     }
     else{
-        instrument_button(p,172,152,140,"Browse",action,9);
+        instrument_button(p,172,152,140,tr("Browse"),action,9);
         lv_obj_set_pos(art.info,6,145);lv_obj_set_width(art.info,160);
         lv_obj_add_state(art.zoom_key,LV_STATE_DISABLED);
         lv_obj_add_state(art.rotate_key,LV_STATE_DISABLED);
         if(last_image.path[0])request_image(last_image.path,last_image.generation,0);
-        else{note("Browse for a BMP or JPEG image");draw();}
+        else{note(tr("Browse for a BMP or JPEG image"));draw();}
     }
 }
 bool instrument_image_test(void)

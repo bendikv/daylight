@@ -1,4 +1,5 @@
 #include "instruments_internal.h"
+#include "lang.h"
 #include "worker.h"
 #include "kit.h"
 #include "file_tools_ui.h"
@@ -66,8 +67,8 @@ static void selected(void *ptr)
     ui.resume=(uint32_t)instrument_load_int(ui.resume_key,0);
     if(ui.resume>=ui.duration) ui.resume=0;
     ui.notice[0]=0;
-    if(!ui.path[0]) strcpy(ui.notice,"Browse Internal or SD for a WAV file");
-    else if(!ui.duration) strcpy(ui.notice,"Use 16-bit PCM WAV, 8-48 kHz");
+    if(!ui.path[0]) strcpy(ui.notice,N_("Browse Internal or SD for a WAV file"));
+    else if(!ui.duration) strcpy(ui.notice,N_("Use 16-bit PCM WAV, 8-48 kHz"));
     else{
         snprintf(last_track.path,sizeof(last_track.path),"%s",ui.path);
         last_track.generation=ui.generation;
@@ -78,14 +79,14 @@ static void selected(void *ptr)
 static void select_file(const char *path,uint32_t generation,int direction,bool autoplay)
 {
     metadata_t *job=calloc(1,sizeof(*job));
-    if(!job){strcpy(ui.notice,"Not enough memory to open the file");return;}
+    if(!job){strcpy(ui.notice,N_("Not enough memory to open the file"));return;}
     snprintf(job->path,sizeof(job->path),"%s",path);
     job->generation=generation; job->direction=direction; job->autoplay=autoplay;
     job->serial=atomic_fetch_add(&selection,1)+1;
     ui.loading=true;
-    strcpy(ui.notice,"Opening WAV...");
+    strcpy(ui.notice,N_("Opening WAV..."));
     if(!worker_submit(&ui,job,read_metadata,selected)) {
-        free(job);ui.loading=false;strcpy(ui.notice,"Could not start file browser");
+        free(job);ui.loading=false;strcpy(ui.notice,N_("Could not start file browser"));
     }
 }
 static void from_browser(const char *path,uint32_t gen){select_file(path,gen,0,false);refresh(NULL);}
@@ -104,10 +105,10 @@ static void refresh(lv_timer_t *timer)
 {
     (void)timer;
     instrument_audio_status_t a=instrument_audio_status();
-    char big[100],small[128];
+    char big[100],small[200];
     if(ui.was_active && !a.active){
         ui.was_active=false;
-        if(a.failed && ui.running)strcpy(ui.notice,ui.id==53?"Visual beats / speaker busy":"Could not play the WAV file");
+        if(a.failed && ui.running)strcpy(ui.notice,ui.id==53?N_("Visual beats / speaker busy"):N_("Could not play the WAV file"));
         if(ui.id==52 && ui.running){
             ui.running=false;
             if(a.finished && !a.failed){
@@ -118,23 +119,23 @@ static void refresh(lv_timer_t *timer)
     }
     if(ui.id==52){
         const char *file=strrchr(ui.path,'/');
-        snprintf(big,sizeof(big),"%s",file?file+1:"Choose a WAV file");
+        snprintf(big,sizeof(big),"%s",file?file+1:tr("Choose a WAV file"));
         uint32_t pos=a.active && ui.running?a.elapsed:ui.resume;
         if(lv_obj_has_state(ui.slider,LV_STATE_PRESSED))
             pos=(uint64_t)lv_slider_get_value(ui.slider)*ui.duration/1000;
         else lv_slider_set_value(ui.slider,ui.duration?(uint64_t)pos*1000/ui.duration:0,LV_ANIM_OFF);
-        snprintf(small,sizeof(small),"%lu / %lu s    Queue %s",(unsigned long)(pos/1000),
-                 (unsigned long)((ui.duration+999)/1000),ui.queue?"on":"off");
-        if(!ui.duration && !ui.notice[0])strcpy(small,"Browse Internal or SD to select a recording.");
+        snprintf(small,sizeof(small),ui.queue?tr("%lu / %lu s    Queue on"):tr("%lu / %lu s    Queue off"),(unsigned long)(pos/1000),
+                 (unsigned long)((ui.duration+999)/1000));
+        if(!ui.duration && !ui.notice[0])snprintf(small,sizeof(small),"%s",tr("Browse Internal or SD to select a recording."));
         lv_obj_set_state(ui.slider,LV_STATE_DISABLED,!ui.duration || ui.loading || a.active);
-        key(PLAY,ui.running?"Pause":ui.resume?"Resume":"Play",!ui.duration || ui.loading || (a.active && !ui.running));
-        key(PREVIOUS,"Previous",a.active || ui.loading); key(NEXT,"Next",a.active || ui.loading);
-        key(BROWSE,"Browse",a.active); key(QUEUE,ui.queue?"Queue on":"Queue off",false);
+        key(PLAY,ui.running?tr("Pause"):ui.resume?tr("Resume"):tr("Play"),!ui.duration || ui.loading || (a.active && !ui.running));
+        key(PREVIOUS,tr("Previous"),a.active || ui.loading); key(NEXT,tr("Next"),a.active || ui.loading);
+        key(BROWSE,tr("Browse"),a.active); key(QUEUE,ui.queue?tr("Queue on"):tr("Queue off"),false);
     }else{
         uint32_t elapsed=ui.was_active && a.active?a.elapsed:lv_tick_get()-ui.origin;
         unsigned beat=ui.running?((uint64_t)elapsed*ui.bpm/60000)%ui.meter+1:0;
-        snprintf(big,sizeof(big),"%d BPM",ui.bpm);
-        snprintf(small,sizeof(small),"%d beats per bar   /   %s",ui.meter,ui.sound?"Click on":"Silent");
+        snprintf(big,sizeof(big),tr("%d BPM"),ui.bpm);
+        snprintf(small,sizeof(small),tr("%d beats per bar   /   %s"),ui.meter,ui.sound?tr("Click on"):tr("Silent"));
         for(int i=0;i<8;i++){
             lv_obj_set_flag(ui.beat[i],LV_OBJ_FLAG_HIDDEN,i>=ui.meter);
             uint32_t rgb=beat==i+1?(i==0?KIT_YELLOW:KIT_SKY):KIT_RAISED;
@@ -142,13 +143,13 @@ static void refresh(lv_timer_t *timer)
             if(!lv_color_eq(lv_obj_get_style_bg_color(ui.beat[i],0),want))
                 lv_obj_set_style_bg_color(ui.beat[i],want,0);
         }
-        key(PLAY,ui.running?"Stop":"Start",false);
-        key(BPM_DOWN,ui.fine?"-1 BPM":"-5 BPM",ui.bpm<=30);
-        key(BPM_UP,ui.fine?"+1 BPM":"+5 BPM",ui.bpm>=240);
-        key(STEP,ui.fine?"Step 1":"Step 5",false);
-        key(CLICK,ui.sound?"Mute click":"Use click",false);
+        key(PLAY,ui.running?tr("Stop"):tr("Start"),false);
+        key(BPM_DOWN,ui.fine?tr("-1 BPM"):tr("-5 BPM"),ui.bpm<=30);
+        key(BPM_UP,ui.fine?tr("+1 BPM"):tr("+5 BPM"),ui.bpm>=240);
+        key(STEP,ui.fine?tr("Step 1"):tr("Step 5"),false);
+        key(CLICK,ui.sound?tr("Mute click"):tr("Use click"),false);
     }
-    if(ui.notice[0])snprintf(small,sizeof(small),"%s",ui.notice);
+    if(ui.notice[0])snprintf(small,sizeof(small),"%s",tr(ui.notice));
     label(ui.main,big);label(ui.info,small);
     lv_timer_set_period(ui.timer,ui.running?(ui.id==53?48:240):750);
 }
@@ -172,10 +173,10 @@ static void control(lv_event_t *e)
         } else if(!a.active){
             if(ui.id==52){
                 ui.running=ui.duration && play();
-                if(!ui.running)strcpy(ui.notice,"Speaker busy or WAV unavailable");
+                if(!ui.running)strcpy(ui.notice,N_("Speaker busy or WAV unavailable"));
             }else{
                 ui.running=true;ui.origin=lv_tick_get();
-                if(ui.sound && !play())strcpy(ui.notice,"Speaker busy / visual beat active");
+                if(ui.sound && !play())strcpy(ui.notice,N_("Speaker busy / visual beat active"));
             }
         }
         break;
@@ -192,13 +193,13 @@ static void control(lv_event_t *e)
     case TAP:{
         uint32_t now=lv_tick_get(),delta=now-ui.tap;
         if(ui.tap && delta>=250 && delta<=2000)ui.bpm=60000/delta;
-        else strcpy(ui.notice,"Tap again on the next beat");
+        else strcpy(ui.notice,N_("Tap again on the next beat"));
         ui.tap=now;break;
     }
     case CLICK:
         ui.sound=!ui.sound;
         if(ui.running){
-            if(ui.sound){ui.origin=lv_tick_get();if(!play())strcpy(ui.notice,"Visual beats / speaker busy");}
+            if(ui.sound){ui.origin=lv_tick_get();if(!play())strcpy(ui.notice,N_("Visual beats / speaker busy"));}
             else instrument_audio_stop();
         }
         break;
@@ -240,12 +241,12 @@ void instrument_media_open(unsigned id,lv_obj_t *p)
     if(id==52){
         ui.slider=kit_slider(p,17,80,286,1000);
         lv_obj_add_event_cb(ui.slider,seek_done,LV_EVENT_RELEASED,NULL);
-        media_key(8,103,148,"Play",PLAY,true);media_key(162,103,150,"Browse",BROWSE,true);
-        media_key(8,149,99,"Previous",PREVIOUS,false);media_key(111,149,98,"Next",NEXT,false);
-        media_key(213,149,99,"Queue off",QUEUE,false);
+        media_key(8,103,148,tr("Play"),PLAY,true);media_key(162,103,150,tr("Browse"),BROWSE,true);
+        media_key(8,149,99,tr("Previous"),PREVIOUS,false);media_key(111,149,98,tr("Next"),NEXT,false);
+        media_key(213,149,99,tr("Queue off"),QUEUE,false);
     }else{
         lv_obj_set_width(ui.main,188);
-        media_key(216,1,95,"Step 5",STEP,false);
+        media_key(216,1,95,tr("Step 5"),STEP,false);
         for(int i=0;i<8;i++){
             ui.beat[i]=lv_obj_create(p);lv_obj_remove_style_all(ui.beat[i]);
             lv_obj_set_pos(ui.beat[i],10+i*38,71);lv_obj_set_size(ui.beat[i],33,12);
@@ -253,7 +254,7 @@ void instrument_media_open(unsigned id,lv_obj_t *p)
             lv_obj_remove_flag(ui.beat[i],LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
         }
         const int ids[]={PLAY,BPM_DOWN,BPM_UP,TAP,METER,CLICK};
-        const char *const labels[]={"Start","-5 BPM","+5 BPM","Tap tempo","Meter","Mute click"};
+        const char *const labels[]={tr("Start"),tr("-5 BPM"),tr("+5 BPM"),tr("Tap tempo"),tr("Meter"),tr("Mute click")};
         for(int i=0;i<6;i++)media_key(8+102*(i%3),102+46*(i/3),98,labels[i],ids[i],i==0);
     }
     ui.timer=lv_timer_create(refresh,750,NULL);

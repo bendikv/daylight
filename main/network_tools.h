@@ -11,7 +11,7 @@ void network_tools_close(void);
 bool network_tools_back(void);
 bool network_tools_selftest(char *out, size_t capacity);
 typedef enum { PHONE_IDLE, PHONE_STARTING, PHONE_DOWNLOAD, PHONE_UPLOAD, PHONE_CLEANUP, PHONE_PASSED, PHONE_FAILED } phone_phase_t;
-typedef struct { phone_phase_t phase; unsigned serial; bool joined, page_opened; char detail[80]; } phone_view_t;
+typedef struct { phone_phase_t phase; unsigned serial; bool joined, page_opened; char detail[128]; } phone_view_t;
 bool net_phone_begin(char *out,size_t cap);
 void net_phone_status(char *out,size_t cap);
 void net_phone_end(void);

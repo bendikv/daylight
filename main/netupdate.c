@@ -1,4 +1,5 @@
 #include "netupdate.h"
+#include "lang.h"
 #include "events.h"
 #include "netupdate_fixture.h"
 #include "settings.h"
@@ -213,7 +214,7 @@ bool nu_parse(const char *text, size_t length, const uint8_t *key, nu_release_t 
     char kind[4], serial[12], size[12], sum[66], mark[150];
     const char *at = text, *end = text + length;
     nu_release_t release = {0};
-    snprintf(why, capacity, "That is not a release description");
+    snprintf(why, capacity, "%s", N_("That is not a release description"));
     if (length > NU_TEXT_MOST || memchr(text, 0, length)) return false;
     if (!field(&at, end, "daylight-update", kind, sizeof(kind)) || strcmp(kind, "1") ||
         !field(&at, end, "version", release.version, sizeof(release.version)) ||
@@ -240,7 +241,7 @@ bool nu_parse(const char *text, size_t length, const uint8_t *key, nu_release_t 
     hash_add(&hash, text, covered);
     hash_end(&hash, digest);
     if (!signed_by(key, digest, signature, marked)) {
-        snprintf(why, capacity, "The release is not signed for this device");
+        snprintf(why, capacity, "%s", N_("The release is not signed for this device"));
         return false;
     }
     *out = release;
@@ -289,9 +290,9 @@ void netupdate_view(nu_view_t *out)
 /* ---- fetching ---- */
 static const char *answer(int status, char *text, size_t capacity)
 {
-    if (status == 401 || status == 403) snprintf(text, capacity, "The source refused: check the token (HTTP %d)", status);
-    else if (status == 404) snprintf(text, capacity, nu.token[0] ? "Nothing is published there (HTTP 404)" : "Nothing there, or it needs a token (HTTP 404)");
-    else snprintf(text, capacity, "The source answered HTTP %d", status);
+    if (status == 401 || status == 403) snprintf(text, capacity, tr("The source refused: check the token (HTTP %d)"), status);
+    else if (status == 404) snprintf(text, capacity, "%s", nu.token[0] ? N_("Nothing is published there (HTTP 404)") : N_("Nothing there, or it needs a token (HTTP 404)"));
+    else snprintf(text, capacity, tr("The source answered HTTP %d"), status);
     return text;
 }
 
@@ -311,11 +312,11 @@ static bool fetch(const char *first, size_t most, nu_sink_t sink, void *context,
             return false;
         }
         if (!nu_follow(url, next, url, sizeof(url))) {
-            snprintf(why, capacity, "The source redirects somewhere it will not go");
+            snprintf(why, capacity, "%s", N_("The source redirects somewhere it will not go"));
             return false;
         }
     }
-    snprintf(why, capacity, "The source redirects too many times");
+    snprintf(why, capacity, "%s", N_("The source redirects too many times"));
     return false;
 }
 
@@ -336,11 +337,11 @@ static bool gather(void *context, const void *data, size_t size)
 static void check_job(void)
 {
     static char text[NU_TEXT_MOST + 1];
-    char why[72] = "";
+    char why[sizeof(nu.view.message)] = "";
     gather_t got = {text, 0};
     nu_release_t offer;
     if (!fetch(nu.source, NU_TEXT_MOST, gather, &got, why, sizeof(why))) {
-        move(NU_FAILED, atomic_load(&nu.stop) ? "Stopped" : why[0] ? why : "The source did not answer");
+        move(NU_FAILED, atomic_load(&nu.stop) ? N_("Stopped") : why[0] ? why : N_("The source did not answer"));
         return;
     }
     if (!nu_parse(text, got.used, nu.key, &offer, why, sizeof(why))) {
@@ -349,7 +350,7 @@ static void check_job(void)
     }
     char image[NU_URL_MOST + 1];
     if (!nu_resolve(nu.source, offer.image, image, sizeof(image))) {
-        move(NU_FAILED, "The release names an image it cannot reach");
+        move(NU_FAILED, N_("The release names an image it cannot reach"));
         return;
     }
     snprintf(offer.image, sizeof(offer.image), "%s", image);
@@ -359,7 +360,7 @@ static void check_job(void)
     bool same = !strcmp(offer.build, nu.view.build);
     UNLOCK();
     if (same) move(NU_CURRENT, NULL);
-    else if (offer.serial < nu.seen) move(NU_FAILED, "The source holds an older release than this one");
+    else if (offer.serial < nu.seen) move(NU_FAILED, N_("The source holds an older release than this one"));
     else move(NU_AVAILABLE, NULL);
 }
 
@@ -372,9 +373,9 @@ typedef struct {
 static bool pour(void *context, const void *data, size_t size)
 {
     pour_t *into = context;
-    if (atomic_load(&nu.stop)) into->reason = "Stopped";
-    else if (into->received + size > into->size) into->reason = "The image is larger than the release says";
-    else if (!nu.port->write(data, size)) into->reason = "The flash refused the update";
+    if (atomic_load(&nu.stop)) into->reason = N_("Stopped");
+    else if (into->received + size > into->size) into->reason = N_("The image is larger than the release says");
+    else if (!nu.port->write(data, size)) into->reason = N_("The flash refused the update");
     if (into->reason) return false;
     hash_add(&into->hash, data, size);
     into->received += (uint32_t)size;
@@ -393,7 +394,7 @@ static bool pour(void *context, const void *data, size_t size)
 
 static void install_job(void)
 {
-    char why[72] = "";
+    char why[sizeof(nu.view.message)] = "";
     nu_release_t offer;
     LOCK();
     offer = nu.view.offer;
@@ -408,8 +409,8 @@ static void install_job(void)
     bool arrived = fetch(offer.image, offer.size, pour, &into, why, sizeof(why));
     hash_end(&into.hash, sum);
     const char *wrong = !arrived ? (into.reason ? into.reason : why[0] ? why : "The download stopped") :
-                        into.received != offer.size ? "The image is shorter than the release says" :
-                        memcmp(sum, offer.sha256, 32) ? "The image is not the one that was signed" : NULL;
+                        into.received != offer.size ? N_("The image is shorter than the release says") :
+                        memcmp(sum, offer.sha256, 32) ? N_("The image is not the one that was signed") : NULL;
     if (wrong) {
         nu.port->abort();
         move(NU_FAILED, wrong);
@@ -427,7 +428,7 @@ static void install_job(void)
 bool netupdate_check(void)
 {
     if (netupdate_busy()) return false;
-    const char *cannot = !nu.source[0] ? "No source is set" : !nu.port->online() ? "Wi-Fi is not connected" : NULL;
+    const char *cannot = !nu.source[0] ? N_("No source is set") : !nu.port->online() ? N_("Wi-Fi is not connected") : NULL;
     if (cannot) {
         move(NU_FAILED, cannot);
         return false;
@@ -444,7 +445,7 @@ static bool start_install(bool power_ok, nu_state_t from)
     bool offered = nu.view.state == from;
     UNLOCK();
     if (!offered) return false;
-    const char *cannot = !nu.port->online() ? "Wi-Fi is not connected" : !power_ok ? "Charge the battery first" : NULL;
+    const char *cannot = !nu.port->online() ? N_("Wi-Fi is not connected") : !power_ok ? N_("Charge the battery first") : NULL;
     if (cannot) {
         move(from, cannot);
         return false;
@@ -523,7 +524,7 @@ static int no_get(const char *url, const char *token, size_t most, nu_sink_t sin
                   size_t location_capacity, char *why, size_t capacity)
 {
     (void)url; (void)token; (void)most; (void)sink; (void)context; (void)location; (void)location_capacity;
-    snprintf(why, capacity, "No network here");
+    snprintf(why, capacity, "%s", N_("No network here"));
     return 0;
 }
 static void later(void (*job)(void)) { nu.waiting = job; }

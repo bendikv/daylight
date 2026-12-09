@@ -1,4 +1,5 @@
 #include "cat.h"
+#include "lang.h"
 #include "cat_art.h"
 #include "kit.h"
 #include "lvgl_private.h"
@@ -179,10 +180,10 @@ static void say(cat_says_t sound)
 }
 static void announce(void)
 {
-    static const char *const what[NEEDS] = {"is hungry", "wants to play", "wants company"};
+    static const char *const what[NEEDS] = {N_("is hungry"), N_("wants to play"), N_("wants company")};
     if (cat.testing || cat.wants < 0) return;
-    char line[CAT_NAME_MOST + 24];
-    snprintf(line, sizeof(line), "%s %s", cat.name[0] ? cat.name : "The cat", what[cat.wants]);
+    char line[CAT_NAME_MOST + 64];
+    snprintf(line, sizeof(line), "%s %s", cat.name[0] ? cat.name : tr("The cat"), tr(what[cat.wants]));
     toast_show(TOAST_NOTE, line);
 }
 static void given(need_t need)

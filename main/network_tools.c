@@ -1,4 +1,5 @@
 #include "network_tools.h"
+#include "lang.h"
 #include "events.h"
 #include "apps.h"
 #include "network_tools_io.h"
@@ -76,57 +77,57 @@ static void timezone(char out[24])
 }
 static void check_page(void)
 {
-    text(8, 4, 143, wf_state_name(ui.wifi.state), false, KIT_PAPER);
+    text(8, 4, 143, tr(wf_state_name(ui.wifi.state)), false, KIT_PAPER);
     button(153, 0, 65, 28, "Wi-Fi", WIFI_SETUP, KIT_PANEL);
-    button(224, 0, 88, 28, "Set host", EDIT_HOST, KIT_PANEL);
+    button(224, 0, 88, 28, tr("Set host"), EDIT_HOST, KIT_PANEL);
     text(9, 30, 299, prefs.https, true, KIT_YELLOW);
     char b[88];
-    snprintf(b, sizeof(b), "Address   %s", ui.wifi.ip[0] ? ui.wifi.ip : "unavailable");
+    snprintf(b, sizeof(b), tr("Address   %s"), ui.wifi.ip[0] ? ui.wifi.ip : tr("unavailable"));
     text(9, 54, 300, b, true, KIT_MUTED);
-    snprintf(b, sizeof(b), "Gateway   %s", ui.wifi.gateway[0] ? ui.wifi.gateway : "unavailable");
+    snprintf(b, sizeof(b), tr("Gateway   %s"), ui.wifi.gateway[0] ? ui.wifi.gateway : tr("unavailable"));
     text(9, 74, 300, b, true, KIT_MUTED);
     snprintf(b, sizeof(b), "DNS       %s",
-             ui.result.dns[0] && ui.wifi.state == WF_READY ? ui.result.dns : "Not checked");
+             ui.result.dns[0] && ui.wifi.state == WF_READY ? tr(ui.result.dns) : tr("Not checked"));
     text(9, 95, 300, b, true, KIT_MUTED);
     snprintf(b, sizeof(b), "HTTPS     %s",
-             ui.result.https[0] && ui.wifi.state == WF_READY ? ui.result.https : "Not checked");
+             ui.result.https[0] && ui.wifi.state == WF_READY ? tr(ui.result.https) : tr("Not checked"));
     text(9, 116, 300, b, true, KIT_MUTED);
     const bool online = ui.wifi.state == WF_READY;
-    if(ui.message[0])text(9, 137, 300, ui.message, true, KIT_YELLOW);
-    button(8, 154, 169, 40, !online ? "Connect Wi-Fi" : ui.result.busy ? "Checking..." : "Check HTTPS",
+    if(ui.message[0])text(9, 137, 300, tr(ui.message), true, KIT_YELLOW);
+    button(8, 154, 169, 40, !online ? tr("Connect Wi-Fi") : ui.result.busy ? tr("Checking...") : tr("Check HTTPS"),
            online ? RUN : WIFI_SETUP, KIT_ROYAL);
-    button(183,154,129,40,"Link details",LINK_DETAILS,KIT_PANEL);
+    button(183,154,129,40,tr("Link details"),LINK_DETAILS,KIT_PANEL);
 }
 static void clock_page(void)
 {
     char zone[24];
     timezone(zone);
-    text(9, 4, 200, "Time server", true, KIT_MUTED);
+    text(9, 4, 200, tr("Time server"), true, KIT_MUTED);
     lv_obj_t *host = netui_text(ui.root, 9, 19, 140, prefs.ntp, true, KIT_PAPER);
     lv_label_set_long_mode(host, LV_LABEL_LONG_DOT);
     button(153, 0, 65, 30, "Wi-Fi", WIFI_SETUP, KIT_PANEL);
-    button(224, 0, 88, 32, "Server", EDIT_HOST, KIT_PANEL);
+    button(224, 0, 88, 32, tr("Server"), EDIT_HOST, KIT_PANEL);
     text(9, 57, 122, zone, false, KIT_YELLOW);
-    button(131, 50, 78, 34, "Presets", ZONE_PRESETS, KIT_PANEL);
-    button(215, 50, 97, 34, "Time zone", ZONE, KIT_PANEL);
+    button(131, 50, 78, 34, tr("Presets"), ZONE_PRESETS, KIT_PANEL);
+    button(215, 50, 97, 34, tr("Time zone"), ZONE, KIT_PANEL);
     text(9, 93, 300,
-         ui.message[0]        ? ui.message
-         : ui.result.clock[0] ? ui.result.clock
-                              : "Compare first, then apply to the RTC.",
+         ui.message[0]        ? tr(ui.message)
+         : ui.result.clock[0] ? tr(ui.result.clock)
+                              : tr("Compare first, then apply to the RTC."),
          true, KIT_MUTED);
     const bool online = ui.wifi.state == WF_READY;
-    text(9, 121, 298, online ? "Review the difference before setting the clock." : "Connect to Wi-Fi to compare the clock.", true, KIT_MUTED);
-    button(8, 154, ui.result.compared && online ? 145 : 304, 40, !online ? "Connect Wi-Fi" :
-           ui.result.busy ? "Comparing..." : "Compare", online ? RUN : WIFI_SETUP, KIT_ROYAL);
+    text(9, 121, 298, online ? tr("Review the difference before setting the clock.") : tr("Connect to Wi-Fi to compare the clock."), true, KIT_MUTED);
+    button(8, 154, ui.result.compared && online ? 145 : 304, 40, !online ? tr("Connect Wi-Fi") :
+           ui.result.busy ? tr("Comparing...") : tr("Compare"), online ? RUN : WIFI_SETUP, KIT_ROYAL);
     if (online && ui.result.compared && !ui.result.busy)
-        button(163, 154, 149, 40, "Apply to RTC", APPLY, KIT_PANEL);
+        button(163, 154, 149, 40, tr("Apply to RTC"), APPLY, KIT_PANEL);
 }
 static const int zone_offsets[]={0,60,120,180,240,300,330,345,360,420,480,540,570,600,720,-180,-240,-300,-360,-420,-480,-600};
 static void settings_panel(void)
 {
     bool zones=ui.panel==ZONE_PRESETS;
-    text(8,7,220,zones?"UTC offset presets":"Local link details",false,KIT_PAPER);
-    button(236,0,77,37,"Back",CLOSE_PANEL,KIT_PANEL);
+    text(8,7,220,zones?tr("UTC offset presets"):tr("Local link details"),false,KIT_PAPER);
+    button(236,0,77,37,tr("Back"),CLOSE_PANEL,KIT_PANEL);
     if(zones){
         lv_obj_t *list=netui_box(ui.root,7,44,306,149,KIT_INK);
         lv_obj_add_flag(list,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_MOMENTUM);
@@ -141,23 +142,23 @@ static void settings_panel(void)
         }
     } else {
         char line[80];
-        text(10,49,300,wf_state_name(ui.wifi.state),false,KIT_YELLOW);
-        snprintf(line,sizeof(line),"Address   %s",ui.wifi.ip[0]?ui.wifi.ip:"Unavailable");
+        text(10,49,300,tr(wf_state_name(ui.wifi.state)),false,KIT_YELLOW);
+        snprintf(line,sizeof(line),tr("Address   %s"),ui.wifi.ip[0]?ui.wifi.ip:tr("Unavailable"));
         text(10,80,296,line,false,KIT_PAPER);
-        snprintf(line,sizeof(line),"Gateway   %s",ui.wifi.gateway[0]?ui.wifi.gateway:"Unavailable");
+        snprintf(line,sizeof(line),tr("Gateway   %s"),ui.wifi.gateway[0]?ui.wifi.gateway:tr("Unavailable"));
         text(10,105,296,line,false,KIT_PAPER);
-        snprintf(line,sizeof(line),"DNS       %s",ui.wifi.dns[0]?ui.wifi.dns:"Unavailable");
+        snprintf(line,sizeof(line),"DNS       %s",ui.wifi.dns[0]?ui.wifi.dns:tr("Unavailable"));
         text(10,130,296,line,false,KIT_PAPER);
-        text(10,166,295,"Read directly from the Wi-Fi interface",true,KIT_MUTED);
+        text(10,166,295,tr("Read directly from the Wi-Fi interface"),true,KIT_MUTED);
     }
 }
 static void phone_time(void)
 {
     if (ui.transfer.active)
-        lv_label_set_text_fmt(ui.phone_time, "Time left  %u:%02u",
+        lv_label_set_text_fmt(ui.phone_time, tr("Time left  %u:%02u"),
                               ui.transfer.left / 60, ui.transfer.left % 60);
     else
-        lv_label_set_text(ui.phone_time, "Checking file...");
+        lv_label_set_text(ui.phone_time, tr("Checking file..."));
 }
 
 static void phone_page(void)
@@ -165,14 +166,14 @@ static void phone_page(void)
     phone_phase_t phase = ui.phone.phase;
     if (phase == PHONE_DOWNLOAD || phase == PHONE_UPLOAD) {
         char line[68];
-        const char *hint = phase == PHONE_UPLOAD ? "Verifying the return file..." :
-                           ui.phone.page_opened ? "Tap Run transfer test" :
-                           ui.phone.joined ? "Open in your phone browser" :
-                           "Join Wi-Fi, then open";
+        const char *hint = phase == PHONE_UPLOAD ? tr("Verifying the return file...") :
+                           ui.phone.page_opened ? tr("Tap Run transfer test") :
+                           ui.phone.joined ? tr("Open in your phone browser") :
+                           tr("Join Wi-Fi, then open");
         snprintf(line, sizeof(line), "Wi-Fi   %s", ui.wifi.ap_name);
         text(9, 3, 303, line, false, KIT_PAPER);
         lv_obj_t *card = netui_box(ui.root, 8, 26, 304, 73, KIT_ROYAL);
-        netui_text(card, 9, 3, 280, "Wi-Fi password", false, KIT_PAPER);
+        netui_text(card, 9, 3, 280, tr("Wi-Fi password"), false, KIT_PAPER);
         lv_obj_t *digits = netui_text(card, 8, 21, 288, ui.wifi.ap_password, false, KIT_PAPER);
         lv_obj_set_style_text_font(digits, &day_pixel_clock, 0);
         lv_obj_set_style_text_align(digits, LV_TEXT_ALIGN_CENTER, 0);
@@ -181,23 +182,23 @@ static void phone_page(void)
         text(9, 123, 302, line, false, KIT_PAPER);
         ui.phone_time = netui_text(ui.root, 9, 165, 162, "", false, KIT_MUTED);
         phone_time();
-        button(174, 154, 138, 40, "Cancel test", STOP_PHONE, KIT_PANEL);
+        button(174, 154, 138, 40, tr("Cancel test"), STOP_PHONE, KIT_PANEL);
         return;
     }
-    const char *title = phase == PHONE_PASSED ? "Transfer verified" :
-                        phase == PHONE_FAILED ? "Test stopped" :
-                        phase == PHONE_CLEANUP ? "Finishing test" : "Starting phone test";
+    const char *title = phase == PHONE_PASSED ? tr("Transfer verified") :
+                        phase == PHONE_FAILED ? tr("Test stopped") :
+                        phase == PHONE_CLEANUP ? tr("Finishing test") : tr("Starting phone test");
     text(10, 8, 300, title, false, phase == PHONE_FAILED ? KIT_YELLOW : KIT_PAPER);
-    text(10, 48, 300, ui.phone.detail, false, KIT_MUTED);
+    text(10, 48, 300, tr(ui.phone.detail), false, KIT_MUTED);
     if (phase == PHONE_FAILED) {
         if (ui.message[0])
-            text(10, 105, 300, ui.message, true, KIT_YELLOW);
-        button(8, 154, 120, 40, "Done", DISMISS_PHONE, KIT_PANEL);
-        button(136, 154, 176, 40, "Try again", START_PHONE, KIT_ROYAL);
+            text(10, 105, 300, tr(ui.message), true, KIT_YELLOW);
+        button(8, 154, 120, 40, tr("Done"), DISMISS_PHONE, KIT_PANEL);
+        button(136, 154, 176, 40, tr("Try again"), START_PHONE, KIT_ROYAL);
     } else if (phase == PHONE_PASSED)
-        button(8, 154, 304, 40, "Done", DISMISS_PHONE, KIT_ROYAL);
+        button(8, 154, 304, 40, tr("Done"), DISMISS_PHONE, KIT_ROYAL);
     else if (phase == PHONE_STARTING)
-        button(8, 154, 304, 40, "Cancel test", STOP_PHONE, KIT_PANEL);
+        button(8, 154, 304, 40, tr("Cancel test"), STOP_PHONE, KIT_PANEL);
 }
 static void files_page(void)
 {
@@ -206,75 +207,75 @@ static void files_page(void)
         return;
     }
     if(ui.receipt){
-        text(9,6,301,ui.transfer.receive?"File received":"File sent",false,KIT_YELLOW);
+        text(9,6,301,ui.transfer.receive?tr("File received"):tr("File sent"),false,KIT_YELLOW);
         lv_obj_t *file=netui_text(ui.root,9,42,302,ui.path,false,KIT_PAPER);
         lv_label_set_long_mode(file,LV_LABEL_LONG_DOT);
         char detail[56];
-        snprintf(detail,sizeof(detail),"%lu bytes / CRC %08lx",(unsigned long)ui.transfer.bytes,
+        snprintf(detail,sizeof(detail),tr("%lu bytes / CRC %08lx"),(unsigned long)ui.transfer.bytes,
                  (unsigned long)ui.transfer.crc);
         text(9,81,300,detail,true,KIT_MUTED);
-        button(9,154,303,40,"Done",DISMISS_RECEIPT,KIT_ROYAL);
+        button(9,154,303,40,tr("Done"),DISMISS_RECEIPT,KIT_ROYAL);
         return;
     }
     if (ui.transfer.active) {
         char line[80];
         snprintf(line, sizeof(line), "http://%s:8080", ui.wifi.ip);
         text(9, 2, 300, line, false, KIT_PAPER);
-        snprintf(line, sizeof(line), "Pairing code  %s", ui.transfer.code);
+        snprintf(line, sizeof(line), tr("Pairing code  %s"), ui.transfer.code);
         text(9, 34, 300, line, false, KIT_YELLOW);
-        snprintf(line, sizeof(line), "%u s left / %s", ui.transfer.left,
-                 ui.receive ? "receive one named file" : "send selected file");
+        snprintf(line, sizeof(line), tr("%u s left / %s"), ui.transfer.left,
+                 ui.receive ? tr("receive one named file") : tr("send selected file"));
         text(9, 65, 300, line, true, KIT_MUTED);
-        text(9, 84, 300, ui.transfer.status, true, KIT_MUTED);
-        snprintf(line,sizeof(line),"Join %s",ui.wifi.ap_name);
+        text(9, 84, 300, tr(ui.transfer.status), true, KIT_MUTED);
+        snprintf(line,sizeof(line),tr("Join %s"),ui.wifi.ap_name);
         text(9, 103, 300, line, true, KIT_MUTED);
         if (ui.reveal) {
-            snprintf(line,sizeof(line),"Wi-Fi key  %s",ui.wifi.ap_password);
+            snprintf(line,sizeof(line),tr("Wi-Fi key  %s"),ui.wifi.ap_password);
             text(9, 121, 300, line, true, KIT_YELLOW);
         }
-        button(9, 146, 140, 41, ui.reveal ? "Hide key" : "Wi-Fi key", REVEAL, KIT_PANEL);
-        button(160, 146, 152, 41, "End session", END, KIT_ROYAL);
+        button(9, 146, 140, 41, ui.reveal ? tr("Hide key") : tr("Wi-Fi key"), REVEAL, KIT_PANEL);
+        button(160, 146, 152, 41, tr("End session"), END, KIT_ROYAL);
         return;
     }
     if (ui.wifi.state != WF_AP) {
-        text(9, 7, 302, "Private hotspot", false, KIT_PAPER);
+        text(9, 7, 302, tr("Private hotspot"), false, KIT_PAPER);
         const bool can_start=ui.wifi.state==WF_OFF || ui.wifi.state==WF_IDLE;
         if(can_start){
             lv_obj_t *name=netui_text(ui.root,9,37,297,
-                ui.has_selection && !ui.receive?ui.path:"Choose a file to send or start the hotspot.",true,KIT_MUTED);
+                ui.has_selection && !ui.receive?ui.path:tr("Choose a file to send or start the hotspot."),true,KIT_MUTED);
             lv_label_set_long_mode(name,LV_LABEL_LONG_DOT);
-            button(9,59,303,36,ui.has_selection && !ui.receive?"Change file":"Pick file",PICK_BEFORE_AP,KIT_PANEL);
+            button(9,59,303,36,ui.has_selection && !ui.receive?tr("Change file"):tr("Pick file"),PICK_BEFORE_AP,KIT_PANEL);
         }
-        text(9, 99, 300, ui.message[0] ? ui.message : wf_state_name(ui.wifi.state), true,
+        text(9, 99, 300, tr(ui.message[0] ? ui.message : wf_state_name(ui.wifi.state)), true,
              KIT_YELLOW);
         if (ui.wifi.state != WF_OFF && ui.wifi.state != WF_IDLE)
-            text(9,119,300,"Disconnect from your network in Wi-Fi first.",true,KIT_MUTED);
+            text(9,119,300,tr("Disconnect from your network in Wi-Fi first."),true,KIT_MUTED);
         if (ui.wifi.state == WF_OFF)
-            button(9, 115, 303, 35, "Phone transfer test", START_PHONE, KIT_PANEL);
+            button(9, 115, 303, 35, tr("Phone transfer test"), START_PHONE, KIT_PANEL);
         button(9, 155, 95, 39, "Wi-Fi", WIFI_SETUP, KIT_PANEL);
-        button(111,155,201,39,ui.share_on_ready?"Starting...":ui.has_selection && !ui.receive?"Share selected file":"Start hotspot", ENABLE_AP, KIT_ROYAL);
+        button(111,155,201,39,ui.share_on_ready?tr("Starting..."):ui.has_selection && !ui.receive?tr("Share selected file"):tr("Start hotspot"), ENABLE_AP, KIT_ROYAL);
         return;
     }
-    button(9, 0, 149, 36, "Send to phone", SEND_FILE, ui.receive ? KIT_PANEL : KIT_ROYAL);
-    button(164, 0, 148, 36, "Receive here", RECEIVE_FILE, ui.receive ? KIT_ROYAL : KIT_PANEL);
-    button(9, 67, 145, 35, ui.receive ? "Pick folder" : "Pick file", PICK, KIT_PANEL);
+    button(9, 0, 149, 36, tr("Send to phone"), SEND_FILE, ui.receive ? KIT_PANEL : KIT_ROYAL);
+    button(164, 0, 148, 36, tr("Receive here"), RECEIVE_FILE, ui.receive ? KIT_ROYAL : KIT_PANEL);
+    button(9, 67, 145, 35, ui.receive ? tr("Pick folder") : tr("Pick file"), PICK, KIT_PANEL);
     lv_obj_t *selected_path=netui_text(ui.root,9, 45, 300,
-         ui.has_selection ? (ui.path[0] ? ui.path : "Selected folder")
-                          : "Choose a file or destination folder.",
+         ui.has_selection ? (ui.path[0] ? ui.path : tr("Selected folder"))
+                          : tr("Choose a file or destination folder."),
          true, KIT_PAPER);
     lv_label_set_long_mode(selected_path,LV_LABEL_LONG_DOT);
     if (ui.receive && ui.has_selection)
-        button(162, 67, 150, 35, "File name", EDIT_NAME, KIT_PANEL);
+        button(162, 67, 150, 35, tr("File name"), EDIT_NAME, KIT_PANEL);
     else
-        button(162, 67, 150, 35, "Stop hotspot", STOP_AP, KIT_PANEL);
+        button(162, 67, 150, 35, tr("Stop hotspot"), STOP_AP, KIT_PANEL);
     text(9, 113, 300,
-         ui.message[0]           ? ui.message
-         : ui.transfer.status[0] ? ui.transfer.status
-                                 : "3 minutes / 4 MiB limit / no overwrite",
+         ui.message[0]           ? tr(ui.message)
+         : ui.transfer.status[0] ? tr(ui.transfer.status)
+                                 : tr("3 minutes / 4 MiB limit / no overwrite"),
          true, KIT_YELLOW);
     text(9, 132, 300, ui.wifi.ap_name, true, KIT_MUTED);
-    button(9, 154, 303, 40, ui.transfer.working ? "Preparing session" : ui.has_selection ? "Start paired session" :
-           ui.receive ? "Choose destination folder" : "Choose file to send",
+    button(9, 154, 303, 40, ui.transfer.working ? tr("Preparing session") : ui.has_selection ? tr("Start paired session") :
+           ui.receive ? tr("Choose destination folder") : tr("Choose file to send"),
            ui.has_selection ? START : PICK, KIT_ROYAL);
 }
 static void draw(void)
@@ -307,11 +308,11 @@ static void poll(lv_timer_t *t)
         ui.share_on_ready=false;
         ui.user_session=transfer_start(false,ui.volume,ui.generation,ui.path);
         transfer_read(&ui.transfer);
-        status(ui.user_session?"":"Could not start sharing");
+        status(ui.user_session?"":N_("Could not start sharing"));
         draw();
     } else if(ui.share_on_ready && lv_tick_elaps(ui.requested_at)>10000){
         ui.share_on_ready=false;
-        status("Hotspot unavailable. Try again.");draw();
+        status(N_("Hotspot unavailable. Try again."));draw();
     }
     if(ui.user_session && ui.transfer.completed){
         ui.user_session=false;ui.receipt=true;
@@ -387,9 +388,9 @@ static void edited(const char *s, void *context)
             net_close();
             net_clear_results();
             net_read(&ui.result);
-            status(netui_save("prefs_v1", &prefs, sizeof(prefs)) ? "" : "Preferences not saved");
+            status(netui_save("prefs_v1", &prefs, sizeof(prefs)) ? "" : N_("Preferences not saved"));
         } else
-            wrong = "Host name only";
+            wrong = N_("Host name only");
     } else if (s && ui.edit == ZONE) {
         int offset;
         if (parse_zone(s,&offset)) {
@@ -397,17 +398,17 @@ static void edited(const char *s, void *context)
             net_close();
             net_clear_results();
             net_read(&ui.result);
-            status(netui_save("prefs_v1", &prefs, sizeof(prefs)) ? "Time zone saved"
-                                                                 : "Preferences not saved");
+            status(netui_save("prefs_v1", &prefs, sizeof(prefs)) ? N_("Time zone saved")
+                                                                 : N_("Preferences not saved"));
         } else
-            wrong = "Example +05:00";
+            wrong = N_("Example +05:00");
     } else if (s && ui.edit == EDIT_NAME) {
         if (files_join(ui.path, sizeof(ui.path), ui.base, s)) {
             snprintf(ui.filename, sizeof(ui.filename), "%s", s);
             ui.has_selection = true;
             status("");
         } else
-            wrong = "Use a filename only";
+            wrong = N_("Use a filename only");
     }
     if (wrong) {
         /* The keyboard stays open with what was typed. */
@@ -450,7 +451,7 @@ static void action(int id)
     if (id == START_PHONE) {
         if(ui.share_on_ready)return;
         ui.user_session=false;
-        char result[96] = "Could not start phone test";
+        char result[96] = N_("Could not start phone test");
         bool started = net_phone_begin(result, sizeof(result));
         status(started ? "" : result);
         net_phone_read(&ui.phone);
@@ -472,23 +473,23 @@ static void action(int id)
         return;
     }
     if (id == EDIT_HOST) {
-        edit(id, "Hostname", ui.id == 72 ? prefs.https : prefs.ntp, 125);
+        edit(id, tr("Hostname"), ui.id == 72 ? prefs.https : prefs.ntp, 125);
         return;
     }
     if (id == ZONE) {
         char zone[24];
         timezone(zone);
-        edit(id,"UTC offset (+HH:MM)",zone+3,6);
+        edit(id, tr("UTC offset (+HH:MM)"),zone+3,6);
         return;
     }
     if (id == EDIT_NAME) {
-        edit(id, "Incoming filename", ui.filename, 66);
+        edit(id, tr("Incoming filename"), ui.filename, 66);
         return;
     }
     if (id == RUN || id == APPLY) {
         const char *host = ui.id == 72 ? prefs.https : prefs.ntp;
         if (!net_host_valid(host)) {
-            edit(EDIT_HOST, "HTTPS hostname", host, 125);
+            edit(EDIT_HOST, tr("HTTPS hostname"), host, 125);
             return;
         }
         if (!ui.result.busy) {
@@ -497,7 +498,7 @@ static void action(int id)
                          : ui.id == 72 ? NET_CHECK
                                        : NET_COMPARE,
                          host, prefs.zone))
-                status("Request busy / try again");
+                status(N_("Request busy / try again"));
         }
     } else if (id == SEND_FILE || id == RECEIVE_FILE) {
         if (ui.receive == (id == RECEIVE_FILE)) return;
@@ -518,26 +519,26 @@ static void action(int id)
             ui.owned_hotspot = wf_submit(&request);
             ui.share_on_ready=ui.owned_hotspot && ui.has_selection && !ui.receive;
             ui.requested_at=lv_tick_get();
-            status(ui.owned_hotspot ? "Starting private hotspot" : "Radio busy");
+            status(ui.owned_hotspot ? N_("Starting private hotspot") : N_("Radio busy"));
         } else
-            status("Disconnect the station in Wi-Fi first.");
+            status(N_("Disconnect the station in Wi-Fi first."));
     } else if (id == STOP_AP) {
         wf_request_t request = {.type = WF_DISABLE};
         if (wf_submit(&request)) {
             ui.owned_hotspot = false;
-            status("Stopping hotspot");
+            status(N_("Stopping hotspot"));
         }
     } else if (id == START) {
         if (!ui.has_selection)
-            status(ui.receive ? "Pick a destination folder first." : "Pick a file first.");
+            status(ui.receive ? N_("Pick a destination folder first.") : N_("Pick a file first."));
         else if (!ui.transfer.working) {
             ui.reveal = false;
             ui.user_session=transfer_start(ui.receive, ui.volume, ui.generation, ui.path);
-            status(ui.user_session?"":"Could not start sharing");
+            status(ui.user_session?"":N_("Could not start sharing"));
         }
     } else if (id == END) {
         transfer_end();
-        status("Ending session");
+        status(N_("Ending session"));
     } else if (id == REVEAL)
         ui.reveal = !ui.reveal;
     draw();

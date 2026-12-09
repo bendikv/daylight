@@ -1,4 +1,5 @@
 #include "wifi_app.h"
+#include "lang.h"
 #include "events.h"
 #include "kit.h"
 #include "apps.h"
@@ -100,11 +101,11 @@ static void route(page_t page)
 static void header(const char *title)
 {
     text(ui.parent, 10, 7, title, false, KIT_PAPER);
-    button(ui.parent, 254, 0, 58, 29, "Back", BACK, KIT_PANEL, true);
+    button(ui.parent, 254, 0, 58, 29, tr("Back"), BACK, KIT_PANEL, true);
 }
 static void footer(int y)
 {
-    text(ui.parent, 9, y, ui.feedback[0] ? ui.feedback : ui.view.notice, true, KIT_YELLOW);
+    text(ui.parent, 9, y, tr(ui.feedback[0] ? ui.feedback : ui.view.notice), true, KIT_YELLOW);
 }
 /* A network's name is 32 bytes of anything. What the fonts can draw is shown
    as it is; any other byte is shown as its number, so two networks never look alike. */
@@ -139,35 +140,35 @@ static bool bluetooth_holds_radio(void)
 static void menu(void)
 {
     bool bluetooth = bluetooth_holds_radio();
-    text(ui.parent, 9, 3, wf_state_name(ui.view.state), false, KIT_PAPER);
+    text(ui.parent, 9, 3, tr(wf_state_name(ui.view.state)), false, KIT_PAPER);
     text(ui.parent, 9, 24,
-         ui.feedback[0]      ? ui.feedback
-         : bluetooth         ? "Bluetooth is on / one radio at a time"
-         : ui.view.notice[0] ? ui.view.notice
-         : ui.view.rejoin    ? "Rejoins this network after a restart"
-                             : "2.4 GHz / saved networks rejoin at start",
+         ui.feedback[0]      ? tr(ui.feedback)
+         : bluetooth         ? tr("Bluetooth is on / one radio at a time")
+         : ui.view.notice[0] ? tr(ui.view.notice)
+         : ui.view.rejoin    ? tr("Rejoins this network after a restart")
+                             : tr("2.4 GHz / saved networks rejoin at start"),
          true, KIT_YELLOW);
     if (ui.done)
-        button(ui.parent, 247, 0, 65, 30, "Done", RETURN, KIT_ROYAL, true);
+        button(ui.parent, 247, 0, 65, 30, tr("Done"), RETURN, KIT_ROYAL, true);
     lv_obj_t *items = list(42);
     int i = 0;
     if (bluetooth)
-        row(items, i++, "Turn Bluetooth off", BLUETOOTH_OFF);
+        row(items, i++, tr("Turn Bluetooth off"), BLUETOOTH_OFF);
     if (ui.view.state == WF_OFF || ui.view.state == WF_IDLE)
-        row(items, i++, ui.view.state == WF_OFF ? "Find Wi-Fi networks" : "Scan nearby", SCAN);
+        row(items, i++, ui.view.state == WF_OFF ? tr("Find Wi-Fi networks") : tr("Scan nearby"), SCAN);
     if (ui.view.state == WF_IDLE || ui.view.state == WF_OFF) {
-        row(items, i++, "Add hidden network", HIDDEN);
+        row(items, i++, tr("Add hidden network"), HIDDEN);
     } else if (ui.view.state == WF_AP)
-        row(items, i++, "Access point details", AP_PAGE);
+        row(items, i++, tr("Access point details"), AP_PAGE);
     else if (ui.view.state != WF_OFF)
-        row(items, i++, "Disconnect / cancel", DISCONNECT);
-    row(items, i++, "Saved networks", PROFILES);
-    row(items, i++, "IP and DNS", ADDRESSING);
+        row(items, i++, tr("Disconnect / cancel"), DISCONNECT);
+    row(items, i++, tr("Saved networks"), PROFILES);
+    row(items, i++, tr("IP and DNS"), ADDRESSING);
     if (ui.view.state != WF_OFF)
-        row(items, i++, "Turn radio off", RADIO);
-    row(items, i++, ui.view.retry ? "Auto retry: on" : "Auto retry: off", RETRY);
+        row(items, i++, tr("Turn radio off"), RADIO);
+    row(items, i++, ui.view.retry ? tr("Auto retry: on") : tr("Auto retry: off"), RETRY);
     if (ui.view.state == WF_OFF || ui.view.state == WF_IDLE)
-        row(items, i++, "Local access point", AP_PAGE);
+        row(items, i++, tr("Local access point"), AP_PAGE);
 }
 static int saved_profile(const wf_network_t *network)
 {
@@ -179,11 +180,11 @@ static int saved_profile(const wf_network_t *network)
 }
 static void nearby(void)
 {
-    header("Nearby networks");
-    if (ui.view.state == WF_IDLE) button(ui.parent, 178, 0, 70, 30, "Rescan", SCAN, KIT_PANEL, true);
+    header(tr("Nearby networks"));
+    if (ui.view.state == WF_IDLE) button(ui.parent, 178, 0, 70, 30, tr("Rescan"), SCAN, KIT_PANEL, true);
     lv_obj_t *l = list(34);
     if (ui.view.state == WF_SCAN) {
-        text(l, 4, 12, "Scanning 2.4 GHz...", false, KIT_MUTED);
+        text(l, 4, 12, tr("Scanning 2.4 GHz..."), false, KIT_MUTED);
         return;
     }
     int i = 0;
@@ -196,55 +197,55 @@ static void nearby(void)
         lv_obj_t *label = text(b, 9, 2, line, false, KIT_PAPER);
         lv_obj_set_width(label, 285);
         lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-        snprintf(line, sizeof(line), "%s%s  /  ch %u  /  %d dBm",
-                 saved_profile(n)>=0?"Saved  /  ":"", wf_auth_name(n->auth), n->channel, n->rssi);
+        snprintf(line, sizeof(line), tr("%s%s  /  ch %u  /  %d dBm"),
+                 saved_profile(n)>=0?tr("Saved  /  "):"", tr(wf_auth_name(n->auth)), n->channel, n->rssi);
         text(b, 9, 21, line, true, KIT_MUTED);
     }
     if (!i) {
-        text(l, 3, 8, ui.view.notice[0] ? ui.view.notice : "No named networks", true, KIT_MUTED);
+        text(l, 3, 8, ui.view.notice[0] ? tr(ui.view.notice) : tr("No named networks"), true, KIT_MUTED);
         ++i;
     }
-    button(l, 0, i * 45, 302, 36, "Add hidden network", HIDDEN, KIT_ROYAL, false);
+    button(l, 0, i * 45, 302, 36, tr("Add hidden network"), HIDDEN, KIT_ROYAL, false);
 }
 static void join_page(void)
 {
-    header(ui.hidden ? "Hidden network" : "Join network");
+    header(ui.hidden ? tr("Hidden network") : tr("Join network"));
     char name[130];
     display_name(name, sizeof(name), ui.draft.network.ssid);
     lv_obj_t *l = list(32);
     char meta[66];
-    snprintf(meta, sizeof(meta), "Name: %.36s", name[0] ? name : "enter SSID");
+    snprintf(meta, sizeof(meta), tr("Name: %.36s"), name[0] ? name : tr("enter SSID"));
     if (ui.hidden)
         button(l, 0, 0, 302, 32, meta, EDIT_NAME, KIT_PANEL, true);
     else
         text(l, 7, 10, meta, true, KIT_PAPER);
-    snprintf(meta, sizeof(meta), "Security: %s", wf_auth_name(ui.draft.network.auth));
+    snprintf(meta, sizeof(meta), tr("Security: %s"), tr(wf_auth_name(ui.draft.network.auth)));
     if (ui.hidden)
         button(l, 0, 36, 302, 30, meta, SECURITY, KIT_PANEL, true);
     else
         text(l, 7, 43, meta, true, KIT_MUTED);
     if (ui.draft.network.auth == WF_UNSUPPORTED) {
-        text(l, 7, 81, "This security mode is unavailable.", true, KIT_YELLOW);
+        text(l, 7, 81, tr("This security mode is unavailable."), true, KIT_YELLOW);
         return;
     }
     if (ui.draft.network.auth != WF_OPEN)
-        button(l, 0, 70, 302, 31, ui.draft.password[0] ? "Change passphrase" : "Enter passphrase",
+        button(l, 0, 70, 302, 31, ui.draft.password[0] ? tr("Change passphrase") : tr("Enter passphrase"),
                EDIT_KEY, KIT_PANEL, false);
     else
-        text(l, 7, 80, "Open network / no link encryption", true, KIT_YELLOW);
-    button(l, 0, 107, 145, 35, "Join once", JOIN_ONCE, KIT_ROYAL, false);
-    button(l, 151, 107, 151, 35, "Join + save", JOIN_SAVE, KIT_PANEL, false);
+        text(l, 7, 80, tr("Open network / no link encryption"), true, KIT_YELLOW);
+    button(l, 0, 107, 145, 35, tr("Join once"), JOIN_ONCE, KIT_ROYAL, false);
+    button(l, 151, 107, 151, 35, tr("Join + save"), JOIN_SAVE, KIT_PANEL, false);
     text(l, 3, 147,
-         ui.feedback[0]         ? ui.feedback
-                        : "Save rejoins this network after a restart.",
+         ui.feedback[0]         ? tr(ui.feedback)
+                        : tr("Save rejoins this network after a restart."),
          true, KIT_YELLOW);
 }
 static void saved(void)
 {
-    header("Saved networks");
+    header(tr("Saved networks"));
     lv_obj_t *l = list(34);
     if (!ui.view.profiles)
-        text(l, 5, 10, "No saved networks yet.", true, KIT_MUTED);
+        text(l, 5, 10, tr("No saved networks yet."), true, KIT_MUTED);
     for (unsigned i = 0; i < ui.view.profiles; ++i) {
         char name[130];
         display_name(name, sizeof(name), ui.view.saved[i].ssid);
@@ -256,9 +257,9 @@ static void saved(void)
 }
 static void profile(void)
 {
-    header(ui.page == FORGET ? "Forget profile?" : "Network profile");
+    header(ui.page == FORGET ? tr("Forget profile?") : tr("Network profile"));
     if (ui.profile >= ui.view.profiles) {
-        text(ui.parent, 10, 57, "Profile unavailable", true, KIT_MUTED);
+        text(ui.parent, 10, 57, tr("Profile unavailable"), true, KIT_MUTED);
         return;
     }
     char name[130];
@@ -267,28 +268,28 @@ static void profile(void)
     lv_obj_set_width(n, 290);
     lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
     if (ui.page == FORGET) {
-        text(ui.parent, 10, 77, "Remove the session key and disconnect.", true, KIT_MUTED);
-        button(ui.parent, 10, 117, 142, 40, "Cancel", BACK, KIT_PANEL, false);
-        button(ui.parent, 160, 117, 150, 40, "Forget", REALLY_DROP, KIT_ROYAL, false);
+        text(ui.parent, 10, 77, tr("Remove the session key and disconnect."), true, KIT_MUTED);
+        button(ui.parent, 10, 117, 142, 40, tr("Cancel"), BACK, KIT_PANEL, false);
+        button(ui.parent, 160, 117, 150, 40, tr("Forget"), REALLY_DROP, KIT_ROYAL, false);
     } else {
-        text(ui.parent, 10, 74, wf_auth_name(ui.view.saved[ui.profile].auth), true, KIT_MUTED);
-        button(ui.parent, 10, 104, 142, 40, "Connect", JOIN_PROFILE, KIT_ROYAL, false);
-        button(ui.parent, 160, 104, 150, 40, "Forget", DROP_PROFILE, KIT_PANEL, false);
+        text(ui.parent, 10, 74, tr(wf_auth_name(ui.view.saved[ui.profile].auth)), true, KIT_MUTED);
+        button(ui.parent, 10, 104, 142, 40, tr("Connect"), JOIN_PROFILE, KIT_ROYAL, false);
+        button(ui.parent, 160, 104, 150, 40, tr("Forget"), DROP_PROFILE, KIT_PANEL, false);
         footer(162);
     }
 }
 static void address_page(void)
 {
-    header("IP and DNS");
+    header(tr("IP and DNS"));
     lv_obj_t *l = list(34);
     int i = 0;
     char line[68];
     if (ui.view.connected.ssid[0]) {
         char station[130];
         display_name(station, sizeof(station), ui.view.connected.ssid);
-        snprintf(line, sizeof(line), "%.36s  /  ch %u", station, ui.view.connected.channel);
+        snprintf(line, sizeof(line), tr("%.36s  /  ch %u"), station, ui.view.connected.channel);
         text(l, 4, 1, line, true, KIT_PAPER);
-        snprintf(line, sizeof(line), "%s  /  %d dBm", wf_auth_name(ui.view.connected.auth),
+        snprintf(line, sizeof(line), tr("%s  /  %d dBm"), tr(wf_auth_name(ui.view.connected.auth)),
                  ui.view.connected.rssi);
         text(l, 4, 16, line, true, KIT_MUTED);
         ++i;
@@ -296,39 +297,39 @@ static void address_page(void)
     if (ui.view.ip[0]) {
         snprintf(line, sizeof(line), "IP %s  GW %s", ui.view.ip, ui.view.gateway);
         text(l, 4, i * 42 + 1, line, true, KIT_PAPER);
-        snprintf(line, sizeof(line), "DNS %s", ui.view.dns[0] ? ui.view.dns : "unknown");
+        snprintf(line, sizeof(line), "DNS %s", ui.view.dns[0] ? ui.view.dns : tr("unknown"));
         text(l, 4, i * 42 + 16, line, true, KIT_MUTED);
         ++i;
     }
-    row(l, i++, ui.address.fixed ? "Address: static" : "Address: DHCP", IP_MODE);
+    row(l, i++, ui.address.fixed ? tr("Address: static") : tr("Address: DHCP"), IP_MODE);
     if (ui.address.fixed) {
         snprintf(line, sizeof(line), "IP  %s", ui.address.address);
         row(l, i++, line, EDIT_IP);
-        snprintf(line, sizeof(line), "Mask  %s", ui.address.mask);
+        snprintf(line, sizeof(line), tr("Mask  %s"), ui.address.mask);
         row(l, i++, line, EDIT_MASK);
-        snprintf(line, sizeof(line), "Gateway  %s", ui.address.gateway);
+        snprintf(line, sizeof(line), tr("Gateway  %s"), ui.address.gateway);
         row(l, i++, line, EDIT_GATE);
     }
-    snprintf(line, sizeof(line), "DNS  %s", ui.address.dns[0] ? ui.address.dns : "Auto");
+    snprintf(line, sizeof(line), "DNS  %s", ui.address.dns[0] ? ui.address.dns : tr("Auto"));
     row(l, i++, line, EDIT_DNS);
-    row(l, i++, "Apply settings", APPLY_IP);
-    text(l, 4, i * 42 + 2, ui.feedback[0] ? ui.feedback : "Apply while idle. Static IP needs DNS.",
+    row(l, i++, tr("Apply settings"), APPLY_IP);
+    text(l, 4, i * 42 + 2, ui.feedback[0] ? tr(ui.feedback) : tr("Apply while idle. Static IP needs DNS."),
          true, KIT_YELLOW);
 }
 static void hotspot(void)
 {
-    header("Local access point");
+    header(tr("Local access point"));
     if (ui.view.state == WF_AP) {
         text(ui.parent, 10, 37, ui.view.ap_name, false, KIT_PAPER);
-        text(ui.parent, 10, 62, ui.reveal ? ui.view.ap_password : "Key hidden", false, KIT_MUTED);
+        text(ui.parent, 10, 62, ui.reveal ? ui.view.ap_password : tr("Key hidden"), false, KIT_MUTED);
         text(ui.parent, 10, 91, ui.view.ip, true, KIT_MUTED);
-        button(ui.parent, 10, 114, 142, 38, ui.reveal ? "Hide key" : "Show key", REVEAL, KIT_PANEL,
+        button(ui.parent, 10, 114, 142, 38, ui.reveal ? tr("Hide key") : tr("Show key"), REVEAL, KIT_PANEL,
                false);
-        button(ui.parent, 160, 114, 150, 38, "Stop AP", STOP_AP, KIT_ROYAL, false);
+        button(ui.parent, 160, 114, 150, 38, tr("Stop AP"), STOP_AP, KIT_ROYAL, false);
     } else {
-        text(ui.parent, 10, 46, "Create a local WPA2 network.", true, KIT_PAPER);
-        text(ui.parent, 10, 65, "A new access key is generated each time.", true, KIT_MUTED);
-        button(ui.parent, 10, 104, 300, 40, "Start access point", START_AP, KIT_ROYAL, false);
+        text(ui.parent, 10, 46, tr("Create a local WPA2 network."), true, KIT_PAPER);
+        text(ui.parent, 10, 65, tr("A new access key is generated each time."), true, KIT_MUTED);
+        button(ui.parent, 10, 104, 300, 40, tr("Start access point"), START_AP, KIT_ROYAL, false);
     }
     footer(171);
 }
@@ -363,12 +364,12 @@ static void typed(const char *text, void *context)
 }
 static void editor(void)
 {
-    static const char *const titles[] = {"Network name", "Passphrase", "IPv4 address",
-                                         "Subnet mask",  "Gateway",    "DNS server"};
+    static const char *const titles[] = {N_("Network name"), N_("Passphrase"), N_("IPv4 address"),
+                                           N_("Subnet mask"),  N_("Gateway"),    N_("DNS server")};
     size_t cap;
     char *s = field_buffer(&cap);
     /* The shared keyboard masks the passphrase and wipes its copy when it closes. */
-    ui.input = keyboard_open(ui.parent, &(keyboard_t){.title = titles[ui.field], .value = s, .limit = cap - 1,
+    ui.input = keyboard_open(ui.parent, &(keyboard_t){.title = tr(titles[ui.field]), .value = s, .limit = cap - 1,
                              .kind = ui.field >= IP ? KEYS_ADDRESS : KEYS_TEXT, .secret = ui.field == KEY,
                              .done = typed});
 }
@@ -442,7 +443,7 @@ static bool send_request(const wf_request_t *r)
 {
     if (wf_submit(r))
         return true;
-    note("Busy / try again");
+    note(N_("Busy / try again"));
     paint();
     return false;
 }
@@ -508,7 +509,7 @@ static void press(lv_event_t *e)
 #if DAYLIGHT_STAGE >= 4
     case BLUETOOTH_OFF: {
         dl_ble_request_t off = {.action = DL_BT_OFF};
-        note(dl_ble_submit(&off) ? "Turning Bluetooth off" : "Bluetooth is busy / try again");
+        note(dl_ble_submit(&off) ? N_("Turning Bluetooth off") : N_("Bluetooth is busy / try again"));
         paint();
         break;
     }
@@ -542,8 +543,8 @@ static void press(lv_event_t *e)
     case JOIN_ONCE:
     case JOIN_SAVE:
         if (!wf_valid_network(&ui.draft.network, ui.draft.password)) {
-            note(!ui.draft.network.ssid[0] ? "Enter the network name first."
-                 : "Enter an 8-63 character passphrase.");
+            note(!ui.draft.network.ssid[0] ? N_("Enter the network name first.")
+                                           : N_("Enter an 8-63 character passphrase."));
             paint();
             break;
         }
@@ -598,7 +599,7 @@ static void press(lv_event_t *e)
         break;
     case APPLY_IP: {
         if (!wf_valid_address(&ui.address)) {
-            note("Check IP, mask, gateway and DNS.");
+            note(N_("Check IP, mask, gateway and DNS."));
             paint();
             break;
         }

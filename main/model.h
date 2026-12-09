@@ -44,7 +44,7 @@ typedef struct {
     memo_state_t memo_state;
     bool has_memo;
     int memo_index, memo_count;
-    char memo_status[64], memo_detail[48];
+    char memo_status[64], memo_detail[96];
     int brightness, heap_kb, volume;
     char system_error[48];
     uint8_t app_order[6];

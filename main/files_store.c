@@ -1,4 +1,5 @@
 #include "files_store.h"
+#include "lang.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -174,10 +175,7 @@ static bool to_trash(const char *root, const char *rel, const char *source,
 
 static bool contains_text(const char *name, const char *filter)
 {
-    size_t n = strlen(filter);
-    if (!n) return true;
-    for (const char *p = name; *p; ++p) if (!strncasecmp(p, filter, n)) return true;
-    return false;
+    return lang_contains(name, filter);
 }
 
 static int compare(const files_entry_t *a, const files_entry_t *b, files_sort_t order)
@@ -185,7 +183,7 @@ static int compare(const files_entry_t *a, const files_entry_t *b, files_sort_t 
     if (a->folder != b->folder) return a->folder ? -1 : 1;
     if (order == FILES_SIZE && a->bytes != b->bytes) return a->bytes > b->bytes ? -1 : 1;
     if (order == FILES_DATE && a->modified != b->modified) return a->modified > b->modified ? -1 : 1;
-    int c = strcasecmp(a->label, b->label);
+    int c = lang_compare(a->label, b->label);
     return c ? c : strcmp(a->name, b->name);
 }
 
@@ -229,7 +227,7 @@ static bool list_dir(const files_store_t *s, const files_job_t *j, files_result_
             memcpy(e.name, de->d_name, 8);
             if (!strcasecmp(de->d_name+8,".TMP")) {
                 e.name[0]='R'; e.incomplete=true;
-                snprintf(e.label,sizeof(e.label),"Incomplete copy %.8s",de->d_name);
+                snprintf(e.label,sizeof(e.label),tr("Incomplete copy %.8s"),de->d_name);
                 if (!compose(full,dir,de->d_name)) continue;
             } else {
                 char meta[LOCAL_PATH];
@@ -250,7 +248,7 @@ static bool list_dir(const files_store_t *s, const files_job_t *j, files_result_
     if (j->backwards) for (int i = 0; i < r->count/2; ++i) {
         files_entry_t tmp = r->entries[i]; r->entries[i] = r->entries[r->count-i-1]; r->entries[r->count-i-1] = tmp;
     }
-    if (skipped) snprintf(r->message, sizeof(r->message), "%u entries unavailable", skipped);
+    if (skipped) snprintf(r->message, sizeof(r->message), tr_n(skipped, "%u entry unavailable", "%u entries unavailable"), skipped);
     return ok;
 }
 
@@ -279,10 +277,10 @@ static bool read_text(const char *path, files_result_t *r)
             r->text[3*i+2]=(i%8==7)?'\n':' ';
         }
         r->text[show*3]=0;
-        snprintf(r->message,sizeof(r->message),"Binary preview - first %u bytes",(unsigned)show);
+        snprintf(r->message,sizeof(r->message),tr("Binary preview - first %u bytes"),(unsigned)show);
         return ok;
     }
-    if (!r->editable) snprintf(r->message, sizeof(r->message), "Preview - first %u bytes", FILES_TEXT);
+    if (!r->editable) snprintf(r->message, sizeof(r->message), tr("Preview - first %u bytes"), FILES_TEXT);
     return ok;
 }
 
@@ -385,28 +383,28 @@ static bool publish(const files_store_t *s, const files_job_t *j, const char *sr
         return false;
     }
     if (j->op == FS_MOVE && (canceled(s) || !to_trash(s->roots[j->volume], j->path, src, meta, object))) {
-        snprintf(r->message,sizeof(r->message),"Copy verified. Source kept.");
+        snprintf(r->message,sizeof(r->message),"%s",tr("Copy verified. Source kept."));
         return false;
     }
-    if (replace) snprintf(r->message,sizeof(r->message),"Saved. Earlier version in Trash.");
+    if (replace) snprintf(r->message,sizeof(r->message),"%s",tr("Saved. Earlier version in Trash."));
     return true;
 }
 
 static const char *reason(int err)
 {
     switch (err) {
-        case EACCES: case EPERM: return "Access denied";
-        case EINVAL: return "Invalid name, path or operation";
-        case ENAMETOOLONG: return "Name or folder depth too long";
-        case EEXIST: return "Name already in use";
-        case ENOENT: return "Item unavailable";
-        case ENOSPC: return "Storage full";
-        case EROFS: return "Volume is read-only";
-        case ECANCELED: return "Canceled";
-        case EFBIG: return "File too large to edit";
-        case ENOMEM: return "Insufficient memory";
-        case ENOTDIR: return "Folder unavailable";
-        default: return "Storage I/O failed";
+        case EACCES: case EPERM: return tr("Access denied");
+        case EINVAL: return tr("Invalid name, path or operation");
+        case ENAMETOOLONG: return tr("Name or folder depth too long");
+        case EEXIST: return tr("Name already in use");
+        case ENOENT: return tr("Item unavailable");
+        case ENOSPC: return tr("Storage full");
+        case EROFS: return tr("Volume is read-only");
+        case ECANCELED: return tr("Canceled");
+        case EFBIG: return tr("File too large to edit");
+        case ENOMEM: return tr("Insufficient memory");
+        case ENOTDIR: return tr("Folder unavailable");
+        default: return tr("Storage I/O failed");
     }
 }
 
@@ -448,7 +446,7 @@ void files_store_run(const files_store_t *s, const files_job_t *j, files_result_
             if (!trash_paths(root,j->path,meta,object,original)) break;
             if (j->op == FS_PURGE) ok = walk_tree(s,object,NULL,0);
             else ok = files_resolve(root,original,dst) && absent(dst) && rename(object,dst) == 0;
-            if (ok && unlink(meta)) snprintf(r->message,sizeof(r->message),"Done. Trash index needs cleanup.");
+            if (ok && unlink(meta)) snprintf(r->message,sizeof(r->message),"%s",tr("Done. Trash index needs cleanup."));
             break;
         default: break;
     }

@@ -1,4 +1,5 @@
 #include "network_tools.h"
+#include "lang.h"
 #include "events.h"
 #include <stdio.h>
 #ifdef ESP_PLATFORM
@@ -158,12 +159,12 @@ bool network_tools_devicecheck(char *out, size_t cap)
     snprintf(sum, sizeof(sum), "%08lx", (unsigned long)(crc ^ ~0u));
     why = "receive session";
     if (!transfer_start(true, 0, 0, relative)) {
-        transfer_read(&server);snprintf(startup_detail,sizeof(startup_detail),"%s",server.status);
+        transfer_read(&server);snprintf(startup_detail,sizeof(startup_detail),"%.67s",server.status);
         goto done;
     }
     started = true;
     if (!wait_server(true, &server)) {
-        snprintf(startup_detail,sizeof(startup_detail),"%s",server.status);
+        snprintf(startup_detail,sizeof(startup_detail),"%.67s",server.status);
         goto done;
     }
     strcpy(retired, server.code);
@@ -207,7 +208,7 @@ bool network_tools_devicecheck(char *out, size_t cap)
         goto done;
     started = true;
     if (!wait_server(true, &server)) {
-        snprintf(startup_detail,sizeof(startup_detail),"%s",server.status);
+        snprintf(startup_detail,sizeof(startup_detail),"%.67s",server.status);
         goto done;
     }
     why = "retired key";
@@ -301,18 +302,18 @@ static bool phone_associated(void)
 static bool await_peer(bool receive,const char *folder,uint32_t session,uint32_t crc,char *why,size_t n)
 {
     transfer_result_t x;
-    if(canceled()){snprintf(why,n,"Canceled");return false;}
+    if(canceled()){snprintf(why,n,"%s",N_("Canceled"));return false;}
     if(!transfer_phone_start(receive,folder,session) || !wait_server(true,&x)){
         transfer_read(&x);
-        snprintf(why,n,"%.60s",x.status[0]?x.status:"Could not start file session");return false;
+        snprintf(why,n,"%.60s",x.status[0]?x.status:N_("Could not start file session"));return false;
     }
-    phone_phase(receive?PHONE_UPLOAD:PHONE_DOWNLOAD,receive?"Waiting for the phone to return the file":"Join test Wi-Fi and open the address");
+    phone_phase(receive?PHONE_UPLOAD:PHONE_DOWNLOAD,receive?N_("Waiting for the phone to return the file"):N_("Join test Wi-Fi and open the address"));
     int64_t end=esp_timer_get_time()+(PHONE_PHASE_SECONDS+2)*1000000LL;
     int64_t next_probe=0;
     bool ok=false;
     for(;;){
         transfer_read(&x);
-        if(canceled()){snprintf(why,n,"Canceled");break;}
+        if(canceled()){snprintf(why,n,"%s",N_("Canceled"));break;}
         int64_t now=esp_timer_get_time();
         if (now >= next_probe || x.completed) {
             bool joined = phone_associated();
@@ -326,21 +327,21 @@ static bool await_peer(bool receive,const char *folder,uint32_t session,uint32_t
                 ok = true;
         }
         if(x.completed){
-            if (!ok) snprintf(why,n,"Peer or file contents differ from the test fixture");
+            if (!ok) snprintf(why,n,"%s",N_("Peer or file contents differ from the test fixture"));
             break;
         }
-        if(!x.active || esp_timer_get_time()>=end){snprintf(why,n,"Session expired or interrupted");break;}
+        if(!x.active || esp_timer_get_time()>=end){snprintf(why,n,"%s",N_("Session expired or interrupted"));break;}
         vTaskDelay(pdMS_TO_TICKS(150));
     }
     transfer_end();
-    if(!wait_server(false,&x)){snprintf(why,n,"Server shutdown timed out");return false;}
+    if(!wait_server(false,&x)){snprintf(why,n,"%s",N_("Server shutdown timed out"));return false;}
     return ok;
 }
 static void phone_task(void *unused)
 {
     (void)unused;
     bool made=false,wrote=false,opened=false,ok=false,clean=true;
-    char why[80]="Could not prepare a test file",ip[16];
+    char why[128]=N_("Could not prepare a test file"),ip[16];
     char folder[16]="",dir[272]="",outgoing[FILES_PATH]="",incoming[FILES_PATH]="";
     char sent[272]="",returned[272]="";
     const char *root;
@@ -371,15 +372,15 @@ static void phone_task(void *unused)
     files_access_end(0);
     if(!ok)goto done;
     ok=false;
-    if(canceled()){snprintf(why,sizeof(why),"Canceled");goto done;}
-    snprintf(why,sizeof(why),"Could not start the test hotspot");
+    if(canceled()){snprintf(why,sizeof(why),"%s",N_("Canceled"));goto done;}
+    snprintf(why,sizeof(why),"%s",N_("Could not start the test hotspot"));
     if(!wf_check_phone_ap())goto done;
     opened=true;
     if(!wait_radio(WF_AP,ip))goto done;
     uint32_t session = esp_random();
     if(!await_peer(false,folder,session,crc,why,sizeof(why)) ||
        !await_peer(true,folder,session,crc,why,sizeof(why)))goto done;
-    snprintf(why,sizeof(why),"Returned file differs");
+    snprintf(why,sizeof(why),"%s",N_("Returned file differs"));
     if(files_access_begin(0,0,&root)){
         FILE *fp=fopen(returned,"rb");
         ok=fp && fread(buf+PHONE_TEST_BYTES,1,PHONE_TEST_BYTES,fp)==PHONE_TEST_BYTES && fgetc(fp)==EOF && !ferror(fp) &&
@@ -388,7 +389,7 @@ static void phone_task(void *unused)
         files_access_end(0);
     }
 done:
-    phone_phase(PHONE_CLEANUP,"Stopping hotspot and removing the test files");
+    phone_phase(PHONE_CLEANUP,N_("Stopping hotspot and removing the test files"));
     transfer_end();
     transfer_result_t snapshot;
     clean=wait_server(false,&snapshot);
@@ -402,8 +403,8 @@ done:
         } else clean=false;
     }
     free(buf);wf_check_release();
-    if(!clean)snprintf(why,sizeof(why),"Test folder or radio cleanup incomplete");
-    else if(ok)snprintf(why,sizeof(why),"1537 bytes both ways / CRC %08lx / cleanup OK",(unsigned long)crc);
+    if(!clean)snprintf(why,sizeof(why),"%s",N_("Test folder or radio cleanup incomplete"));
+    else if(ok)snprintf(why,sizeof(why),tr("1537 bytes both ways / CRC %08lx / cleanup OK"),(unsigned long)crc);
     phone_phase(ok&&clean?PHONE_PASSED:PHONE_FAILED,why);
     vTaskDelete(NULL);
 }
@@ -411,21 +412,21 @@ bool net_phone_begin(char *out,size_t cap)
 {
     transfer_result_t transfer;transfer_read(&transfer);
     if(transfer.working || !wf_check_claim()){
-        snprintf(out,cap,"Turn the radio off and finish the running transfer.");return false;
+        snprintf(out,cap,"%s",N_("Turn the radio off and finish the running transfer."));return false;
     }
     portENTER_CRITICAL(&phone_guard);
     bool available=phone.phase==PHONE_IDLE || phone.phase==PHONE_PASSED || phone.phase==PHONE_FAILED;
     if(available){
         phone.phase=PHONE_STARTING;phone.serial++;
         phone.joined=phone.page_opened=false;
-        snprintf(phone.detail,sizeof(phone.detail),"Preparing the file and private hotspot");
+        snprintf(phone.detail,sizeof(phone.detail),"%s",N_("Preparing the file and private hotspot"));
         phone_cancel=false;
     }
     portEXIT_CRITICAL(&phone_guard);
     events_post(EVENT_NETWORK);
-    if(!available){wf_check_release();snprintf(out,cap,"Phone check already running");return false;}
+    if(!available){wf_check_release();snprintf(out,cap,"%s",N_("Phone check already running"));return false;}
     if(xTaskCreate(phone_task,"phone-check",6656,NULL,4,NULL)!=pdPASS){
-        wf_check_release();phone_phase(PHONE_FAILED,"Test worker memory unavailable");return false;
+        wf_check_release();phone_phase(PHONE_FAILED,N_("Test worker memory unavailable"));return false;
     }
     net_phone_status(out,cap);return true;
 }
@@ -433,7 +434,7 @@ bool net_phone_begin(char *out,size_t cap)
 void net_phone_read(phone_view_t *v){*v=(phone_view_t){0};}
 void net_phone_end(void){}
 void net_phone_status(char *out,size_t cap){snprintf(out,cap,"phone=idle");}
-bool net_phone_begin(char *out,size_t cap){snprintf(out,cap,"Requires CoreS3");return false;}
+bool net_phone_begin(char *out,size_t cap){snprintf(out,cap,"%s",N_("Requires CoreS3"));return false;}
 bool network_tools_devicecheck(char *out, size_t cap)
 {
     snprintf(out, cap, "Requires CoreS3 Wi-Fi and internal storage");

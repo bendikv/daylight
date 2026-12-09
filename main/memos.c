@@ -1,4 +1,5 @@
 #include "memos.h"
+#include "lang.h"
 #include "esp_heap_caps.h"
 #include "settings.h"
 #include "board.h"
@@ -49,7 +50,7 @@ static size_t (*stream_block)(int16_t *, size_t);
 static void (*stream_ended)(bool);
 static memo_state_t state = MEMO_IDLE;
 static char message[64] = "Checking storage";
-static char visible_detail[48] = "Checking storage";
+static char visible_detail[96] = N_("Checking storage");
 static bool has_note, stop_requested, internal_ready, short_audio_busy;
 static int browse_steps;
 static int selected, visible_selection, delete_target;
@@ -102,14 +103,16 @@ static bool is_our_format(wav_header_t header)
     return memcmp(&header, &expected, sizeof(header)) == 0;
 }
 
-static void publish(const char *text, bool available)
+/* text is English and goes to the status the USB port reports; shown is what
+   the Notes page says, in the language of the screen (NULL: text, translated). */
+static void publish_shown(const char *text, const char *shown, bool available)
 {
     char next[sizeof(message)] = {0};
     if (available && note_count)
         snprintf(next, sizeof(next), "Internal %d/%d  /  %s", selected_rank, note_count, text);
     else snprintf(next, sizeof(next), "Internal  /  %s", text);
     char detail[sizeof(visible_detail)] = {0};
-    snprintf(detail, sizeof(detail), "%s", text);
+    snprintf(detail, sizeof(detail), "%s", shown ? shown : tr(text));
     portENTER_CRITICAL(&guard);
     memcpy(visible_detail, detail, sizeof(visible_detail));
     memcpy(message, next, sizeof(message));
@@ -119,6 +122,8 @@ static void publish(const char *text, bool available)
     visible_count = available ? note_count : 0;
     portEXIT_CRITICAL(&guard);
 }
+
+static void publish(const char *text, bool available) { publish_shown(text, NULL, available); }
 
 static bool stopped(void)
 {
@@ -188,7 +193,7 @@ static void request_audio(unsigned cmd, memo_state_t next)
         pending_commands |= cmd;
         state = next;
         stop_requested = false;
-        strcpy(message, "Opening storage");
+        strcpy(message, N_("Opening storage"));
     }
     portEXIT_CRITICAL(&guard);
     if (accepted) xTaskNotify(worker, cmd, eSetBits);
@@ -837,11 +842,14 @@ static bool quarantine_partial(void)
 
 static void show_progress(const char *verb, uint32_t elapsed, uint32_t duration, bool available)
 {
-    char detail[32];
+        char detail[32], shown[48];
     snprintf(detail, sizeof(detail), "%s %u:%02u / %u:%02u", verb,
              (unsigned)(elapsed / 60), (unsigned)(elapsed % 60),
              (unsigned)(duration / 60), (unsigned)(duration % 60));
-    publish(detail, available);
+    snprintf(shown, sizeof(shown), "%s %u:%02u / %u:%02u", tr(verb),
+             (unsigned)(elapsed / 60), (unsigned)(elapsed % 60),
+             (unsigned)(duration / 60), (unsigned)(duration % 60));
+    publish_shown(detail, shown, available);
 }
 
 static bool recover_pending(int *latest)
@@ -873,22 +881,22 @@ static bool recover_pending(int *latest)
 
 static const char *record_note(int *latest)
 {
-    if (*latest >= LAST_NUMBER) return "Note directory is full";
-    if (mkdir(NOTE_DIR, 0777) != 0 && errno != EEXIST) return "Cannot create note directory";
-    if (stopped()) return "Recording canceled";
+    if (*latest >= LAST_NUMBER) return N_("Note directory is full");
+    if (mkdir(NOTE_DIR, 0777) != 0 && errno != EEXIST) return N_("Cannot create note directory");
+    if (stopped()) return N_("Recording canceled");
     uint64_t total, free_bytes;
-    if (esp_vfs_fat_info(INTERNAL_MOUNT, &total, &free_bytes) != ESP_OK) return "Cannot check free space";
-    if (free_bytes < RESERVED_BYTES + sizeof(samples)) return "Storage full";
+    if (esp_vfs_fat_info(INTERNAL_MOUNT, &total, &free_bytes) != ESP_OK) return N_("Cannot check free space");
+    if (free_bytes < RESERVED_BYTES + sizeof(samples)) return N_("Storage full");
     uint32_t limit = free_bytes - RESERVED_BYTES < MAX_BYTES ? free_bytes - RESERVED_BYTES : MAX_BYTES;
     limit -= limit % sizeof(samples);
-    if (!open_audio(true)) return "Microphone unavailable";
+    if (!open_audio(true)) return N_("Microphone unavailable");
     wav_header_t header = header_for(0);
     FILE *file = fopen(PENDING_PATH, "wb");
     bool ok = file && fwrite(&header, sizeof(header), 1, file) == 1;
     if (file && !ok) storage_write_failed = true;
     uint32_t bytes = 0;
     unsigned blocks = 0;
-    show_progress("Rec", 0, limit / (2*RATE), *latest > 0);
+    show_progress(N_("Rec"), 0, limit / (2*RATE), *latest > 0);
     while (ok && !stopped() && bytes < limit) {
         ok = read_mic();
         if (ok && fwrite(samples, sizeof(samples), 1, file) != 1) {
@@ -898,7 +906,7 @@ static const char *record_note(int *latest)
         if (ok) {
             bytes += sizeof(samples);
             ++blocks;
-            if (blocks % 50 == 0) show_progress("Rec", bytes / (2*RATE), limit / (2*RATE), *latest > 0);
+            if (blocks % 50 == 0) show_progress(N_("Rec"), bytes / (2*RATE), limit / (2*RATE), *latest > 0);
             if (blocks % 100 == 0 && !sync_stream(file)) {
                 storage_write_failed = true;
                 ok = false;
@@ -906,17 +914,17 @@ static const char *record_note(int *latest)
         }
     }
     close_path(true);
-    if (!file) return "Cannot create note";
+    if (!file) return N_("Cannot create note");
     if (!ok || !bytes) {
         if (fclose(file) != 0) storage_write_failed = true;
         if (!bytes && unlink(PENDING_PATH) != 0) storage_write_failed = true;
-        return ok ? "Recording canceled" : "Recording interrupted";
+        return ok ? N_("Recording canceled") : N_("Recording interrupted");
     }
     if (!finish_file(file, bytes, latest)) {
         storage_write_failed = true;
-        return "Could not finish note";
+        return N_("Could not finish note");
     }
-    return bytes == limit && limit < MAX_BYTES ? "Note saved; storage nearly full" : "Note saved";
+    return bytes == limit && limit < MAX_BYTES ? N_("Note saved; storage nearly full") : N_("Note saved");
 }
 
 bool memos_pcm_levels(FILE *file, uint32_t bytes, unsigned *peak, unsigned *rms)
@@ -970,28 +978,28 @@ static void amplify_voice(int16_t *pcm, size_t count, float gain)
 
 static const char *play_note(int number)
 {
-    if (number <= 0) return "No recordings yet";
-    if (stopped()) return "Playback stopped";
+    if (number <= 0) return N_("No recordings yet");
+    if (stopped()) return N_("Playback stopped");
     char path[96];
     note_path(path, sizeof(path), number);
     FILE *file = fopen(path, "rb");
-    if (!file) return "Cannot open note";
+    if (!file) return N_("Cannot open note");
     wav_header_t h;
     if (fread(&h, sizeof(h), 1, file) != 1 || !is_our_format(h) ||
         h.bytes == 0 || h.bytes > MAX_BYTES || (h.bytes & 1)) {
         fclose(file);
-        return "Unsupported or damaged note";
+        return N_("Unsupported or damaged note");
     }
     unsigned peak, rms;
-    if (!memos_pcm_levels(file, h.bytes, &peak, &rms)) { fclose(file); return "Cannot read note audio"; }
-    if (peak < 4) { fclose(file); return "Recording is silent"; }
-    if (stopped()) { fclose(file); return "Playback stopped"; }
+    if (!memos_pcm_levels(file, h.bytes, &peak, &rms)) { fclose(file); return N_("Cannot read note audio"); }
+    if (peak < 4) { fclose(file); return N_("Recording is silent"); }
+    if (stopped()) { fclose(file); return N_("Playback stopped"); }
     // Static gain keeps room noise steady during pauses. The soft knee preserves
     // headroom on occasional loud peaks without making normal speech pump.
     float gain = rms >= 10 ? fminf(12.0f, fmaxf(1.0f, 4000.0f / rms)) : 1.0f;
-    if (!open_audio(false)) { fclose(file); return "Speaker unavailable"; }
-    if (!amp_ready) { close_speaker(false); fclose(file); return "Speaker clock/power unavailable"; }
-    show_progress("Play", 0, h.bytes / (2*RATE), true);
+    if (!open_audio(false)) { fclose(file); return N_("Speaker unavailable"); }
+    if (!amp_ready) { close_speaker(false); fclose(file); return N_("Speaker clock/power unavailable"); }
+    show_progress(N_("Play"), 0, h.bytes / (2*RATE), true);
     bool ok = true;
     uint32_t remaining = h.bytes;
     while (remaining && ok && !stopped()) {
@@ -1001,12 +1009,12 @@ static const char *play_note(int number)
         ok = write_mono(samples, n / sizeof(samples[0]));
         remaining -= n;
         if ((h.bytes - remaining) % (2*RATE) == 0)
-            show_progress("Play", (h.bytes - remaining) / (2*RATE), h.bytes / (2*RATE), true);
+            show_progress(N_("Play"), (h.bytes - remaining) / (2*RATE), h.bytes / (2*RATE), true);
     }
     ok = close_speaker(ok && !stopped()) && ok;
     fclose(file);
-    if (!ok) return "Playback interrupted";
-    return stopped() ? "Playback stopped" : "Playback finished";
+    if (!ok) return N_("Playback interrupted");
+    return stopped() ? N_("Playback stopped") : N_("Playback finished");
 }
 
 // Test before the first wear-levelling mount, since that mount may itself
@@ -1047,13 +1055,13 @@ static bool mount_internal(void)
 static const char *run_note_action(unsigned commands, int steps)
 {
     catalog_t index;
-    if (!scan_notes(selected, &index)) return "Cannot read note directory";
+    if (!scan_notes(selected, &index)) return N_("Cannot read note directory");
     int last = index.last;
     bool recovered = recover_pending(&last);
-    if (!recovered && (commands & RECORD)) return "Check DAYLIGHT/PENDING.TMP";
+    if (!recovered && (commands & RECORD)) return N_("Check DAYLIGHT/PENDING.TMP");
     if (!index.found || index.last != last || (commands & LATEST)) {
         selected = last;
-        if (!scan_notes(selected, &index)) return "Cannot read note directory";
+        if (!scan_notes(selected, &index)) return N_("Cannot read note directory");
     }
     while (steps && index.count > 1) {
         if (steps > 0) {
@@ -1063,7 +1071,7 @@ static const char *run_note_action(unsigned commands, int steps)
             selected = index.previous ? index.previous : index.last;
             ++steps;
         }
-        if (!scan_notes(selected, &index)) return "Cannot read note directory";
+        if (!scan_notes(selected, &index)) return N_("Cannot read note directory");
     }
     selected_rank = index.rank;
     note_count = index.count;
@@ -1071,12 +1079,12 @@ static const char *run_note_action(unsigned commands, int steps)
         portENTER_CRITICAL(&guard);
         int target = delete_target;
         portEXIT_CRITICAL(&guard);
-        if (!target || target != selected) return "Selection changed";
+        if (!target || target != selected) return N_("Selection changed");
         char path[96];
         note_path(path, sizeof(path), target);
         if (unlink(path) != 0) {
             if (errno == EIO) storage_write_failed = true;
-            return "Note busy or unavailable";
+            return N_("Note busy or unavailable");
         }
         selected = index.previous ? index.previous : index.next;
         if (scan_notes(selected, &index)) {
@@ -1085,7 +1093,7 @@ static const char *run_note_action(unsigned commands, int steps)
         } else {
             selected_rank = note_count = 0;
         }
-        return "Note deleted";
+        return N_("Note deleted");
     }
     if (commands & PLAY) return play_note(selected);
     if (commands & RECORD) {
@@ -1096,16 +1104,16 @@ static const char *run_note_action(unsigned commands, int steps)
         }
         return result;
     }
-    if (!recovered) return "Check DAYLIGHT/PENDING.TMP";
-    if (!note_count) return "Ready to record";
+    if (!recovered) return N_("Check DAYLIGHT/PENDING.TMP");
+    if (!note_count) return N_("Ready to record");
     char path[96];
     note_path(path, sizeof(path), selected);
     FILE *file = fopen(path, "rb");
-    if (!file) return "Cannot open selected note";
+    if (!file) return N_("Cannot open selected note");
     wav_header_t header;
     bool valid = fread(&header, 1, sizeof(header), file) == sizeof(header) && is_our_format(header);
     fclose(file);
-    if (!valid) return "Unreadable WAV header";
+    if (!valid) return N_("Unreadable WAV header");
     static char summary[42];
     unsigned seconds = (header.bytes / 2u + RATE - 1) / RATE;
     snprintf(summary,sizeof(summary),"N%07d.WAV / %u:%02u",selected,seconds/60,seconds%60);
@@ -1121,7 +1129,7 @@ static void service_storage(unsigned commands)
     note_count = selected_rank = 0;
     // The BSP uses GPIO35 for both LCD D/C and SD MISO and cannot operate
     // them concurrently. Internal flash keeps capture independent of display traffic.
-    const char *result = mount_internal() ? run_note_action(commands, steps) : "Storage unavailable";
+    const char *result = mount_internal() ? run_note_action(commands, steps) : N_("Storage unavailable");
     publish(result, note_count > 0);
 }
 
@@ -1198,6 +1206,6 @@ void memos_init(void)
     if (audio_buffers && xTaskCreate(audio_task, "voice-notes", 6144, NULL, 4, &worker) == pdPASS) {
         memos_rescan();
     } else {
-        publish("Audio worker unavailable", false);
+        publish(N_("Audio worker unavailable"), false);
     }
 }

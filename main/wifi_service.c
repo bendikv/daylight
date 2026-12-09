@@ -1,4 +1,5 @@
 #include "wifi_service.h"
+#include "lang.h"
 #include "events.h"
 #include "wifi_app.h"
 #include "os_stage.h"
@@ -10,17 +11,17 @@
 #include <stdio.h>
 #include <string.h>
 
-static const char *const names[] = {"Radio off",     "Station idle",      "Scanning",
-                                    "Joining",       "Waiting for IP",    "LAN ready",
-                                    "Retry pending", "Local access point"};
+static const char *const names[] = {N_("Radio off"),     N_("Station idle"),      N_("Scanning"),
+                                          N_("Joining"),       N_("Waiting for IP"),    N_("LAN ready"),
+                                          N_("Retry pending"), N_("Local access point")};
 const char *wf_state_name(wf_state_t state)
 {
-    return (unsigned)state < sizeof(names) / sizeof(names[0]) ? names[state] : "Unknown";
+    return (unsigned)state < sizeof(names) / sizeof(names[0]) ? names[state] : N_("Unknown");
 }
 const char *wf_auth_name(wf_auth_t type)
 {
-    static const char *const auth[] = {"Open", "WPA2", "WPA3", "Unsupported"};
-    return (unsigned)type < 4 ? auth[type] : "Unsupported";
+    static const char *const auth[] = {N_("Open"), N_("WPA2"), N_("WPA3"), N_("Unsupported")};
+    return (unsigned)type < 4 ? auth[type] : N_("Unsupported");
 }
 void wf_wipe(void *buffer, size_t length)
 {
@@ -272,7 +273,7 @@ static const char *radio_fault(const char *otherwise)
 {
 #if DAYLIGHT_STAGE >= 4
     if (dl_radio_owner() == DL_RADIO_BLE)
-        return "Turn Bluetooth off to use Wi-Fi";
+        return N_("Turn Bluetooth off to use Wi-Fi");
 #endif
     return otherwise;
 }
@@ -384,7 +385,7 @@ static esp_err_t start_radio(bool hotspot, bool phone_test)
         view.state = hotspot ? WF_AP : WF_IDLE;
         if (!hotspot)
             esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
-        message(hotspot ? "Local access only" : "2.4 GHz / session profiles");
+        message(hotspot ? N_("Local access only") : N_("2.4 GHz / session profiles"));
     }
     return err;
 }
@@ -454,7 +455,7 @@ static void scan_done(void)
         view.probe_count = found > 255 ? 255 : (uint8_t)found;
         view.probe = ok ? 2 : -1;
         stop_radio();
-        message(ok ? "Radio check complete" : "Radio check failed");
+        message(ok ? N_("Radio check complete") : N_("Radio check failed"));
         return;
     }
     static wf_network_t seen[40];
@@ -482,7 +483,7 @@ static void scan_done(void)
     deadline = 0;
     view.state = WF_IDLE;
     if (!resuming) {
-        message(view.count ? "Select a network" : "No named networks found");
+        message(view.count ? N_("Select a network") : N_("No named networks found"));
         return;
     }
     /* Back to the network used last, or the strongest other saved one. A saved
@@ -497,7 +498,7 @@ static void scan_done(void)
         pick = previous;
     if (pick < 0) {
         stop_radio();
-        message("Saved networks are not in range");
+        message(N_("Saved networks are not in range"));
         return;
     }
     current = profiles[pick];
@@ -540,14 +541,14 @@ static bool begin_join(void)
     if (err == ESP_OK)
         err = esp_wifi_connect();
     if (err != ESP_OK) {
-        idle_station("Join failed / check settings");
+        idle_station(N_("Join failed / check settings"));
         return false;
     }
     desired = true;
     view.state = WF_JOINING;
     deadline = now_ms() + 18000;
     clear_address();
-    message("Associating");
+    message(N_("Associating"));
     return true;
 }
 /* Saved networks live in the device's settings memory (NVS), as on other
@@ -606,7 +607,7 @@ static void load_profiles(void)
     else {
         wf_wipe(profiles, sizeof(profiles));
         memset(&wish, 0, sizeof(wish));
-        message("Saved networks could not be read");
+        message(N_("Saved networks could not be read"));
     }
     view.rejoin = wish.wanted && profile_of(wish.ssid, wish.auth) >= 0;
 }
@@ -634,7 +635,7 @@ static void save_profile(void)
                                  strcmp(profiles[i].network.ssid, current.network.ssid)))
         ++i;
     if (i == WF_PROFILES) {
-        message("LAN ready / profile slots full");
+        message(N_("LAN ready / profile slots full"));
         return;
     }
     if (i == profile_count)
@@ -642,7 +643,7 @@ static void save_profile(void)
     wf_wipe(&profiles[i], sizeof(profiles[i]));
     profiles[i] = current;
     if (!commit_profiles())
-        message("LAN ready / profile write failed");
+        message(N_("LAN ready / profile write failed"));
 }
 static void connection_lost(const char *reason)
 {
@@ -657,7 +658,7 @@ static void connection_lost(const char *reason)
     } else if (resuming) {
         /* Nobody asked for the radio just now: leave it off until the next start. */
         stop_radio();
-        message("Saved network did not answer");
+        message(N_("Saved network did not answer"));
     } else
         idle_station(reason);
 }
@@ -672,13 +673,13 @@ static void handle_request(const wf_request_t *r)
         wifi_scan_config_t scan = {.show_hidden = true};
         if (start_radio(false, false) != ESP_OK || esp_wifi_scan_start(&scan, false) != ESP_OK) {
             stop_radio();
-            message(radio_fault("Could not rejoin Wi-Fi"));
+            message(radio_fault(N_("Could not rejoin Wi-Fi")));
             return;
         }
         resuming = waiting_scan = true;
         view.state = WF_SCAN;
         deadline = now_ms() + 15000;
-        message("Looking for saved networks");
+        message(N_("Looking for saved networks"));
         return;
     }
     /* Leaving a network is a decision: disconnecting, or switching the radio
@@ -688,14 +689,14 @@ static void handle_request(const wf_request_t *r)
         set_wish(false);
     if (r->type == WF_PROBE) {
         if (view.state != WF_OFF) {
-            message("Radio check requires Off");
+            message(N_("Radio check requires Off"));
             return;
         }
         wifi_scan_config_t probe = {.scan_type = WIFI_SCAN_TYPE_PASSIVE};
         if (start_radio(false, false) != ESP_OK || esp_wifi_scan_start(&probe, false) != ESP_OK) {
             stop_radio();
             view.probe = -1;
-            message(radio_fault("Radio check failed"));
+            message(radio_fault(N_("Radio check failed")));
             return;
         }
         view.probe = 1;
@@ -703,25 +704,25 @@ static void handle_request(const wf_request_t *r)
         view.state = WF_SCAN;
         waiting_scan = true;
         deadline = now_ms() + 15000;
-        message("Passive radio check");
+        message(N_("Passive radio check"));
         return;
     }
     if (r->type == WF_ENABLE || r->type == WF_START_AP || r->type == WF_PHONE_AP) {
         bool hotspot = r->type != WF_ENABLE;
         if (view.state != WF_OFF && (!hotspot || view.state != WF_IDLE)) {
-            message("Disconnect or switch radio off first");
+            message(N_("Disconnect or switch radio off first"));
             return;
         }
         if (start_radio(hotspot, r->type == WF_PHONE_AP) != ESP_OK) {
             stop_radio();
-            message(radio_fault("Radio initialization failed"));
+            message(radio_fault(N_("Radio initialization failed")));
         } else if (hotspot)
             actual_address(ap);
         return;
     }
     if (r->type == WF_DISABLE) {
         stop_radio();
-        message("Radio off");
+        message(N_("Radio off"));
         return;
     }
     if (r->type == WF_FORGET && r->index < profile_count) {
@@ -730,17 +731,17 @@ static void handle_request(const wf_request_t *r)
             set_wish(false);
         if (desired && profiles[i].network.auth == current.network.auth &&
             !strcmp(profiles[i].network.ssid, current.network.ssid))
-            idle_station("Disconnected");
+            idle_station(N_("Disconnected"));
         wf_request_t removed = profiles[i];
         memmove(&profiles[i], &profiles[i + 1], (profile_count - i - 1) * sizeof(profiles[0]));
         wf_wipe(&profiles[--profile_count], sizeof(profiles[0]));
         if (commit_profiles())
-            message("Profile removed");
+            message(N_("Profile removed"));
         else {
             memmove(&profiles[i + 1], &profiles[i], (profile_count - i) * sizeof(profiles[0]));
             profiles[i] = removed;
             ++profile_count;
-            message("Persistent erase failed / retry");
+            message(N_("Persistent erase failed / retry"));
         }
         wf_wipe(&removed, sizeof(removed));
         return;
@@ -748,59 +749,59 @@ static void handle_request(const wf_request_t *r)
     if (r->type == WF_RECONNECT) {
         view.retry = !view.retry;
         if (!view.retry && view.state == WF_RETRY)
-            idle_station("Retry canceled");
+            idle_station(N_("Retry canceled"));
         return;
     }
     if (r->type == WF_ADDRESS) {
         if (view.state != WF_OFF && view.state != WF_IDLE) {
-            message("Disconnect before changing IP");
+            message(N_("Disconnect before changing IP"));
             return;
         }
         if (!wf_valid_address(&r->ip)) {
-            message("Invalid address configuration");
+            message(N_("Invalid address configuration"));
             return;
         }
         view.settings = r->ip;
-        message("Address settings applied");
+        message(N_("Address settings applied"));
         return;
     }
     if ((r->type == WF_NEARBY || r->type == WF_USE_PROFILE || r->type == WF_CONNECT) && view.state == WF_OFF) {
         if (start_radio(false, false) != ESP_OK) {
             stop_radio();
-            message(radio_fault("Could not enable Wi-Fi. Try again."));
+            message(radio_fault(N_("Could not enable Wi-Fi. Try again.")));
             return;
         }
     }
     if (!running || !sta) {
-        message("Enable station radio first");
+        message(N_("Enable station radio first"));
         return;
     }
     if (r->type == WF_DISCONNECT) {
-        idle_station("Disconnected");
+        idle_station(N_("Disconnected"));
         return;
     }
     if (view.state != WF_IDLE) {
-        message("Finish current operation first");
+        message(N_("Finish current operation first"));
         return;
     }
     if (r->type == WF_NEARBY) {
         wifi_scan_config_t scan = {.show_hidden = true};
         if (esp_wifi_scan_start(&scan, false) != ESP_OK) {
-            message("Scan unavailable");
+            message(N_("Scan unavailable"));
             return;
         }
         waiting_scan = true;
         view.state = WF_SCAN;
         deadline = now_ms() + 15000;
-        message("Scanning 2.4 GHz");
+        message(N_("Scanning 2.4 GHz"));
     } else if (r->type == WF_CONNECT || r->type == WF_USE_PROFILE) {
         if (r->type == WF_USE_PROFILE && r->index >= profile_count) {
-            message("Profile unavailable");
+            message(N_("Profile unavailable"));
             return;
         }
         const wf_request_t *profile = r->type == WF_CONNECT ? r : &profiles[r->index];
         if (!wf_valid_network(&profile->network, profile->password)) {
-            message("Check name, security and key");
+            message(N_("Check name, security and key"));
             return;
         }
         current = *profile;
@@ -822,12 +823,12 @@ static void service_events(uint32_t bits)
     if (waiting_scan && timed_out) {
         if (view.probe == 1) {
             stop_radio();
-            message("Radio check timed out");
+            message(N_("Radio check timed out"));
         } else if (resuming) {
             stop_radio();
-            message("Saved networks are not in range");
+            message(N_("Saved networks are not in range"));
         } else
-            idle_station("Scan timed out");
+            idle_station(N_("Scan timed out"));
         return;
     }
     if (!desired)
@@ -844,7 +845,7 @@ static void service_events(uint32_t bits)
         view.state = WF_DHCP;
         deadline = now_ms() + 22000;
         timed_out = false;
-        message("Waiting for an address");
+        message(N_("Waiting for an address"));
     }
     if (linked && (view.state == WF_DHCP || (bits & EV_IP))) {
         if ((view.settings.fixed || (bits & EV_IP)) && set_dns() == ESP_OK && actual_address(sta)) {
@@ -854,7 +855,7 @@ static void service_events(uint32_t bits)
             view.connected = current.network;
             view.connected.channel = associated.primary;
             view.connected.rssi = associated.rssi;
-            message("LAN ready / Internet unchecked");
+            message(N_("LAN ready / Internet unchecked"));
             save_profile();
             resuming = false;
             set_wish(profile_of(current.network.ssid, current.network.auth) >= 0);
@@ -865,12 +866,12 @@ static void service_events(uint32_t bits)
         view.state = WF_DHCP;
         clear_address();
         deadline = now_ms() + 22000;
-        message("Address lost / waiting");
+        message(N_("Address lost / waiting"));
     }
     if (!linked && (bits & EV_LOSS))
-        connection_lost("Link unavailable");
+        connection_lost(N_("Link unavailable"));
     else if (timed_out)
-        connection_lost(view.state == WF_DHCP ? "Address timed out" : "Join timed out");
+        connection_lost(view.state == WF_DHCP ? N_("Address timed out") : N_("Join timed out"));
 }
 static void service_task(void *unused)
 {
@@ -997,7 +998,7 @@ void wf_glance(wf_state_t *state, int8_t *rssi)
 bool wf_submit(const wf_request_t *r)
 {
     (void)r;
-    snprintf(sim.notice, sizeof(sim.notice), "Radio needs the CoreS3");
+    snprintf(sim.notice, sizeof(sim.notice), "%s", N_("Radio needs the CoreS3"));
     ++sim.revision;
     events_post(EVENT_WIFI);
     return true;

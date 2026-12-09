@@ -1,4 +1,5 @@
 #include "ble_app.h"
+#include "lang.h"
 #include "events.h"
 #include "kit.h"
 #include "apps.h"
@@ -114,16 +115,16 @@ static void route(page_t page)
 static void header(const char *title)
 {
     fitted(ui.parent, 10, 7, 236, title, false, KIT_PAPER);
-    button(ui.parent, 254, 0, 58, 29, "Back", BACK, KIT_PANEL, true);
+    button(ui.parent, 254, 0, 58, 29, tr("Back"), BACK, KIT_PANEL, true);
 }
 static void status_line(int y)
 {
-    fitted(ui.parent, 10, y, 300, ui.feedback[0] ? ui.feedback : shown->notice, true, KIT_YELLOW);
+    fitted(ui.parent, 10, y, 300, ui.feedback[0] ? tr(ui.feedback) : tr(shown->notice), true, KIT_YELLOW);
 }
 static bool submit(const dl_ble_request_t *request)
 {
     if (dl_ble_submit(request)) return true;
-    note("Busy / try again");
+    note(N_("Busy / try again"));
     paint();
     return false;
 }
@@ -137,8 +138,8 @@ static void peer_label(const dl_ble_peer_t *peer, char *out, size_t capacity)
 {
     const char *maker = dl_ble_maker_name(peer->maker);
     if (peer->name[0]) snprintf(out, capacity, "%s", peer->name);
-    else if (maker) snprintf(out, capacity, "%s device", maker);
-    else snprintf(out, capacity, "Unnamed device");
+    else if (maker) snprintf(out, capacity, tr("%s device"), maker);
+    else snprintf(out, capacity, "%s", tr("Unnamed device"));
 }
 static void address_label(dl_ble_addr_t address, char *out, size_t capacity)
 {
@@ -158,18 +159,18 @@ static void address_label(dl_ble_addr_t address, char *out, size_t capacity)
 static void uuid_label(const char *uuid, char *out, size_t capacity)
 {
     const char *name = dl_ble_uuid_name(uuid);
-    if (name) snprintf(out, capacity, "%s", name);
-    else if (strlen(uuid) > 8) snprintf(out, capacity, "Custom %.8s", uuid);
-    else snprintf(out, capacity, "Custom %s", uuid);
+    if (name) snprintf(out, capacity, "%s", tr(name));
+    else if (strlen(uuid) > 8) snprintf(out, capacity, tr("Custom %.8s"), uuid);
+    else snprintf(out, capacity, tr("Custom %s"), uuid);
 }
 static void abilities(uint8_t properties, bool live, char *out, size_t capacity)
 {
     snprintf(out, capacity, "%s%s%s%s",
-             properties & DL_BLE_READ ? "read  " : "",
-             properties & (DL_BLE_WRITE | DL_BLE_WRITE_NR) ? "write  " : "",
-             properties & (DL_BLE_NOTIFY | DL_BLE_INDICATE) ? "live updates  " : "",
-             live ? "/ on" : "");
-    if (!out[0]) snprintf(out, capacity, "no access");
+             properties & DL_BLE_READ ? tr("read  ") : "",
+             properties & (DL_BLE_WRITE | DL_BLE_WRITE_NR) ? tr("write  ") : "",
+             properties & (DL_BLE_NOTIFY | DL_BLE_INDICATE) ? tr("live updates  ") : "",
+             live ? tr("/ on") : "");
+    if (!out[0]) snprintf(out, capacity, "%s", tr("no access"));
 }
 /* Common values read better as a quantity than as bytes. */
 static void reading(const char *uuid, const uint8_t *v, unsigned n, char *out, size_t capacity)
@@ -183,7 +184,7 @@ static void reading(const char *uuid, const uint8_t *v, unsigned n, char *out, s
         unsigned hundredths = (unsigned)(v[0] | v[1] << 8);
         snprintf(out, capacity, "%u.%02u%%", hundredths / 100, hundredths % 100);
     } else if (id == 0x2A37 && n >= 2)
-        snprintf(out, capacity, "%u bpm", (v[0] & 1) && n >= 3 ? (unsigned)(v[1] | v[2] << 8) : v[1]);
+        snprintf(out, capacity, tr("%u bpm"), (v[0] & 1) && n >= 3 ? (unsigned)(v[1] | v[2] << 8) : v[1]);
     else if (id == 0x2A2B && n >= 7)
         snprintf(out, capacity, "%04u-%02u-%02u %02u:%02u:%02u", (unsigned)(v[0] | v[1] << 8), v[2], v[3], v[4],
                  v[5], v[6]);
@@ -200,12 +201,12 @@ static void menu(void)
 {
     const dl_ble_view_t *v = shown;
     bool wifi = v->state == DL_BLE_OFF && dl_radio_owner() == DL_RADIO_WIFI;
-    text(ui.parent, 9, 3, dl_ble_state_name(v->state), false, KIT_PAPER);
+    text(ui.parent, 9, 3, tr(dl_ble_state_name(v->state)), false, KIT_PAPER);
     fitted(ui.parent, 9, 24, 300,
-           ui.feedback[0] ? ui.feedback
-           : wifi         ? "Wi-Fi is on / one radio at a time"
-           : v->notice[0] ? v->notice
-                          : "Find devices or let a phone connect",
+           ui.feedback[0] ? tr(ui.feedback)
+           : wifi         ? tr("Wi-Fi is on / one radio at a time")
+           : v->notice[0] ? tr(v->notice)
+                          : tr("Find devices or let a phone connect"),
            true, KIT_YELLOW);
     lv_obj_t *items = list(42);
     int i = 0;
@@ -213,55 +214,55 @@ static void menu(void)
     switch (v->state) {
     case DL_BLE_STARTING:
     case DL_BLE_STOPPING:
-        text(items, 4, 10, "One moment...", false, KIT_MUTED);
+        text(items, 4, 10, tr("One moment..."), false, KIT_MUTED);
         return;
     case DL_BLE_CONNECTING:
-        row(items, i++, "Cancel connecting", DROP, true);
+        row(items, i++, tr("Cancel connecting"), DROP, true);
         break;
     case DL_BLE_CONNECTED:
         address_label(v->peer, name, sizeof(name));
-        snprintf(line, sizeof(line), "Open %.24s", v->peripheral ? "phone link" : name);
+        snprintf(line, sizeof(line), tr("Open %.24s"), v->peripheral ? tr("phone link") : name);
         row(items, i++, line, OPEN_LINK, true);
-        row(items, i++, "Disconnect", DROP, false);
+        row(items, i++, tr("Disconnect"), DROP, false);
         break;
     case DL_BLE_SCANNING:
-        row(items, i++, "Show nearby devices", SCAN, true);
+        row(items, i++, tr("Show nearby devices"), SCAN, true);
         break;
     default:
-        if (wifi) row(items, i++, "Turn Wi-Fi off", WIFI_OFF, true);
-        row(items, i++, "Find devices", SCAN, !wifi);
-        row(items, i++, v->state == DL_BLE_ADVERTISING ? "Phone link / visible" : "Let a phone connect",
+        if (wifi) row(items, i++, tr("Turn Wi-Fi off"), WIFI_OFF, true);
+        row(items, i++, tr("Find devices"), SCAN, !wifi);
+        row(items, i++, v->state == DL_BLE_ADVERTISING ? tr("Phone link / visible") : tr("Let a phone connect"),
             v->state == DL_BLE_ADVERTISING ? OPEN_LINK : SHOW, false);
         break;
     }
     if (v->state != DL_BLE_OFF) {
-        snprintf(line, sizeof(line), "Paired devices / %u", v->bond_count);
+        snprintf(line, sizeof(line), tr("Paired devices / %u"), v->bond_count);
         row(items, i++, line, PAIRED_LIST, false);
     }
-    row(items, i++, v->state == DL_BLE_OFF ? "Turn Bluetooth on" : "Turn Bluetooth off", POWER, false);
+    row(items, i++, v->state == DL_BLE_OFF ? tr("Turn Bluetooth on") : tr("Turn Bluetooth off"), POWER, false);
 }
 static void nearby(void)
 {
     const dl_ble_view_t *v = shown;
     bool scanning = v->state == DL_BLE_SCANNING;
-    header("Nearby devices");
-    button(ui.parent, 178, 0, 70, 29, scanning ? "Stop" : "Rescan", scanning ? STOP_SCAN : SCAN, KIT_PANEL, true);
+    header(tr("Nearby devices"));
+    button(ui.parent, 178, 0, 70, 29, scanning ? tr("Stop") : tr("Rescan"), scanning ? STOP_SCAN : SCAN, KIT_PANEL, true);
     lv_obj_t *l = list(34);
     int i = 0;
     for (; i < v->near_count; ++i) {
         const dl_ble_peer_t *peer = &v->near[i];
-        char name[40], detail[64];
+        char name[40], detail[96];
         peer_label(peer, name, sizeof(name));
-        snprintf(detail, sizeof(detail), "%s signal  /  %d dBm%s",
-                 peer->rssi >= -60 ? "Strong" : peer->rssi >= -78 ? "Good" : "Weak", peer->rssi,
-                 peer->connectable ? "" : "  /  broadcast only");
+        snprintf(detail, sizeof(detail), tr("%s signal  /  %d dBm%s"),
+                 peer->rssi >= -60 ? tr("Strong") : peer->rssi >= -78 ? tr("Good") : tr("Weak"), peer->rssi,
+                 peer->connectable ? "" : tr("  /  broadcast only"));
         entry(l, i, name, detail, SELECT_NEAR + i);
     }
     text(l, 4, i * 45 + 6,
-         ui.feedback[0] ? ui.feedback
-         : scanning     ? (i ? "Still scanning..." : "Scanning...")
-         : i            ? "Tap a device to connect."
-                        : "No devices found. Rescan with the device awake.",
+         ui.feedback[0] ? tr(ui.feedback)
+         : scanning     ? (i ? tr("Still scanning...") : tr("Scanning..."))
+         : i            ? tr("Tap a device to connect.")
+                        : tr("No devices found. Rescan with the device awake."),
          true, KIT_YELLOW);
 }
 static void services(lv_obj_t *l, int first)
@@ -274,9 +275,9 @@ static void services(lv_obj_t *l, int first)
         row(l, i++, name, SELECT_SERVICE + (int)n, false);
     }
     if (!v->svc_count)
-        text(l, 4, i * 42 + 10, v->busy ? "Reading services..." : "No services listed.", true, KIT_MUTED);
+        text(l, 4, i * 42 + 10, v->busy ? tr("Reading services...") : tr("No services listed."), true, KIT_MUTED);
     else if (v->more_services)
-        text(l, 4, i * 42 + 6, "More services exist than fit here.", true, KIT_MUTED);
+        text(l, 4, i * 42 + 6, tr("More services exist than fit here."), true, KIT_MUTED);
 }
 static void device(void)
 {
@@ -286,14 +287,14 @@ static void device(void)
     header(name);
     status_line(30);
     if (v->state != DL_BLE_CONNECTED) {
-        text(ui.parent, 10, 58, "Connecting...", false, KIT_MUTED);
-        fitted(ui.parent, 10, 84, 300, "Keep the device awake and close by.", true, KIT_MUTED);
-        button(ui.parent, 10, 112, 300, 40, "Cancel", DROP, KIT_PANEL, false);
+        text(ui.parent, 10, 58, tr("Connecting..."), false, KIT_MUTED);
+        fitted(ui.parent, 10, 84, 300, tr("Keep the device awake and close by."), true, KIT_MUTED);
+        button(ui.parent, 10, 112, 300, 40, tr("Cancel"), DROP, KIT_PANEL, false);
         return;
     }
-    button(ui.parent, 10, 44, 146, 30, v->bonded ? "Paired" : v->encrypted ? "Encrypted" : "Pair", PAIR,
+    button(ui.parent, 10, 44, 146, 30, v->bonded ? tr("Paired") : v->encrypted ? tr("Encrypted") : tr("Pair"), PAIR,
            v->encrypted ? KIT_PANEL : KIT_ROYAL, false);
-    button(ui.parent, 164, 44, 146, 30, "Disconnect", DROP, KIT_PANEL, false);
+    button(ui.parent, 164, 44, 146, 30, tr("Disconnect"), DROP, KIT_PANEL, false);
     services(list(80), 0);
 }
 static void values(void)
@@ -311,8 +312,8 @@ static void values(void)
         abilities(v->chars[i].properties, v->chars[i].subscribed, detail, sizeof(detail));
         entry(l, i, name, detail, SELECT_VALUE + i);
     }
-    if (!i) text(l, 4, 10, v->busy ? "Reading this service..." : "Nothing to show in this service.", true, KIT_MUTED);
-    else if (v->more_chars) text(l, 4, i * 45 + 6, "More values exist than fit here.", true, KIT_MUTED);
+    if (!i) text(l, 4, 10, v->busy ? tr("Reading this service...") : tr("Nothing to show in this service."), true, KIT_MUTED);
+    else if (v->more_chars) text(l, 4, i * 45 + 6, tr("More values exist than fit here."), true, KIT_MUTED);
 }
 static void value_page(void)
 {
@@ -327,20 +328,20 @@ static void value_page(void)
         reading(ui.value_uuid, v->value, v->value_len, line, sizeof(line));
         fitted(box, 9, 5, 282, line, false, KIT_PAPER);
         char raw[96];
-        size_t used = (size_t)snprintf(raw, sizeof(raw), "%u byte%s%s  ", v->value_len, v->value_len == 1 ? "" : "s",
+        size_t used = (size_t)snprintf(raw, sizeof(raw), tr_n(v->value_len, "%u byte%s  ", "%u bytes%s  "), v->value_len,
                                        v->value_truncated ? "+" : "");
         for (unsigned i = 0; i < v->value_len && used + 4 < sizeof(raw); ++i)
             used += (size_t)snprintf(raw + used, sizeof(raw) - used, "%02X ", v->value[i]);
         fitted(box, 9, 31, 282, raw, true, KIT_MUTED);
     } else
-        text(box, 9, 16, "No value yet", false, KIT_MUTED);
+        text(box, 9, 16, tr("No value yet"), false, KIT_MUTED);
     if (!chr) return;
     const char *labels[3];
     int ids[3], count = 0;
-    if (chr->properties & DL_BLE_READ) { labels[count] = "Read"; ids[count++] = READ; }
-    if (chr->properties & (DL_BLE_WRITE | DL_BLE_WRITE_NR)) { labels[count] = "Write"; ids[count++] = WRITE; }
+    if (chr->properties & DL_BLE_READ) { labels[count] = tr("Read"); ids[count++] = READ; }
+    if (chr->properties & (DL_BLE_WRITE | DL_BLE_WRITE_NR)) { labels[count] = tr("Write"); ids[count++] = WRITE; }
     if (chr->properties & (DL_BLE_NOTIFY | DL_BLE_INDICATE)) {
-        labels[count] = chr->subscribed ? "Live: on" : "Live: off";
+        labels[count] = chr->subscribed ? tr("Live: on") : tr("Live: off");
         ids[count++] = LIVE;
     }
     for (int i = 0; i < count; ++i) {
@@ -348,23 +349,23 @@ static void value_page(void)
         button(ui.parent, 10 + i * (width + 8), 104, width, 38, labels[i], ids[i], i ? KIT_PANEL : KIT_ROYAL, false);
     }
     abilities(chr->properties, chr->subscribed, line, sizeof(line));
-    fitted(ui.parent, 10, 152, 300, count ? line : "This value cannot be read or changed.", true, KIT_MUTED);
+    fitted(ui.parent, 10, 152, 300, count ? line : tr("This value cannot be read or changed."), true, KIT_MUTED);
     fitted(ui.parent, 10, 168, 300, ui.value_uuid, true, KIT_MUTED);
 }
 static void code_typed(const char *text, void *context);
 static void pairing(void)
 {
     const dl_ble_view_t *v = shown;
-    char name[32], line[48];
+    char name[32], line[72];
     address_label(v->peer, name, sizeof(name));
-    snprintf(line, sizeof(line), "Pair with %.30s", name);
+    snprintf(line, sizeof(line), tr("Pair with %.30s"), name);
     fitted(ui.parent, 10, 6, 236, line, false, KIT_PAPER);
-    button(ui.parent, 254, 0, 58, 29, "Cancel", NO, KIT_PANEL, true);
+    button(ui.parent, 254, 0, 58, 29, tr("Cancel"), NO, KIT_PANEL, true);
     if (v->pairing == DL_PAIR_INPUT) {
         /* The other device shows the code. Cancel refuses the pairing. */
-        snprintf(line, sizeof(line), "Code shown on %.24s", name);
+        snprintf(line, sizeof(line), tr("Code shown on %.24s"), name);
         lv_obj_clean(ui.parent);
-        ui.input = keyboard_open(ui.parent, &(keyboard_t){.title = line, .limit = 6, .accept = "Pair",
+        ui.input = keyboard_open(ui.parent, &(keyboard_t){.title = line, .limit = 6, .accept = tr("Pair"),
                                  .kind = KEYS_DIGITS, .done = code_typed});
         return;
     }
@@ -374,18 +375,18 @@ static void pairing(void)
     lv_obj_set_style_text_letter_space(code, 3, 0);
     lv_obj_align(code, LV_ALIGN_TOP_MID, 0, 44);
     if (v->pairing == DL_PAIR_COMPARE) {
-        fitted(ui.parent, 10, 86, 300, "Does the other device show the same code?", true, KIT_YELLOW);
-        button(ui.parent, 10, 112, 142, 44, "No", NO, KIT_PANEL, false);
-        button(ui.parent, 160, 112, 150, 44, "Yes, pair", YES, KIT_ROYAL, false);
+        fitted(ui.parent, 10, 86, 300, tr("Does the other device show the same code?"), true, KIT_YELLOW);
+        button(ui.parent, 10, 112, 142, 44, tr("No"), NO, KIT_PANEL, false);
+        button(ui.parent, 160, 112, 150, 44, tr("Yes, pair"), YES, KIT_ROYAL, false);
     } else {
-        fitted(ui.parent, 10, 86, 300, "Type this code on the other device.", true, KIT_YELLOW);
-        fitted(ui.parent, 10, 104, 300, "This screen closes when pairing finishes.", true, KIT_MUTED);
+        fitted(ui.parent, 10, 86, 300, tr("Type this code on the other device."), true, KIT_YELLOW);
+        fitted(ui.parent, 10, 104, 300, tr("This screen closes when pairing finishes."), true, KIT_MUTED);
     }
 }
 static void paired(void)
 {
     const dl_ble_view_t *v = shown;
-    header("Paired devices");
+    header(tr("Paired devices"));
     lv_obj_t *l = list(34);
     int i = 0;
     for (; i < v->bond_count; ++i) {
@@ -393,11 +394,11 @@ static void paired(void)
         address_label(v->bonds[i], name, sizeof(name));
         dl_ble_format_addr(v->bonds[i], raw);
         bool linked = v->state == DL_BLE_CONNECTED && same_address(v->bonds[i], v->peer);
-        entry(l, i, name, linked ? "Connected now" : raw, SELECT_BOND + i);
+        entry(l, i, name, linked ? tr("Connected now") : raw, SELECT_BOND + i);
     }
     text(l, 4, i * 45 + 6,
-         ui.feedback[0] ? ui.feedback : i ? "Pairings are kept until you forget them."
-                                          : "Nothing paired yet. Connect, then choose Pair.",
+         ui.feedback[0] ? tr(ui.feedback) : i ? tr("Pairings are kept until you forget them.")
+                                          : tr("Nothing paired yet. Connect, then choose Pair."),
          true, KIT_YELLOW);
 }
 static void bond(void)
@@ -405,58 +406,58 @@ static void bond(void)
     char name[32], raw[18];
     address_label(ui.bond, name, sizeof(name));
     dl_ble_format_addr(ui.bond, raw);
-    header(ui.confirming ? "Forget pairing?" : name);
+    header(ui.confirming ? tr("Forget pairing?") : name);
     fitted(ui.parent, 10, 40, 300, raw, true, KIT_MUTED);
     if (ui.confirming) {
-        fitted(ui.parent, 10, 62, 300, "The devices will need to pair again.", true, KIT_PAPER);
-        button(ui.parent, 10, 104, 142, 40, "Keep", BACK, KIT_PANEL, false);
-        button(ui.parent, 160, 104, 150, 40, "Forget", REALLY_FORGET, KIT_ROYAL, false);
+        fitted(ui.parent, 10, 62, 300, tr("The devices will need to pair again."), true, KIT_PAPER);
+        button(ui.parent, 10, 104, 142, 40, tr("Keep"), BACK, KIT_PANEL, false);
+        button(ui.parent, 160, 104, 150, 40, tr("Forget"), REALLY_FORGET, KIT_ROYAL, false);
         return;
     }
-    fitted(ui.parent, 10, 62, 300, "Keys for this device are stored on the CoreS3.", true, KIT_PAPER);
-    button(ui.parent, 10, 104, 142, 40, "Connect", CONNECT_BOND, KIT_ROYAL, false);
-    button(ui.parent, 160, 104, 150, 40, "Forget", FORGET, KIT_PANEL, false);
+    fitted(ui.parent, 10, 62, 300, tr("Keys for this device are stored on the CoreS3."), true, KIT_PAPER);
+    button(ui.parent, 10, 104, 142, 40, tr("Connect"), CONNECT_BOND, KIT_ROYAL, false);
+    button(ui.parent, 160, 104, 150, 40, tr("Forget"), FORGET, KIT_PANEL, false);
     status_line(160);
 }
 static void phone(void)
 {
     const dl_ble_view_t *v = shown;
     bool linked = v->state == DL_BLE_CONNECTED && v->peripheral, visible = v->state == DL_BLE_ADVERTISING;
-    char line[96], value[72];
-    header("Phone link");
+    char line[160], value[72];
+    header(tr("Phone link"));
     fitted(ui.parent, 10, 30, 300, v->name[0] ? v->name : "Daylight", false, KIT_PAPER);
     fitted(ui.parent, 10, 52, 300,
-           linked    ? (v->encrypted ? "Connected / encrypted" : "Connected")
-           : visible ? "Visible / waiting for a phone to connect"
-                     : "Hidden",
+           linked    ? (v->encrypted ? tr("Connected / encrypted") : tr("Connected"))
+           : visible ? tr("Visible / waiting for a phone to connect")
+                     : tr("Hidden"),
            true, KIT_YELLOW);
     if (v->value_len && (linked || v->echo_writes)) {
         dl_ble_format_value(v->value, v->value_len, value, sizeof(value));
-        snprintf(line, sizeof(line), "Last message: %s", value);
+        snprintf(line, sizeof(line), tr("Last message: %s"), value);
     } else
-        snprintf(line, sizeof(line), "No message yet");
+        snprintf(line, sizeof(line), "%s", tr("No message yet"));
     fitted(ui.parent, 10, 68, 300, line, true, KIT_PAPER);
-    snprintf(line, sizeof(line), "Received %lu  /  sent %lu  /  read %lu", (unsigned long)v->echo_writes,
+    snprintf(line, sizeof(line), tr("Received %lu  /  sent %lu  /  read %lu"), (unsigned long)v->echo_writes,
              (unsigned long)v->echo_notifies, (unsigned long)v->echo_reads);
     fitted(ui.parent, 10, 84, 300, line, true, KIT_MUTED);
     if (linked) {
-        button(ui.parent, 10, 104, 146, 38, "Send message", SEND, KIT_ROYAL, false);
-        button(ui.parent, 164, 104, 146, 38, "Disconnect", DROP, KIT_PANEL, false);
-        button(ui.parent, 10, 148, 300, 30, "Browse the phone's services", BROWSE, KIT_PANEL, true);
+        button(ui.parent, 10, 104, 146, 38, tr("Send message"), SEND, KIT_ROYAL, false);
+        button(ui.parent, 164, 104, 146, 38, tr("Disconnect"), DROP, KIT_PANEL, false);
+        button(ui.parent, 10, 148, 300, 30, tr("Browse the phone's services"), BROWSE, KIT_PANEL, true);
     } else {
-        button(ui.parent, 10, 104, 300, 38, visible ? "Stop being visible" : "Become visible",
+        button(ui.parent, 10, 104, 300, 38, visible ? tr("Stop being visible") : tr("Become visible"),
                visible ? HIDE : SHOW, visible ? KIT_PANEL : KIT_ROYAL, false);
-        fitted(ui.parent, 10, 150, 300, "On the phone, use a Bluetooth LE app and", true, KIT_MUTED);
-        fitted(ui.parent, 10, 164, 300, "connect to the name above. Service a8ff0001.", true, KIT_MUTED);
+        fitted(ui.parent, 10, 150, 300, tr("On the phone, use a Bluetooth LE app and"), true, KIT_MUTED);
+        fitted(ui.parent, 10, 164, 300, tr("connect to the name above. Service a8ff0001."), true, KIT_MUTED);
     }
-    fitted(ui.parent, 10, 184, 300, ui.feedback[0] ? ui.feedback : linked ? v->notice : "", true, KIT_YELLOW);
+    fitted(ui.parent, 10, 184, 300, ui.feedback[0] ? tr(ui.feedback) : linked ? tr(v->notice) : "", true, KIT_YELLOW);
 }
 static void typed(const char *text, void *context);
 static void editor(void)
 {
     ui.input = keyboard_open(ui.parent, &(keyboard_t){
-        .title = ui.feedback[0] ? ui.feedback : ui.sending ? "Message to phone" : "New value",
-        .value = ui.draft, .hint = "Text, or 0x.. for bytes", .accept = ui.sending ? "Send" : "Write",
+        .title = ui.feedback[0] ? tr(ui.feedback) : ui.sending ? tr("Message to phone") : tr("New value"),
+        .value = ui.draft, .hint = tr("Text, or 0x.. for bytes"), .accept = ui.sending ? tr("Send") : tr("Write"),
         .limit = BLE_VALUE_MAX, .kind = KEYS_TEXT, .done = typed});
 }
 static void paint(void)
@@ -555,7 +556,7 @@ static void typed(const char *text, void *context)
     snprintf(ui.draft, sizeof(ui.draft), "%s", text);
     int length = dl_ble_parse_value(ui.draft, request.value, sizeof(request.value));
     if (length <= 0) {
-        keyboard_message(length ? "Use text, or 0x and hex pairs" : "Type something first");
+        keyboard_message(length ? tr("Use text, or 0x and hex pairs") : tr("Type something first"));
         return;
     }
     request.length = (uint8_t)length;
@@ -565,7 +566,7 @@ static void code_typed(const char *text, void *context)
 {
     (void)context;
     if (!text) simple(DL_BT_REJECT);
-    else if (strlen(text) != 6) keyboard_message("The code has six digits.");
+    else if (strlen(text) != 6) keyboard_message(tr("The code has six digits."));
     else {
         dl_ble_request_t request = {.action = DL_BT_APPROVE, .passkey = (uint32_t)strtoul(text, NULL, 10)};
         submit(&request);
@@ -628,7 +629,7 @@ static void press(lv_event_t *e)
     if (id >= SELECT_NEAR && id < SELECT_NEAR + v->near_count) {
         const dl_ble_peer_t *peer = &v->near[id - SELECT_NEAR];
         if (!peer->connectable) {
-            note("This device only broadcasts.");
+            note(N_("This device only broadcasts."));
             paint();
             return;
         }
@@ -651,7 +652,7 @@ static void press(lv_event_t *e)
         break;
     case WIFI_OFF: {
         wf_request_t request = {.type = WF_DISABLE};
-        note(wf_submit(&request) ? "Turning Wi-Fi off" : "Wi-Fi is busy / try again");
+        note(wf_submit(&request) ? N_("Turning Wi-Fi off") : N_("Wi-Fi is busy / try again"));
         paint();
         break;
     }
@@ -681,7 +682,7 @@ static void press(lv_event_t *e)
         break;
     case PAIR:
         if (v->encrypted) {
-            note(v->bonded ? "Already paired with this device." : "This link is already encrypted.");
+            note(v->bonded ? N_("Already paired with this device.") : N_("This link is already encrypted."));
             paint();
         } else simple(DL_BT_PAIR);
         break;
@@ -750,7 +751,7 @@ void ble_app_open(lv_obj_t *parent)
     ui.parent = rect(parent, 0, 0, 320, 200, KIT_INK);
     lv_obj_add_event_cb(ui.parent, closed, LV_EVENT_DELETE, NULL);
     if (!room()) {
-        text(ui.parent, 10, 80, "Not enough memory for Bluetooth", true, KIT_YELLOW);
+        text(ui.parent, 10, 80, tr("Not enough memory for Bluetooth"), true, KIT_YELLOW);
         return;
     }
     dl_ble_snapshot(shown);

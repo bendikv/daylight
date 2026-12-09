@@ -1,4 +1,5 @@
 #include "ble_service.h"
+#include "lang.h"
 #include "pixel_font.h"
 #include "events.h"
 
@@ -16,9 +17,9 @@
 
 const char *dl_ble_state_name(dl_ble_state_t state)
 {
-    static const char *const names[] = {"Bluetooth off", "Starting",  "Ready",             "Scanning",
-                                        "Connecting",    "Connected", "Visible to phones", "Stopping"};
-    return (unsigned)state < sizeof(names) / sizeof(names[0]) ? names[state] : "Unknown";
+    static const char *const names[] = {N_("Bluetooth off"), N_("Starting"),  N_("Ready"),             N_("Scanning"),
+                                        N_("Connecting"),    N_("Connected"), N_("Visible to phones"), N_("Stopping")};
+    return (unsigned)state < sizeof(names) / sizeof(names[0]) ? names[state] : N_("Unknown");
 }
 void dl_ble_format_addr(dl_ble_addr_t a, char out[18])
 {
@@ -28,29 +29,29 @@ void dl_ble_format_addr(dl_ble_addr_t a, char out[18])
 const char *dl_ble_uuid_name(const char *uuid)
 {
     static const struct { uint16_t id; const char *name; } known[] = {
-        {0x1800, "Generic Access"},      {0x1801, "Generic Attribute"},  {0x1802, "Immediate Alert"},
-        {0x1803, "Link Loss"},           {0x1804, "Tx Power"},           {0x1805, "Current Time"},
-        {0x1809, "Health Thermometer"},  {0x180A, "Device Information"}, {0x180D, "Heart Rate"},
-        {0x180F, "Battery"},             {0x1810, "Blood Pressure"},     {0x1812, "Keyboard or mouse"},
-        {0x1816, "Cycling Speed"},       {0x1818, "Cycling Power"},      {0x181A, "Environment"},
-        {0x181C, "User Data"},           {0x181D, "Weight Scale"},       {0x1826, "Fitness Machine"},
-        {0x2A00, "Device Name"},         {0x2A01, "Appearance"},         {0x2A04, "Connection Settings"},
-        {0x2A05, "Service Changed"},     {0x2A06, "Alert Level"},        {0x2A07, "Tx Power Level"},
-        {0x2A19, "Battery Level"},       {0x2A1C, "Temperature Reading"},{0x2A24, "Model Number"},
-        {0x2A25, "Serial Number"},       {0x2A26, "Firmware Version"},   {0x2A27, "Hardware Version"},
-        {0x2A28, "Software Version"},    {0x2A29, "Manufacturer"},       {0x2A2B, "Current Time"},
-        {0x2A37, "Heart Rate Reading"},  {0x2A38, "Sensor Location"},    {0x2A4D, "Input Report"},
-        {0x2A50, "PnP ID"},              {0x2A6D, "Pressure"},           {0x2A6E, "Temperature"},
-        {0x2A6F, "Humidity"},            {0x2AA6, "Address Resolution"}, {0x2B29, "Client Features"},
-        {0x2B2A, "Database Hash"},       {0x2B3A, "Server Features"},
+        {0x1800, N_("Generic Access")},      {0x1801, N_("Generic Attribute")},  {0x1802, N_("Immediate Alert")},
+        {0x1803, N_("Link Loss")},           {0x1804, N_("Tx Power")},           {0x1805, N_("Current Time")},
+        {0x1809, N_("Health Thermometer")},  {0x180A, N_("Device Information")}, {0x180D, N_("Heart Rate")},
+        {0x180F, N_("Battery")},             {0x1810, N_("Blood Pressure")},     {0x1812, N_("Keyboard or mouse")},
+        {0x1816, N_("Cycling Speed")},       {0x1818, N_("Cycling Power")},      {0x181A, N_("Environment")},
+        {0x181C, N_("User Data")},           {0x181D, N_("Weight Scale")},       {0x1826, N_("Fitness Machine")},
+        {0x2A00, N_("Device Name")},         {0x2A01, N_("Appearance")},         {0x2A04, N_("Connection Settings")},
+        {0x2A05, N_("Service Changed")},     {0x2A06, N_("Alert Level")},        {0x2A07, N_("Tx Power Level")},
+        {0x2A19, N_("Battery Level")},       {0x2A1C, N_("Temperature Reading")},{0x2A24, N_("Model Number")},
+        {0x2A25, N_("Serial Number")},       {0x2A26, N_("Firmware Version")},   {0x2A27, N_("Hardware Version")},
+        {0x2A28, N_("Software Version")},    {0x2A29, N_("Manufacturer")},       {0x2A2B, N_("Current Time")},
+        {0x2A37, N_("Heart Rate Reading")},  {0x2A38, N_("Sensor Location")},    {0x2A4D, N_("Input Report")},
+        {0x2A50, N_("PnP ID")},              {0x2A6D, N_("Pressure")},           {0x2A6E, N_("Temperature")},
+        {0x2A6F, N_("Humidity")},            {0x2AA6, N_("Address Resolution")}, {0x2B29, N_("Client Features")},
+        {0x2B2A, N_("Database Hash")},       {0x2B3A, N_("Server Features")},
     };
     static const struct { const char *uuid, *name; } vendor[] = {
-        {DAYLIGHT_BLE_SERVICE_UUID, "Daylight link"},
-        {DAYLIGHT_BLE_ECHO_UUID, "Daylight message"},
-        {DAYLIGHT_BLE_SECURE_UUID, "Daylight paired message"},
-        {"6e400001-b5a3-f393-e0a9-e50e24dcca9e", "Serial link"},
-        {"6e400002-b5a3-f393-e0a9-e50e24dcca9e", "Serial link / send"},
-        {"6e400003-b5a3-f393-e0a9-e50e24dcca9e", "Serial link / receive"},
+        {DAYLIGHT_BLE_SERVICE_UUID, N_("Daylight link")},
+        {DAYLIGHT_BLE_ECHO_UUID, N_("Daylight message")},
+        {DAYLIGHT_BLE_SECURE_UUID, N_("Daylight paired message")},
+        {"6e400001-b5a3-f393-e0a9-e50e24dcca9e", N_("Serial link")},
+        {"6e400002-b5a3-f393-e0a9-e50e24dcca9e", N_("Serial link / send")},
+        {"6e400003-b5a3-f393-e0a9-e50e24dcca9e", N_("Serial link / receive")},
     };
     if (!uuid) return NULL;
     if (uuid[0] == '0' && (uuid[1] == 'x' || uuid[1] == 'X') && strlen(uuid) == 6) {
@@ -356,13 +357,13 @@ static bool bonded_peer(const ble_addr_t *peer)
 static const char *att_reason(int status, const char *fallback)
 {
     switch (status - BLE_HS_ERR_ATT_BASE) {
-    case BLE_ATT_ERR_READ_NOT_PERMITTED: return "This value cannot be read";
-    case BLE_ATT_ERR_WRITE_NOT_PERMITTED: return "This value cannot be written";
+    case BLE_ATT_ERR_READ_NOT_PERMITTED: return N_("This value cannot be read");
+    case BLE_ATT_ERR_WRITE_NOT_PERMITTED: return N_("This value cannot be written");
     case BLE_ATT_ERR_INSUFFICIENT_AUTHEN:
     case BLE_ATT_ERR_INSUFFICIENT_AUTHOR:
-    case BLE_ATT_ERR_INSUFFICIENT_ENC: return "Pair with the device first";
-    case BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN: return "The device rejected that length";
-    default: return status == BLE_HS_ETIMEOUT ? "The device did not answer" : fallback;
+    case BLE_ATT_ERR_INSUFFICIENT_ENC: return N_("Pair with the device first");
+    case BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN: return N_("The device rejected that length");
+    default: return status == BLE_HS_ETIMEOUT ? N_("The device did not answer") : fallback;
     }
 }
 
@@ -400,7 +401,7 @@ static int message_access(uint16_t peer, uint16_t attr, struct ble_gatt_access_c
     show_value(attr, copy, length);
     ++view.echo_writes;
     ++view.received;
-    note(attr == secure_handle ? "Paired message received" : "Message received");
+    note(attr == secure_handle ? N_("Paired message received") : N_("Message received"));
     publish();
     release();
     ble_gatts_chr_updated(echo_handle);
@@ -484,11 +485,11 @@ static void advertise(void)
     if (!rc || rc == BLE_HS_EALREADY) {
         view.state = DL_BLE_ADVERTISING;
         view.visible = true;
-        snprintf(view.notice, sizeof(view.notice), "Phones can connect to %.20s", view.name);
+        snprintf(view.notice, sizeof(view.notice), tr("Phones can connect to %.20s"), view.name);
     } else {
         want_adv = view.visible = false;
         view.state = DL_BLE_READY;
-        note("Could not become visible");
+        note(N_("Could not become visible"));
     }
     publish();
     release();
@@ -509,9 +510,9 @@ static int on_service(uint16_t handle, const struct ble_gatt_error *error, const
                 view.more_services = true;
         } else {
             view.busy = false;
-            note(error->status != BLE_HS_EDONE ? att_reason(error->status, "Could not read the services")
-                 : view.svc_count              ? "Choose a service"
-                                               : "This device offers no services");
+            note(error->status != BLE_HS_EDONE ? att_reason(error->status, N_("Could not read the services"))
+                 : view.svc_count              ? N_("Choose a service")
+                                               : N_("This device offers no services"));
             publish();
         }
     }
@@ -538,9 +539,9 @@ static int on_characteristic(uint16_t handle, const struct ble_gatt_error *error
             }
         } else {
             view.busy = false;
-            note(error->status != BLE_HS_EDONE ? att_reason(error->status, "Could not read this service")
-                 : view.chr_count              ? "Choose a value"
-                                               : "This service has no values");
+            note(error->status != BLE_HS_EDONE ? att_reason(error->status, N_("Could not read this service"))
+                 : view.chr_count              ? N_("Choose a value")
+                                               : N_("This service has no values"));
             publish();
         }
     }
@@ -554,9 +555,9 @@ static int on_read(uint16_t handle, const struct ble_gatt_error *error, struct b
         view.busy = false;
         if (error->status == 0 && attr) {
             show_mbuf(attr->handle, attr->om);
-            note("Value read");
+            note(N_("Value read"));
         } else
-            note(att_reason(error->status, "Could not read the value"));
+            note(att_reason(error->status, N_("Could not read the value")));
         publish();
     }
     release();
@@ -579,7 +580,7 @@ static int on_write(uint16_t handle, const struct ble_gatt_error *error, struct 
     hold();
     if (current_link(handle, tag)) {
         view.busy = false;
-        note(error->status == 0 ? "Value written" : att_reason(error->status, "Could not write the value"));
+        note(error->status == 0 ? N_("Value written") : att_reason(error->status, N_("Could not write the value")));
         for (unsigned i = 0; error->status == 0 && attr && i < view.chr_count; ++i)
             if (view.chars[i].handle == attr->handle && (view.chars[i].properties & DL_BLE_READ))
                 readable = attr->handle;
@@ -610,9 +611,9 @@ static int on_switch(uint16_t handle, const struct ble_gatt_error *error, struct
             if (change.enable && spare >= 0) subscriptions[spare] = change.chr;
             for (unsigned i = 0; i < view.chr_count; ++i)
                 if (view.chars[i].handle == change.chr) view.chars[i].subscribed = change.enable;
-            note(change.enable ? "Live updates on" : "Live updates off");
+            note(change.enable ? N_("Live updates on") : N_("Live updates off"));
         } else
-            note(att_reason(error->status, "Could not change live updates"));
+            note(att_reason(error->status, N_("Could not change live updates")));
         publish();
     }
     release();
@@ -637,7 +638,7 @@ static int on_descriptor(uint16_t handle, const struct ble_gatt_error *error, ui
     }
     hold();
     view.busy = false;
-    note(change.cccd ? "Could not change live updates" : "This value has no live updates");
+    note(change.cccd ? N_("Could not change live updates") : N_("This value has no live updates"));
     publish();
     release();
     return 0;
@@ -713,14 +714,14 @@ static void order_nearby(void)
 static const char *drop_reason(int reason)
 {
     switch (reason - BLE_HS_ERR_HCI_BASE) {
-    case BLE_ERR_REM_USER_CONN_TERM: return "The other device disconnected";
-    case BLE_ERR_CONN_TERM_LOCAL: return "Disconnected";
+    case BLE_ERR_REM_USER_CONN_TERM: return N_("The other device disconnected");
+    case BLE_ERR_CONN_TERM_LOCAL: return N_("Disconnected");
     case BLE_ERR_CONN_SPVN_TMO:
-    case BLE_ERR_CONN_ESTABLISHMENT: return "Connection lost";
+    case BLE_ERR_CONN_ESTABLISHMENT: return N_("Connection lost");
     case BLE_ERR_CONN_TERM_MIC:
-    case BLE_ERR_PINKEY_MISSING: return "Pairing is out of date / forget it and pair again";
-    case BLE_ERR_AUTH_FAIL: return "Pairing was refused";
-    default: return "Disconnected";
+    case BLE_ERR_PINKEY_MISSING: return N_("Pairing is out of date / forget it and pair again");
+    case BLE_ERR_AUTH_FAIL: return N_("Pairing was refused");
+    default: return N_("Disconnected");
     }
 }
 
@@ -737,7 +738,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         if (view.state == DL_BLE_SCANNING) {
             view.state = DL_BLE_READY;
             order_nearby();
-            note(view.near_count ? "Tap a device to connect" : "No devices found nearby");
+            note(view.near_count ? N_("Tap a device to connect") : N_("No devices found nearby"));
         }
         publish();
         release();
@@ -757,13 +758,13 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             view.peer = from_nimble(&link.peer_id_addr);
             view.busy = central;
             tag = link_tag();
-            note(central ? "Connected / reading services" : "A device connected");
+            note(central ? N_("Connected / reading services") : N_("A device connected"));
         } else {
             conn = BLE_HS_CONN_HANDLE_NONE;
             view.state = DL_BLE_READY;
-            note(event->connect.status == BLE_HS_ETIMEOUT ? "The device did not answer"
-                 : event->connect.status == BLE_HS_EAPP   ? "Connection canceled"
-                                                          : "Could not connect");
+            note(event->connect.status == BLE_HS_ETIMEOUT ? N_("The device did not answer")
+                 : event->connect.status == BLE_HS_EAPP   ? N_("Connection canceled")
+                                                          : N_("Could not connect"));
         }
         publish();
         release();
@@ -773,7 +774,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             if (ble_gattc_disc_all_svcs(conn, on_service, tag)) {
                 hold();
                 view.busy = false;
-                note("Connected / services unavailable");
+                note(N_("Connected / services unavailable"));
                 publish();
                 release();
             }
@@ -811,9 +812,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             view.encrypted = link.sec_state.encrypted;
             view.bonded = link.sec_state.bonded;
             view.peer = from_nimble(&link.peer_id_addr);
-            note(view.bonded ? "Paired / link encrypted" : "Link encrypted");
+            note(view.bonded ? N_("Paired / link encrypted") : N_("Link encrypted"));
         } else
-            note("Pairing did not finish");
+            note(N_("Pairing did not finish"));
         publish();
         release();
         return 0;
@@ -835,10 +836,10 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         hold();
         view.pairing = kind;
         view.passkey = code;
-        note(kind == DL_PAIR_DISPLAY   ? "Type this code on the other device"
-             : kind == DL_PAIR_COMPARE ? "Check that both codes match"
-             : kind == DL_PAIR_INPUT   ? "Enter the code from the other device"
-                                       : "This pairing method is not supported");
+        note(kind == DL_PAIR_DISPLAY   ? N_("Type this code on the other device")
+             : kind == DL_PAIR_COMPARE ? N_("Check that both codes match")
+             : kind == DL_PAIR_INPUT   ? N_("Enter the code from the other device")
+                                       : N_("This pairing method is not supported"));
         publish();
         release();
         return 0;
@@ -868,7 +869,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             hold();
             view.listening = event->subscribe.cur_notify || event->subscribe.cur_indicate;
             if (view.state == DL_BLE_CONNECTED)
-                note(view.listening ? "The other device is listening for messages" : "A device connected");
+                note(view.listening ? N_("The other device is listening for messages") : N_("A device connected"));
             publish();
             release();
         }
@@ -910,7 +911,7 @@ static void on_sync(void)
         clear_link();
         want_adv = view.visible = false;
         view.state = DL_BLE_READY;
-        note("Bluetooth restarted");
+        note(N_("Bluetooth restarted"));
         publish();
     }
     release();
@@ -939,7 +940,7 @@ static void power_off(const char *reason)
         if (nimble_port_stop() != 0) {
             hold();
             view.state = conn != BLE_HS_CONN_HANDLE_NONE ? DL_BLE_CONNECTED : DL_BLE_READY;
-            note("Bluetooth is busy / try again");
+            note(N_("Bluetooth is busy / try again"));
             publish();
             release();
             return;
@@ -966,19 +967,19 @@ static bool power_on(void)
 {
     if (host_up) return true;
     if (!dl_radio_claim(DL_RADIO_BLE)) {
-        say("Turn Wi-Fi off to use Bluetooth");
+        say(N_("Turn Wi-Fi off to use Bluetooth"));
         return false;
     }
     hold();
     view.state = DL_BLE_STARTING;
-    note("Starting Bluetooth");
+    note(N_("Starting Bluetooth"));
     publish();
     release();
     synced = false;
     esp_err_t err = nimble_port_init();
     if (err != ESP_OK) {
-        char text[48];
-        snprintf(text, sizeof(text), "Bluetooth could not start (%d)", (int)err);
+        char text[96];
+        snprintf(text, sizeof(text), tr("Bluetooth could not start (%d)"), (int)err);
         power_off(text);
         return false;
     }
@@ -1008,13 +1009,13 @@ static bool power_on(void)
     nimble_port_freertos_init(host_task);
     for (int i = 0; !synced && i < 250; ++i) vTaskDelay(pdMS_TO_TICKS(20));
     if (rc || !synced) {
-        power_off(rc ? "Bluetooth services could not start" : "Bluetooth did not start");
+        power_off(rc ? N_("Bluetooth services could not start") : N_("Bluetooth did not start"));
         return false;
     }
     load_bonds();
     hold();
     view.state = DL_BLE_READY;
-    note("Bluetooth ready");
+    note(N_("Bluetooth ready"));
     publish();
     release();
     battery_sent = -1;
@@ -1024,7 +1025,7 @@ static void begin_scan(bool passive)
 {
     dl_ble_state_t state = state_now();
     if (state == DL_BLE_CONNECTED || state == DL_BLE_CONNECTING) {
-        say("Disconnect before scanning");
+        say(N_("Disconnect before scanning"));
         return;
     }
     if (state == DL_BLE_ADVERTISING) {
@@ -1038,12 +1039,12 @@ static void begin_scan(bool passive)
     view.visible = false;
     if (rc) {
         view.state = DL_BLE_READY;
-        note("The scan could not start");
+        note(N_("The scan could not start"));
     } else {
         view.state = DL_BLE_SCANNING;
         view.near_count = 0;
         memset(view.near, 0, sizeof(view.near));
-        note(passive ? "Listening for nearby devices" : "Scanning for nearby devices");
+        note(passive ? N_("Listening for nearby devices") : N_("Scanning for nearby devices"));
     }
     publish();
     release();
@@ -1052,7 +1053,7 @@ static void begin_connect(dl_ble_addr_t address)
 {
     dl_ble_state_t state = state_now();
     if (state == DL_BLE_CONNECTED || state == DL_BLE_CONNECTING) {
-        say("Disconnect the current device first");
+        say(N_("Disconnect the current device first"));
         return;
     }
     if (state == DL_BLE_SCANNING) ble_gap_disc_cancel();
@@ -1066,12 +1067,12 @@ static void begin_connect(dl_ble_addr_t address)
     view.visible = false;
     if (rc) {
         view.state = DL_BLE_READY;
-        note("The connection could not start");
+        note(N_("The connection could not start"));
     } else {
         if (state == DL_BLE_SCANNING) order_nearby();
         view.state = DL_BLE_CONNECTING;
         view.peer = address;
-        note("Connecting");
+        note(N_("Connecting"));
     }
     publish();
     release();
@@ -1104,17 +1105,17 @@ static void link_request(const dl_ble_request_t *r)
     }
     release();
     if (!connected) {
-        say("Connect to a device first");
+        say(N_("Connect to a device first"));
         return;
     }
     bool procedure = r->action == DL_BT_SERVICES || r->action == DL_BT_CHARS || r->action == DL_BT_READ ||
                      r->action == DL_BT_WRITE || r->action == DL_BT_SUBSCRIBE || r->action == DL_BT_UNSUBSCRIBE;
     if (procedure && busy) {
-        say("Still working / one moment");
+        say(N_("Still working / one moment"));
         return;
     }
     int rc = 0;
-    const char *started = NULL, *failed = "The request could not start";
+    const char *started = NULL, *failed = N_("The request could not start");
     bool waits = procedure;
     switch (r->action) {
     case DL_BT_SERVICES:
@@ -1126,11 +1127,11 @@ static void link_request(const dl_ble_request_t *r)
         view.service_start = 0;
         release();
         rc = ble_gattc_disc_all_svcs(handle, on_service, tag);
-        started = "Reading services";
+        started = N_("Reading services");
         break;
     case DL_BT_CHARS:
         if (!start) {
-            say("Service unavailable");
+            say(N_("Service unavailable"));
             return;
         }
         hold();
@@ -1143,26 +1144,26 @@ static void link_request(const dl_ble_request_t *r)
         service_end = end;
         release();
         rc = ble_gattc_disc_all_chrs(handle, start, end, on_characteristic, tag);
-        started = "Reading this service";
+        started = N_("Reading this service");
         break;
     case DL_BT_READ:
         rc = ble_gattc_read(handle, r->handle, on_read, tag);
-        started = "Reading";
+        started = N_("Reading");
         break;
     case DL_BT_WRITE:
         if (index >= 0 && !(properties & DL_BLE_WRITE) && (properties & DL_BLE_WRITE_NR)) {
             rc = ble_gattc_write_no_rsp_flat(handle, r->handle, r->value, r->length);
-            started = "Sent";
+            started = N_("Sent");
             waits = false;
         } else {
             rc = ble_gattc_write_flat(handle, r->handle, r->value, r->length, on_write, tag);
-            started = "Writing";
+            started = N_("Writing");
         }
         break;
     case DL_BT_SUBSCRIBE:
     case DL_BT_UNSUBSCRIBE:
         if (index < 0 || !(properties & (DL_BLE_NOTIFY | DL_BLE_INDICATE)) || end <= r->handle) {
-            say("This value has no live updates");
+            say(N_("This value has no live updates"));
             return;
         }
         change.chr = r->handle;
@@ -1170,13 +1171,13 @@ static void link_request(const dl_ble_request_t *r)
         change.properties = properties;
         change.enable = r->action == DL_BT_SUBSCRIBE;
         rc = ble_gattc_disc_all_dscs(handle, r->handle, end, on_descriptor, tag);
-        started = change.enable ? "Turning live updates on" : "Turning live updates off";
+        started = change.enable ? N_("Turning live updates on") : N_("Turning live updates off");
         break;
     case DL_BT_PAIR:
         rc = ble_gap_security_initiate(handle);
         if (rc == BLE_HS_EALREADY) rc = 0;
-        started = "Pairing / watch both screens";
-        failed = "Pairing could not start";
+        started = N_("Pairing / watch both screens");
+        failed = N_("Pairing could not start");
         break;
     case DL_BT_APPROVE:
     case DL_BT_REJECT: {
@@ -1193,7 +1194,7 @@ static void link_request(const dl_ble_request_t *r)
         } else if (kind != DL_PAIR_NONE && !yes)
             rc = ble_gap_terminate(handle, BLE_ERR_AUTH_FAIL);
         else {
-            say("Nothing to confirm");
+            say(N_("Nothing to confirm"));
             return;
         }
         hold();
@@ -1202,8 +1203,8 @@ static void link_request(const dl_ble_request_t *r)
             view.passkey = 0;
         }
         release();
-        started = yes ? "Finishing pairing" : "Pairing canceled";
-        failed = "Pairing could not continue";
+        started = yes ? N_("Finishing pairing") : N_("Pairing canceled");
+        failed = N_("Pairing could not continue");
         break;
     }
     case DL_BT_SEND:
@@ -1212,7 +1213,7 @@ static void link_request(const dl_ble_request_t *r)
         memcpy(echo_value, r->value, r->length);
         release();
         ble_gatts_chr_updated(echo_handle);
-        started = "Message sent";
+        started = N_("Message sent");
         break;
     default:
         return;
@@ -1226,7 +1227,7 @@ static void link_request(const dl_ble_request_t *r)
 static void handle_request(const dl_ble_request_t *r)
 {
     if (r->action == DL_BT_OFF) {
-        power_off("Bluetooth off");
+        power_off(N_("Bluetooth off"));
         return;
     }
     dl_ble_state_t state = state_now();
@@ -1234,7 +1235,7 @@ static void handle_request(const dl_ble_request_t *r)
         bool starts = r->action == DL_BT_ON || r->action == DL_BT_SCAN_ACTIVE || r->action == DL_BT_SCAN_PASSIVE ||
                       r->action == DL_BT_ADVERTISE || r->action == DL_BT_CONNECT;
         if (!starts) {
-            say("Turn Bluetooth on first");
+            say(N_("Turn Bluetooth on first"));
             return;
         }
         if (!power_on()) return;
@@ -1253,7 +1254,7 @@ static void handle_request(const dl_ble_request_t *r)
         hold();
         view.state = DL_BLE_READY;
         order_nearby();
-        note(view.near_count ? "Tap a device to connect" : "Scan stopped");
+        note(view.near_count ? N_("Tap a device to connect") : N_("Scan stopped"));
         publish();
         release();
         break;
@@ -1263,17 +1264,17 @@ static void handle_request(const dl_ble_request_t *r)
     case DL_BT_DISCONNECT:
         if (state == DL_BLE_CONNECTING) {
             ble_gap_conn_cancel();
-            say("Canceling");
+            say(N_("Canceling"));
         } else if (state == DL_BLE_CONNECTED) {
             hold();
             uint16_t handle = conn;
             release();
-            say(ble_gap_terminate(handle, BLE_ERR_REM_USER_CONN_TERM) ? "Could not disconnect" : "Disconnecting");
+            say(ble_gap_terminate(handle, BLE_ERR_REM_USER_CONN_TERM) ? N_("Could not disconnect") : N_("Disconnecting"));
         }
         break;
     case DL_BT_ADVERTISE:
         if (state == DL_BLE_CONNECTED || state == DL_BLE_CONNECTING) {
-            say("Disconnect the current device first");
+            say(N_("Disconnect the current device first"));
             break;
         }
         if (state == DL_BLE_SCANNING) ble_gap_disc_cancel();
@@ -1287,7 +1288,7 @@ static void handle_request(const dl_ble_request_t *r)
         view.visible = false;
         if (view.state == DL_BLE_ADVERTISING) {
             view.state = DL_BLE_READY;
-            note("Hidden from phones");
+            note(N_("Hidden from phones"));
         }
         publish();
         release();
@@ -1296,7 +1297,7 @@ static void handle_request(const dl_ble_request_t *r)
         ble_addr_t peer = to_nimble(r->addr);
         int rc = ble_gap_unpair(&peer);
         load_bonds();
-        say(rc ? "Could not remove the pairing" : "Pairing removed");
+        say(rc ? N_("Could not remove the pairing") : N_("Pairing removed"));
         break;
     }
     default:
@@ -1490,7 +1491,7 @@ static bool sim_submit(const dl_ble_request_t *r)
     uint32_t revision = sim.revision + 1;
     if (r->action == DL_BT_OFF) {
         memset(&sim, 0, sizeof(sim));
-        sim_note("Bluetooth off");
+        sim_note(N_("Bluetooth off"));
         sim.revision = revision;
         return true;
     }
@@ -1499,13 +1500,13 @@ static bool sim_submit(const dl_ble_request_t *r)
         sim.state = DL_BLE_READY;
         sim.self = (dl_ble_addr_t){.bytes = {0x12, 0xAB, 0x44, 0x27, 0x6F, 0x34}};
         snprintf(sim.name, sizeof(sim.name), "Daylight-AB12");
-        sim_note("Bluetooth ready");
+        sim_note(N_("Bluetooth ready"));
     }
     bool linked = sim.state == DL_BLE_CONNECTED;
     switch (r->action) {
     case DL_BT_SCAN_ACTIVE:
     case DL_BT_SCAN_PASSIVE:
-        if (linked) { sim_note("Disconnect before scanning"); break; }
+        if (linked) { sim_note(N_("Disconnect before scanning")); break; }
         sim.state = DL_BLE_READY;
         sim.visible = false;
         sim.near_count = 0;
@@ -1513,7 +1514,7 @@ static bool sim_submit(const dl_ble_request_t *r)
         sim_peer("Heart strap", 0x02, -63, true, 0x0087);
         sim_peer("Bike computer", 0x03, -71, true, BLE_NO_MAKER);
         sim_peer("", 0x04, -80, false, 0x004C);
-        sim_note("Tap a device to connect");
+        sim_note(N_("Tap a device to connect"));
         break;
     case DL_BT_CONNECT:
         sim_unlink();
@@ -1527,18 +1528,18 @@ static bool sim_submit(const dl_ble_request_t *r)
         sim_service(13, 22, "0x181a");
         for (unsigned i = 0; i < sim.bond_count; ++i)
             if (!memcmp(&sim.bonds[i], &r->addr, sizeof(r->addr))) sim.encrypted = sim.bonded = true;
-        sim_note("Choose a service");
+        sim_note(N_("Choose a service"));
         break;
     case DL_BT_DISCONNECT:
         if (!linked) break;
         sim_unlink();
         sim.state = DL_BLE_READY;
-        sim_note("Disconnected");
+        sim_note(N_("Disconnected"));
         break;
     case DL_BT_SERVICES:
         sim.chr_count = 0;
         sim.service_start = 0;
-        sim_note("Choose a service");
+        sim_note(N_("Choose a service"));
         break;
     case DL_BT_CHARS:
         if (!linked) break;
@@ -1551,7 +1552,7 @@ static bool sim_submit(const dl_ble_request_t *r)
             sim_char(18, DL_BLE_READ, "0x2a6f");
             sim_char(21, DL_BLE_WRITE_NR, "6e400002-b5a3-f393-e0a9-e50e24dcca9e");
         }
-        sim_note("Choose a value");
+        sim_note(N_("Choose a value"));
         break;
     case DL_BT_READ:
         if (!linked) break;
@@ -1559,12 +1560,12 @@ static bool sim_submit(const dl_ble_request_t *r)
         else if (r->handle == 10) sim_value(10, (const uint8_t[]){87}, 1);
         else if (r->handle == 15) sim_value(15, (const uint8_t[]){0x2A, 0x09}, 2);
         else sim_value(r->handle, (const uint8_t[]){0x94, 0x11}, 2);
-        sim_note("Value read");
+        sim_note(N_("Value read"));
         break;
     case DL_BT_WRITE:
         if (!linked) break;
         sim_value(r->handle, r->value, r->length);
-        sim_note("Value written");
+        sim_note(N_("Value written"));
         break;
     case DL_BT_SUBSCRIBE:
     case DL_BT_UNSUBSCRIBE:
@@ -1574,24 +1575,24 @@ static bool sim_submit(const dl_ble_request_t *r)
             sim_value(r->handle, (const uint8_t[]){86}, 1);
             ++sim.received;
         }
-        sim_note(r->action == DL_BT_SUBSCRIBE ? "Live updates on" : "Live updates off");
+        sim_note(r->action == DL_BT_SUBSCRIBE ? N_("Live updates on") : N_("Live updates off"));
         break;
     case DL_BT_PAIR:
         if (!linked) break;
         sim.pairing = DL_PAIR_COMPARE;
         sim.passkey = 482913;
-        sim_note("Check that both codes match");
+        sim_note(N_("Check that both codes match"));
         break;
     case DL_BT_APPROVE:
         if (sim.pairing == DL_PAIR_NONE) break;
         sim.pairing = DL_PAIR_NONE;
         sim.encrypted = sim.bonded = true;
         if (sim.bond_count < BLE_BOND_MAX) sim.bonds[sim.bond_count++] = sim.peer;
-        sim_note("Paired / link encrypted");
+        sim_note(N_("Paired / link encrypted"));
         break;
     case DL_BT_REJECT:
         sim.pairing = DL_PAIR_NONE;
-        sim_note("Pairing canceled");
+        sim_note(N_("Pairing canceled"));
         break;
     case DL_BT_FORGET:
         for (unsigned i = 0; i < sim.bond_count; ++i)
@@ -1600,22 +1601,22 @@ static bool sim_submit(const dl_ble_request_t *r)
                 memset(&sim.bonds[--sim.bond_count], 0, sizeof(sim.bonds[0]));
                 break;
             }
-        sim_note("Pairing removed");
+        sim_note(N_("Pairing removed"));
         break;
     case DL_BT_ADVERTISE:
-        if (linked) { sim_note("Disconnect the current device first"); break; }
+        if (linked) { sim_note(N_("Disconnect the current device first")); break; }
         sim.state = DL_BLE_ADVERTISING;
         sim.visible = true;
-        sim_note("Phones can connect to Daylight-AB12");
+        snprintf(sim.notice, sizeof(sim.notice), tr("Phones can connect to %.20s"), "Daylight-AB12");
         break;
     case DL_BT_STOP_ADV:
         if (sim.state == DL_BLE_ADVERTISING) sim.state = DL_BLE_READY;
         sim.visible = false;
-        sim_note("Hidden from phones");
+        sim_note(N_("Hidden from phones"));
         break;
     case DL_BT_SEND:
         ++sim.echo_notifies;
-        sim_note("Message sent");
+        sim_note(N_("Message sent"));
         break;
     default:
         break;

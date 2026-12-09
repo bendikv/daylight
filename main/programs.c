@@ -1,4 +1,5 @@
 #include "programs.h"
+#include "lang.h"
 #include "settings.h"
 #include "worker.h"
 #include "kit.h"
@@ -75,7 +76,7 @@ static void update_live(void)
     if(p.active==14)time_text(text,sizeof(text),p.elapsed+(p.started?now-p.started:0),true);
     else if(p.active==15){
         countdown_t *t=&p.timers[p.slot];
-        if(t->done)snprintf(text,sizeof(text),"%s finished",t->name);
+        if(t->done)snprintf(text,sizeof(text),tr("%s finished"),t->name);
         else {
             uint64_t remain=t->end?(t->end>now?t->end-now:0):t->paused_ms?t->paused_ms:t->seconds*1000ULL;
             char duration[36];time_text(duration,sizeof(duration),remain,false);
@@ -129,33 +130,27 @@ static bool parse_duration(const char *s,unsigned *seconds)
     if(total<1 || total>86400)return false;
     *seconds=total;return true;
 }
-static bool contains(const char *haystack,const char *needle)
-{
-    size_t n=strlen(needle);
-    if(!n)return true;
-    for(;*haystack;haystack++)if(!strncasecmp(haystack,needle,n))return true;
-    return false;
-}
+static bool contains(const char *haystack,const char *needle) { return lang_contains(haystack,needle); }
 /* App Finder accepts everyday tasks as well as the app or category name. */
 static bool finder_match(unsigned id,const char *query)
 {
     static const char *const terms[81] = {
-        [1]="launcher widgets dashboard shortcuts", [2]="brightness volume sound display",
-        [3]="search favorites pins", [5]="battery charge charger usb source",
-        [6]="ram psram heap performance memory", [11]="time hours minutes",
-        [12]="wake up reminder", [13]="pomodoro break work concentrate",
-        [14]="laps splits race elapsed", [15]="kitchen tea cooking countdown",
-        [21]="folder browse copy rename move trash", [22]="card storage eject",
-        [23]="custom wasm run package", [24]="write edit text document",
-        [27]="verify hash checksum sha256", [30]="ebook reading bookmark",
-        [31]="todo checklist priority errands groceries shopping", [32]="trip travel luggage kit",
-        [33]="money spending cost budget", [41]="math arithmetic calculate",
-        [42]="convert units distance length weight temperature", [51]="record recorder voice memo microphone",
-        [52]="music wav playback", [53]="music rhythm beat bpm tempo",
-        [58]="image picture photo jpeg bitmap", [59]="draw art paint sprite",
-        [71]="wifi wireless hotspot password network", [72]="internet online dns https",
-        [73]="ble wireless pair pairing sensor beacon nearby phone link",
-        [76]="share transfer upload download phone", [80]="ntp timezone sync time"
+        [1]=N_("launcher widgets dashboard shortcuts"), [2]=N_("brightness volume sound display"),
+        [3]=N_("search favorites pins"), [5]=N_("battery charge charger usb source"),
+        [6]=N_("ram psram heap performance memory"), [11]=N_("time hours minutes"),
+        [12]=N_("wake up reminder"), [13]=N_("pomodoro break work concentrate"),
+        [14]=N_("laps splits race elapsed"), [15]=N_("kitchen tea cooking countdown"),
+        [21]=N_("folder browse copy rename move trash"), [22]=N_("card storage eject"),
+        [23]=N_("custom wasm run package"), [24]=N_("write edit text document"),
+        [27]=N_("verify hash checksum sha256"), [30]=N_("ebook reading bookmark"),
+        [31]=N_("todo checklist priority errands groceries shopping"), [32]=N_("trip travel luggage kit"),
+        [33]=N_("money spending cost budget"), [41]=N_("math arithmetic calculate"),
+        [42]=N_("convert units distance length weight temperature"), [51]=N_("record recorder voice memo microphone"),
+        [52]=N_("music wav playback"), [53]=N_("music rhythm beat bpm tempo"),
+        [58]=N_("image picture photo jpeg bitmap"), [59]=N_("draw art paint sprite"),
+        [71]=N_("wifi wireless hotspot password network"), [72]=N_("internet online dns https"),
+        [73]=N_("ble wireless pair pairing sensor beacon nearby phone link"),
+        [76]=N_("share transfer upload download phone"), [80]=N_("ntp timezone sync time")
     };
     while(*query){
         while(isspace((unsigned char)*query))query++;
@@ -167,8 +162,8 @@ static bool finder_match(unsigned id,const char *query)
             word[n++]=*query++;
         }
         word[n]=0;
-        if(!contains(library_name(id),word) && !contains(library_group(id),word) &&
-           !(id<81 && terms[id] && contains(terms[id],word)))return false;
+        if(!contains(library_name(id),word) && !contains(library_name_english(id),word) && !contains(library_group(id),word) &&
+           !(id<81 && terms[id] && (contains(tr(terms[id]),word) || contains(terms[id],word))))return false;
     }
     return true;
 }
@@ -204,9 +199,9 @@ static void search_sd(void)
 }
 static void finder(void)
 {
-    button(6,1,*p.query?138:193,*p.query?p.query:"Search apps",1);
-    if(*p.query)button(149,1,50,"Clear",3);
-    lv_obj_t *fav=button(204,1,110,p.pinned?"Show all":"Favorites",2);
+    button(6,1,*p.query?138:193,*p.query?p.query:tr("Search apps"),1);
+    if(*p.query)button(149,1,50,tr("Clear"),3);
+    lv_obj_t *fav=button(204,1,110,p.pinned?tr("Show all"):tr("Favorites"),2);
     if(p.pinned)lv_obj_set_style_bg_color(fav,lv_color_hex(KIT_ROYAL),0);
     lv_obj_t *list=ft_scroll(p.parent,44,152);
     p.finder_list=list;
@@ -232,10 +227,10 @@ static void finder(void)
         lv_obj_set_style_text_align(name,LV_TEXT_ALIGN_LEFT,0);
         lv_obj_align(name,LV_ALIGN_LEFT_MID,29,0);
         app_icon_create(row,id,7,11,1);
-        lv_obj_t *pin=ft_button(box,237,0,63,39,p.favorites[id]?"Unpin":"Pin",300+(int)id,action);
+        lv_obj_t *pin=ft_button(box,237,0,63,39,p.favorites[id]?tr("Unpin"):tr("Pin"),300+(int)id,action);
         if(p.favorites[id])lv_obj_set_style_bg_color(pin,lv_color_hex(KIT_DEEP),0);
     }
-    if(!y)ft_text(list,6,8,280,p.pinned && !p.query[0]?"No favorites yet. Tap Show all, then Pin beside an app.":"No matching apps. Try a shorter name.",true);
+    if(!y)ft_text(list,6,8,280,p.pinned && !p.query[0]?tr("No favorites yet. Tap Show all, then Pin beside an app."):tr("No matching apps. Try a shorter name."),true);
 }
 static void update_readings(void)
 {
@@ -245,23 +240,23 @@ static void update_readings(void)
     char summary[100];
     if(power){
         if(last.battery>=0)snprintf(summary,sizeof(summary),"%d%%",last.battery);
-        else snprintf(summary,sizeof(summary),"Gauge unavailable");
-    }else snprintf(summary,sizeof(summary),"%d KiB",p.external_memory?last.psram:last.heap);
+        else snprintf(summary,sizeof(summary),"%s",tr("Gauge unavailable"));
+    }else snprintf(summary,sizeof(summary),tr("%d KiB"),p.external_memory?last.psram:last.heap);
     set_text(p.reading,summary);
-    if(power)snprintf(summary,sizeof(summary),"%s / %s",power_source_name(last.source),charge_state_name(last.charge));
-    else snprintf(summary,sizeof(summary),"Low %u KiB / frame %u ms",p.low,p.last_frame_ms);
+    if(power)snprintf(summary,sizeof(summary),"%s / %s",tr(power_source_name(last.source)),tr(charge_state_name(last.charge)));
+    else snprintf(summary,sizeof(summary),tr("Low %u KiB / frame %u ms"),p.low,p.last_frame_ms);
     set_text(p.source,summary);
     sample_t oldest=p.samples[(p.next+SAMPLE_COUNT-p.count)%SAMPLE_COUNT];
     unsigned span=last.t-oldest.t;
     if(power){
         if(!span || last.battery<0 || oldest.battery<0)
-            snprintf(summary,sizeof(summary),"Collecting battery trend");
+            snprintf(summary,sizeof(summary),"%s",tr("Collecting battery trend"));
         else if(last.battery==oldest.battery)
-            snprintf(summary,sizeof(summary),"Level steady over %u s",span);
-        else snprintf(summary,sizeof(summary),"%+d percentage points over %u s",last.battery-oldest.battery,span);
+            snprintf(summary,sizeof(summary),tr("Level steady over %u s"),span);
+        else snprintf(summary,sizeof(summary),tr("%+d percentage points over %u s"),last.battery-oldest.battery,span);
     } else {
         int delta=p.external_memory?last.psram-oldest.psram:last.heap-oldest.heap;
-        snprintf(summary,sizeof(summary),"%+d KiB over %u s / worst frame %u ms",delta,span,p.slowest_frame_ms);
+        snprintf(summary,sizeof(summary),tr("%+d KiB over %u s / worst frame %u ms"),delta,span,p.slowest_frame_ms);
     }
     set_text(p.trend,summary);
 }
@@ -271,8 +266,8 @@ static void monitor(void)
     bool power=p.active==5;
     char summary[100];
     if(p.panel==MONITOR_LOG) {
-        ft_heading(p.parent,9,8,196,power?"Power history":"Memory history");
-        button(226,1,87,"Live",8);
+        ft_heading(p.parent,9,8,196,power?tr("Power history"):tr("Memory history"));
+        button(226,1,87,tr("Live"),8);
         lv_obj_t *list=ft_scroll(p.parent,45,148);
         int y=0;
         for(unsigned off=0;off<p.count;off++){
@@ -282,46 +277,46 @@ static void monitor(void)
                 if(s.battery==newer.battery && s.source==newer.source && s.charge==newer.charge)continue;
             }
             if(power){
-                char pct[16]="Gauge unknown";
+                char pct[48];snprintf(pct,sizeof(pct),"%s",tr("Gauge unknown"));
                 if(s.battery>=0)snprintf(pct,sizeof(pct),"%d%%",s.battery);
-                snprintf(summary,sizeof(summary),"%s / %s / %s",pct,power_source_name(s.source),charge_state_name(s.charge));
-            }else snprintf(summary,sizeof(summary),"Internal %d KiB / PSRAM %d KiB",s.heap,s.psram);
+                snprintf(summary,sizeof(summary),"%s / %s / %s",pct,tr(power_source_name(s.source)),tr(charge_state_name(s.charge)));
+            }else snprintf(summary,sizeof(summary),tr("Internal %d KiB / PSRAM %d KiB"),s.heap,s.psram);
             ft_text(list,5,y,295,summary,false);
-            snprintf(summary,sizeof(summary),"%lu s since boot",(unsigned long)s.t);
+            snprintf(summary,sizeof(summary),tr("%lu s since boot"),(unsigned long)s.t);
             ft_text(list,5,y+15,295,summary,false);y+=38;
         }
         return;
     }
     lv_obj_t *hero=ft_card(p.parent,8,2,304,72);
-    ft_text(hero,12,8,273,power?"BATTERY":p.external_memory?"EXTERNAL MEMORY FREE":"INTERNAL MEMORY FREE",false);
-    p.reading=ft_heading(hero,11,28,276,"Waiting for a reading");
+    ft_text(hero,12,8,273,power?tr("BATTERY"):p.external_memory?tr("EXTERNAL MEMORY FREE"):tr("INTERNAL MEMORY FREE"),false);
+    p.reading=ft_heading(hero,11,28,276,tr("Waiting for a reading"));
     lv_obj_set_style_text_font(p.reading,&day_pixel_title,0);
     p.source=ft_heading(p.parent,10,85,302,"");
     p.trend=ft_text(p.parent,11,114,300,"",false);
     update_readings();
-    if(power)button(8,148,304,"Power history",8);
+    if(power)button(8,148,304,tr("Power history"),8);
     else {
-        button(8,148,160,"Memory history",8);
-        button(174,148,138,p.external_memory?"Internal RAM":"PSRAM",9);
+        button(8,148,160,tr("Memory history"),8);
+        button(174,148,138,p.external_memory?tr("Internal RAM"):"PSRAM",9);
     }
 }
 static void watch(void)
 {
     if(p.panel==WATCH_RESET){
-        ft_heading(p.parent,10,12,300,"Reset stopwatch?");
-        ft_text(p.parent,10,51,298,"Elapsed time and recorded laps will be cleared.",true);
-        button(7,142,147,"Keep laps",7);button(161,142,151,"Reset",5);return;
+        ft_heading(p.parent,10,12,300,tr("Reset stopwatch?"));
+        ft_text(p.parent,10,51,298,tr("Elapsed time and recorded laps will be cleared."),true);
+        button(7,142,147,tr("Keep laps"),7);button(161,142,151,tr("Reset"),5);return;
     }
     lv_obj_t *hero=ft_card(p.parent,8,1,304,54);
     p.live=ft_heading(hero,10,8,220,"");
-    lv_obj_t *split=ft_button(hero,218,6,80,39,p.total_laps?"Totals":"Splits",6,action);
+    lv_obj_t *split=ft_button(hero,218,6,80,39,p.total_laps?tr("Totals"):tr("Splits"),6,action);
     lv_obj_set_style_bg_color(split,lv_color_hex(KIT_DEEP),0);
     lv_obj_set_style_text_font(p.live,&day_pixel_title,0); update_live();
-    ft_primary(p.parent,7,61,116,39,p.started?"Pause":p.elapsed?"Resume":"Start",1,action);
-    disable(button(128,61,83,"Lap",2),!p.started || p.lap_count==LAP_COUNT);
-    disable(button(216,61,97,"Reset",3),p.started || !p.elapsed);
+    ft_primary(p.parent,7,61,116,39,p.started?tr("Pause"):p.elapsed?tr("Resume"):tr("Start"),1,action);
+    disable(button(128,61,83,tr("Lap"),2),!p.started || p.lap_count==LAP_COUNT);
+    disable(button(216,61,97,tr("Reset"),3),p.started || !p.elapsed);
     lv_obj_t *list=ft_scroll(p.parent,108,86);
-    if(!p.lap_count){ft_text(list,5,6,294,p.started?"Tap Lap to save a split.":"Start to time your first lap.",true);return;}
+    if(!p.lap_count){ft_text(list,5,6,294,p.started?tr("Tap Lap to save a split."):tr("Start to time your first lap."),true);return;}
     uint64_t best=UINT64_MAX,worst=0;
     for(unsigned i=0;i<p.lap_count;i++){
         uint64_t lap=p.laps[i]-(i?p.laps[i-1]:0);
@@ -330,8 +325,8 @@ static void watch(void)
     }
     for(int i=(int)p.lap_count-1;i>=0;i--){
         uint64_t lap=p.laps[i]-(i?p.laps[i-1]:0);
-        char t[32],line[72];time_text(t,sizeof(t),p.total_laps?p.laps[i]:lap,true);
-        snprintf(line,sizeof(line),"Lap %d   %s   %s",i+1,t,p.total_laps?"Total":lap==best?"Fastest":lap==worst?"Slowest":"");
+        char t[32],line[112];time_text(t,sizeof(t),p.total_laps?p.laps[i]:lap,true);
+        snprintf(line,sizeof(line),tr("Lap %d   %s   %s"),i+1,t,p.total_laps?tr("Total"):lap==best?tr("Fastest"):lap==worst?tr("Slowest"):"");
         ft_text(list,4,(p.lap_count-1-i)*22,294,line,false);
     }
 }
@@ -340,14 +335,14 @@ static void countdown(void)
     countdown_t *t=&p.timers[p.slot];
     char label[40];
     if(p.panel==TIMER_SETUP){
-        ft_text(p.parent,9,4,133,"NAME",false);
+        ft_text(p.parent,9,4,133,tr("NAME"),false);
         button(8,20,304,p.timer_name,20);
-        ft_text(p.parent,9,69,300,"DURATION    HOURS : MINUTES : SECONDS",false);
+        ft_text(p.parent,9,69,300,tr("DURATION    HOURS : MINUTES : SECONDS"),false);
         time_text(label,sizeof(label),1000ULL*p.timer_seconds,false);
         ft_button(p.parent,8,78,304,30,label,21,action);
-        static const char *const presets[]={"1 min","5 min","15 min"};
+        const char *const presets[]={tr("1 min"),tr("5 min"),tr("15 min")};
         for(int i=0;i<3;i++)ft_button(p.parent,8+i*103,111,98,30,presets[i],30+i,action);
-        ft_primary(p.parent,8,145,146,41,"Save timer",22,action);button(164,146,148,"Cancel",7);
+        ft_primary(p.parent,8,145,146,41,tr("Save timer"),22,action);button(164,146,148,tr("Cancel"),7);
         return;
     }
     for(unsigned i=0;i<TIMERS;i++){
@@ -357,12 +352,12 @@ static void countdown(void)
         if(i==p.slot)lv_obj_set_style_bg_color(b,lv_color_hex(KIT_ROYAL),0);
     }
     lv_obj_t *hero=ft_card(p.parent,8,50,304,67);
-    ft_text(hero,9,6,270,t->end?"COUNTING DOWN":t->paused_ms?"PAUSED":t->done?"FINISHED":"DURATION",false);
+    ft_text(hero,9,6,270,t->end?tr("COUNTING DOWN"):t->paused_ms?tr("PAUSED"):t->done?tr("FINISHED"):tr("DURATION"),false);
     p.live=ft_heading(hero,9,25,289,"");
     lv_obj_set_style_text_font(p.live,&day_pixel_title,0);update_live();
-    ft_primary(p.parent,8,138,149,46,t->end?"Pause":t->paused_ms?"Resume":t->done?"Dismiss":"Start",1,action);
-    if(t->end)button(164,141,148,"+1 min",24);
-    else button(164,141,148,t->paused_ms?"Reset":"Edit timer",2);
+    ft_primary(p.parent,8,138,149,46,t->end?tr("Pause"):t->paused_ms?tr("Resume"):t->done?tr("Dismiss"):tr("Start"),1,action);
+    if(t->end)button(164,141,148,tr("+1 min"),24);
+    else button(164,141,148,t->paused_ms?tr("Reset"):tr("Edit timer"),2);
 }
 /* The same list keeps its place; a new search, filter or panel starts at the top. */
 static uint32_t display_key(void)
@@ -377,10 +372,10 @@ static void display_page(void)
     p.live=NULL;p.input=NULL;p.finder_list=NULL;p.reading=p.source=p.trend=NULL;ft_canvas(p.parent);
     if(p.editing) {
         char buf[40];time_text(buf,sizeof(buf),1000ULL*p.timer_seconds,false);
-        const char *title=p.field==QUERY_FIELD?"Find app":p.field==NAME_FIELD?"Timer name":"Duration M:SS";
+        const char *title=p.field==QUERY_FIELD?tr("Find app"):p.field==NAME_FIELD?tr("Timer name"):tr("Duration M:SS");
         const char *value=p.field==QUERY_FIELD?p.query:p.field==NAME_FIELD?p.timer_name:buf;
         p.input=ft_keyboard(p.parent,(keyboard_t){.title=title,.value=value,.limit=p.field==NAME_FIELD?19:39,
-            .accept=p.field==QUERY_FIELD?"Search":"Use",
+            .accept=p.field==QUERY_FIELD?tr("Search"):tr("Use"),
             .kind=p.field==QUERY_FIELD||p.field==NAME_FIELD?KEYS_TEXT:KEYS_TIME},action,90,91);
         return;
     }
@@ -405,11 +400,11 @@ static void action(int code)
         if(p.active==3){p.finder_scroll=0;snprintf(p.query,sizeof(p.query),"%s",text);search_sd();}
         else if(p.field==NAME_FIELD){
             if(!*text || strlen(text)>=sizeof(p.timer_name)){
-                keyboard_message("Use a short name"); return;
+                keyboard_message(tr("Use a short name")); return;
             }
             snprintf(p.timer_name,sizeof(p.timer_name),"%s",text);
         } else if(!parse_duration(text,&p.timer_seconds)){
-            keyboard_message("Use M:SS or seconds"); return;
+            keyboard_message(tr("Use M:SS or seconds")); return;
         }
         p.editing=false;display();return;
     }
@@ -471,9 +466,9 @@ void programs_open(unsigned id,lv_obj_t *parent,void (*launch)(uint8_t))
     p.active=id;p.parent=parent;p.launch=launch;p.editing=false;p.panel=DASHBOARD;p.notice[0]=0;
     if(!p.favorites_loaded){
         blob("pins",p.favorites,sizeof(p.favorites),false);p.favorites_loaded=true;
-        static const char *const defaults[]={"Tea","Oven","Break"};
+        const char *const defaults[]={tr("Tea"),tr("Oven"),tr("Break")};
         for(unsigned i=0;i<TIMERS;i++){
-            countdown_t *t=&p.timers[i];strcpy(t->name,defaults[i]);t->seconds=60*(1+i);
+            countdown_t *t=&p.timers[i];snprintf(t->name,sizeof(t->name),"%s",defaults[i]);t->seconds=60*(1+i);
             char key[16],saved[48]={0};snprintf(key,sizeof(key),"timer%u",i);
             if(blob(key,saved,sizeof(saved),false)){
                 saved[sizeof(saved)-1]=0;char *space=strrchr(saved,' ');

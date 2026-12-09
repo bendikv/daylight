@@ -1,4 +1,5 @@
 #include "calculator_page.h"
+#include "lang.h"
 #include "kit.h"
 #include "file_tools_ui.h"
 #include "pixel_font.h"
@@ -11,7 +12,7 @@
 
 typedef enum { MAIN_PAD, EDIT_VALUE, CHOOSE_FAMILY, CHOOSE_FROM, CHOOSE_TO, HISTORY } calc_view_t;
 enum { EDIT=1, SAVE, CANCEL, FAMILY, FROM, TO, SWAP, SHOW_HISTORY, KEY_FIRST=20, PICK=100, RECALL=200 };
-static const char *const families[] = {"", "Length", "Mass", "Temperature", "Volume", "Area", "Speed"};
+static const char *const families[] = {"", N_("Length"), N_("Mass"), N_("Temperature"), N_("Volume"), N_("Area"), N_("Speed")};
 static const char *const keys[] = {
     "7","8","9","/","DEL", "4","5","6","*","(",
     "1","2","3","-",")", "AC","0",".","+","="
@@ -92,10 +93,10 @@ static void restore_units(void)
 static void converter(void)
 {
     int family=calculator_unit_family(calc.from);
-    key(calc.parent,8,2,207,36,families[family],FAMILY,false);
-    key(calc.parent,221,2,91,36,"Swap",SWAP,false);
-    ft_text(calc.parent,10,47,140,"AMOUNT",false);
-    ft_text(calc.parent,164,47,145,"RESULT",false);
+    key(calc.parent,8,2,207,36,tr(families[family]),FAMILY,false);
+    key(calc.parent,221,2,91,36,tr("Swap"),SWAP,false);
+    ft_text(calc.parent,10,47,140,tr("AMOUNT"),false);
+    ft_text(calc.parent,164,47,145,tr("RESULT"),false);
     key(calc.parent,8,61,145,46,calc.amount,EDIT,true);
     lv_obj_t *card=ft_card(calc.parent,159,61,153,46);
     lv_obj_t *value=ft_heading(card,6,9,140,calc.data->result);
@@ -109,7 +110,7 @@ static void keypad(void)
 {
     const char *line=calc.error[0]?calc.error:calc.evaluated?calc.last_answer:calc.data->text;
     key(calc.parent,5,1,231,39,*line?line:"0",EDIT,false);
-    key(calc.parent,240,1,75,39,"History",SHOW_HISTORY,false);
+    key(calc.parent,240,1,75,39,tr("History"),SHOW_HISTORY,false);
     for(size_t i=0;i<sizeof(keys)/sizeof(keys[0]);i++){
         key(calc.parent,5+62*(i%5),45+38*(i/5),58,35,keys[i],KEY_FIRST+(int)i,i==19);
     }
@@ -142,32 +143,32 @@ static void draw_page(void)
         return;
     }
     if(calc.page==EDIT_VALUE){
-        calc.input=ft_keyboard(calc.parent,(keyboard_t){.title=calc.id==41?"Expression":"Amount",
+        calc.input=ft_keyboard(calc.parent,(keyboard_t){.title=calc.id==41?tr("Expression"):tr_at("converter","Amount"),
             .value=calc.id==41?calc.data->text:calc.amount,.limit=calc.id==41?150:38,
-            .accept=calc.id==41?"Use":"Convert",.kind=calc.id==41?KEYS_MATH:KEYS_NUMBER},activate,SAVE,CANCEL);
+            .accept=calc.id==41?tr("Use"):tr("Convert"),.kind=calc.id==41?KEYS_MATH:KEYS_NUMBER},activate,SAVE,CANCEL);
         return;
     }
     if(calc.page==HISTORY){
-        ft_heading(calc.parent,8,6,210,"Recent results");
-        key(calc.parent,237,1,75,37,"Done",CANCEL,false);
+        ft_heading(calc.parent,8,6,210,tr("Recent results"));
+        key(calc.parent,237,1,75,37,tr("Done"),CANCEL,false);
         lv_obj_t *list=ft_scroll(calc.parent,46,146);
         char expression[152],answer[48];
         if(!history_item(0,expression,answer)){
-            ft_text(list,6,5,290,"Completed calculations appear here.",true);
+            ft_text(list,6,5,290,tr("Completed calculations appear here."),true);
             return;
         }
-        ft_text(list,6,0,290,"Tap a result to use it again",false);
+        ft_text(list,6,0,290,tr("Tap a result to use it again"),false);
         for(unsigned i=0;history_item(i,expression,answer);i++)
             ft_row(list,17+(int)i*49,295,answer,expression,RECALL+(int)i,activate);
         return;
     }
-    const char *title=calc.page==CHOOSE_FAMILY?"Measurement":calc.page==CHOOSE_FROM?"From unit":"To unit";
+    const char *title=calc.page==CHOOSE_FAMILY?tr("Measurement"):calc.page==CHOOSE_FROM?tr("From unit"):tr("To unit");
     ft_heading(calc.parent,8,6,202,title);
-    key(calc.parent,220,0,92,37,"Cancel",CANCEL,false);
+    key(calc.parent,220,0,92,37,tr("Cancel"),CANCEL,false);
     lv_obj_t *list=ft_scroll(calc.parent,42,152);
     int y=0;
     if(calc.page==CHOOSE_FAMILY){
-        for(int i=1;i<=6;i++,y+=41)key(list,2,y,292,38,families[i],PICK+i,
+        for(int i=1;i<=6;i++,y+=41)key(list,2,y,292,38,tr(families[i]),PICK+i,
                                         i==calculator_unit_family(calc.from));
     } else {
         for(size_t i=0;i<calculator_unit_count();i++){
@@ -197,7 +198,7 @@ static void evaluate(void)
     char *equals=strrchr(calc.data->result,'=');
     if(!equals){
         memcpy(calc.data->result,history,sizeof(history));
-        snprintf(calc.error,sizeof(calc.error),"Check expression");
+        snprintf(calc.error,sizeof(calc.error),"%s",tr("Check expression"));
         calc.evaluated=false;
         return;
     }
@@ -269,7 +270,7 @@ static void activate(int cmd)
                 calc.evaluated=false;calc.error[0]=0;
             } else {
                 if(!valid_amount(s)){
-                    keyboard_message("Enter a number");
+                    keyboard_message(tr("Enter a number"));
                     return;
                 }
                 snprintf(calc.amount,sizeof(calc.amount),"%s",s);convert();calc.persist();

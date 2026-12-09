@@ -1,4 +1,5 @@
 #include "organizer_data.h"
+#include "lang.h"
 #include "files_store.h"
 #include <ctype.h>
 #include <errno.h>
@@ -44,37 +45,37 @@ int64_t org_day(const char *s)
 }
 const char *org_fields(unsigned id)
 {
- return id==31?"Title / priority 1-3 / due YYYY-MM-DD or -":id==32?"Item / kit name / quantity":"Purchase / category / currency / amount";
+ return id==31?N_("Title / priority 1-3 / due YYYY-MM-DD or -"):id==32?N_("Item / kit name / quantity"):N_("Purchase / category / currency / amount");
 }
 bool org_parse(unsigned id,const char *input,const org_db_t *db,org_item_t *r,char *err,size_t cap)
 {
- if(strlen(input)>700){snprintf(err,cap,"Record exceeds 700 bytes");return false;}
+ if(strlen(input)>700){snprintf(err,cap,"%s",N_("Record exceeds 700 bytes"));return false;}
  (void)db;
  char copy[702];strcpy(copy,input);char *f[6]={"","","","","",""};char *p=copy;int n=0;
- do{if(n==6){snprintf(err,cap,"Too many lines");return false;}f[n++]=p;char *end=strchr(p,'\n');if(!end)break;*end=0;p=end+1;}while(p);
+ do{if(n==6){snprintf(err,cap,"%s",N_("Too many lines"));return false;}f[n++]=p;char *end=strchr(p,'\n');if(!end)break;*end=0;p=end+1;}while(p);
  memset(r,0,sizeof(*r));
  const char *why=NULL;
- if(n!=(id==33?4:3))why="Check the number of fields";
- else if(!*f[0])why=id==31?"Enter a task title":id==32?"Enter an item name":"Enter a purchase name";
- else if(!store(r->name,sizeof(r->name),f[0]))why="Shorten the name to 55 bytes";
+ if(n!=(id==33?4:3))why=N_("Check the number of fields");
+ else if(!*f[0])why=id==31?N_("Enter a task title"):id==32?N_("Enter an item name"):N_("Enter a purchase name");
+ else if(!store(r->name,sizeof(r->name),f[0]))why=N_("Shorten the name to 55 bytes");
  else if(id==31){
-     if(!integer(f[1],&r->a) || r->a<1 || r->a>3)why="Choose priority 1, 2 or 3";
-     else if(*f[2] && strcmp(f[2],"-") && org_day(f[2])<0)why="Use a valid date as YYYY-MM-DD";
-     else if(!store(r->detail,sizeof(r->detail),f[2]))why="Due date is too long";
+     if(!integer(f[1],&r->a) || r->a<1 || r->a>3)why=N_("Choose priority 1, 2 or 3");
+     else if(*f[2] && strcmp(f[2],"-") && org_day(f[2])<0)why=N_("Use a valid date as YYYY-MM-DD");
+     else if(!store(r->detail,sizeof(r->detail),f[2]))why=N_("Due date is too long");
  }else if(id==32 || id==33){
-     if(!*f[1])why=id==32?"Enter a kit name":"Enter a category";
-     else if(!store(r->group,sizeof(r->group),f[1]))why="Shorten the group to 39 bytes";
-     else if(id==32 && (!integer(f[2],&r->a) || !r->a))why="Enter a positive whole quantity";
+     if(!*f[1])why=id==32?N_("Enter a kit name"):N_("Enter a category");
+     else if(!store(r->group,sizeof(r->group),f[1]))why=N_("Shorten the group to 39 bytes");
+     else if(id==32 && (!integer(f[2],&r->a) || !r->a))why=N_("Enter a positive whole quantity");
      else if(id==33){
-         if(strlen(f[2])!=3)why="Use a 3-letter currency such as USD";
+         if(strlen(f[2])!=3)why=N_("Use a 3-letter currency such as USD");
          else for(int i=0;i<3;i++){
              unsigned char c=(unsigned char)f[2][i];
-             if(!((c>='a' && c<='z') || (c>='A' && c<='Z')))why="Currency uses letters A to Z";
+             if(!((c>='a' && c<='z') || (c>='A' && c<='Z')))why=N_("Currency uses letters A to Z");
              r->extra[i]=(char)toupper(c);
          }
-         if(!why && !org_decimal(f[3],&r->a))why="Use an amount such as 12.50";
+         if(!why && !org_decimal(f[3],&r->a))why=N_("Use an amount such as 12.50");
      }
- }else why="Unknown record type";
+ }else why=N_("Unknown record type");
  bool ok=why==NULL;
  if(why)snprintf(err,cap,"%s",why);
  return ok;

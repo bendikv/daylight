@@ -1,4 +1,5 @@
 #include "programs.h"
+#include "lang.h"
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
@@ -77,11 +78,11 @@ bool calculators_run(unsigned id,unsigned action,program_data_t *d)
         if(sscanf(s,"%lf %31s %31s %c",&x,a,b,&extra)!=3 || !isfinite(x))break;
         const unit_t *from=unit(a),*to=unit(b); if(!from || !to || from->dim!=to->dim)break;
         double result=(x*from->scale+from->offset-to->offset)/to->scale;
-        if(!isfinite(result))return respond(d,"Out of range");
+        if(!isfinite(result))return respond(d,"%s",tr("Out of range"));
         return respond(d,"%.10g %s",result,to->name);
     }
     }
-    return respond(d,"Check the input format and values.");
+    return respond(d,"%s",tr("Check the input format and values."));
 }
 bool calculators_selftest(char *out,size_t size)
 {
@@ -105,13 +106,13 @@ const char *calculator_unit_name(size_t index)
 const char *calculator_unit_fullname(size_t index)
 {
     static const char *const labels[]={
-        "Millimeters","Centimeters","Meters","Kilometers","Inches","Feet","Miles",
-        "Grams","Kilograms","Pounds","Ounces","Celsius","Fahrenheit","Kelvin",
-        "Milliliters","Liters","Square meters","Square feet","Hectares",
-        "Meters/second","Kilometers/hour","Miles/hour"
+        N_("Millimeters"),N_("Centimeters"),N_("Meters"),N_("Kilometers"),N_("Inches"),N_("Feet"),N_("Miles"),
+        N_("Grams"),N_("Kilograms"),N_("Pounds"),N_("Ounces"),N_("Celsius"),N_("Fahrenheit"),N_("Kelvin"),
+        N_("Milliliters"),N_("Liters"),N_("Square meters"),N_("Square feet"),N_("Hectares"),
+        N_("Meters/second"),N_("Kilometers/hour"),N_("Miles/hour")
     };
     _Static_assert(sizeof(labels)/sizeof(labels[0])==sizeof(units)/sizeof(units[0]),"Each unit needs a label");
-    return index<calculator_unit_count()?labels[index]:"";
+    return index<calculator_unit_count()?tr(labels[index]):"";
 }
 int calculator_unit_family(size_t index)
 {

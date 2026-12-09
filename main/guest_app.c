@@ -1,4 +1,5 @@
 #include "guest_app.h"
+#include "lang.h"
 #include "kit.h"
 #include "apps.h"
 #include "guest_identity.h"
@@ -39,7 +40,7 @@ typedef struct { op_t op; unsigned page, index, session; selection_t target; } j
 typedef struct {
     unsigned count, page, selected, gen, revision;
     bool more, running, review;
-    char msg[100];
+    char msg[160];
     package_t entries[PAGE_SIZE];
     guest_view_t vm;
 } state_t;
@@ -141,10 +142,7 @@ static bool inspect(const char *base,const char *id,package_t *p)
 }
 static bool contains_text(const char *text,const char *query)
 {
-    size_t n=strlen(query);
-    if(!n)return true;
-    for(;*text;text++)if(!strncasecmp(text,query,n))return true;
-    return false;
+    return lang_contains(text,query);
 }
 size_t guest_search(const char *query,char titles[][49],char ids[][64],size_t limit)
 {
@@ -195,11 +193,11 @@ static bool read_verified_module(const char *base,const package_t *p,uint8_t **m
     char path[200],hash[65]; unsigned char digest[32];uint8_t *bytes=NULL;
     snprintf(path,sizeof(path),"%s/%s/main.wasm",base,p->id);
     if(!read_file(path,1024*1024,&bytes,size) || mbedtls_sha256(bytes,*size,digest,0)) {
-        snprintf(error,capacity,"Cannot read app on this card.");free(bytes);return false;
+        snprintf(error,capacity,"%s",N_("Cannot read app on this card."));free(bytes);return false;
     }
     for(unsigned i=0;i<32;i++) snprintf(hash+2*i,3,"%02x",digest[i]);
     if(strcmp(hash,p->hash)) {
-        snprintf(error,capacity,"App checksum changed");free(bytes);return false;
+        snprintf(error,capacity,"%s",N_("App checksum changed"));free(bytes);return false;
     }
     *module=bytes;return true;
 }
@@ -213,9 +211,9 @@ static bool load_app(const char *base,const package_t *p,guest_view_t *view)
 }
 static bool inspect_pin(const selection_t *pin,package_t *app,char *error,size_t capacity)
 {
-    if(!pin->id[0]){snprintf(error,capacity,"Invalid shortcut. Pin the app again.");return false;}
-    if(!inspect(APP_DIR,pin->id,app)){snprintf(error,capacity,"App missing or invalid on this card.");return false;}
-    if(strcmp(pin->hash,app->hash)){snprintf(error,capacity,"App changed. Pin the new version.");return false;}
+    if(!pin->id[0]){snprintf(error,capacity,"%s",N_("Invalid shortcut. Pin the app again."));return false;}
+    if(!inspect(APP_DIR,pin->id,app)){snprintf(error,capacity,"%s",N_("App missing or invalid on this card."));return false;}
+    if(strcmp(pin->hash,app->hash)){snprintf(error,capacity,"%s",N_("App changed. Pin the new version."));return false;}
     uint8_t *module=NULL;size_t bytes;
     bool ok=read_verified_module(APP_DIR,app,&module,&bytes,error,capacity);
     free(module);return ok;
@@ -246,7 +244,7 @@ static void discover(state_t *s)
 {
     s->count=0; s->more=false;
     DIR *dir=opendir(APP_DIR);
-    if (!dir) {snprintf(s->msg,sizeof(s->msg),"Copy apps to /DAYLIGHT/APPS");return;}
+    if (!dir) {snprintf(s->msg,sizeof(s->msg),"%s",N_("Copy apps to /DAYLIGHT/APPS"));return;}
     struct dirent *e; unsigned n=0,invalid=0;
     while((e=readdir(dir))) {
         if(e->d_name[0]=='.') continue;
@@ -257,9 +255,9 @@ static void discover(state_t *s)
         s->entries[s->count++]=p;
     }
     closedir(dir);
-    if(!s->count && !invalid)snprintf(s->msg,sizeof(s->msg),"Copy packages to /DAYLIGHT/APPS");
-    else if(invalid)snprintf(s->msg,sizeof(s->msg),"%u on this page / %u unsupported",s->count,invalid);
-    else snprintf(s->msg,sizeof(s->msg),"Page %u / %u app%s",s->page+1,s->count,s->count==1?"":"s");
+    if(!s->count && !invalid)snprintf(s->msg,sizeof(s->msg),"%s",N_("Copy packages to /DAYLIGHT/APPS"));
+    else if(invalid)snprintf(s->msg,sizeof(s->msg),tr("%u on this page / %u unsupported"),s->count,invalid);
+    else snprintf(s->msg,sizeof(s->msg),tr_n(s->count,"Page %u / %u app","Page %u / %u apps"),s->page+1,s->count);
 }
 static void *work(void *arg)
 {
@@ -271,7 +269,7 @@ static void *work(void *arg)
             sd_info_t sd;sd_card_status(&sd);
             if(sd.state==SD_MOUNTED && sd.generation==worker_state.gen)continue;
             stop_vm();worker_state.running=false;worker_state.review=false;worker_state.count=0;
-            snprintf(worker_state.msg,sizeof(worker_state.msg),"Card changed. Tap Refresh.");
+            snprintf(worker_state.msg,sizeof(worker_state.msg),"%s",N_("Card changed. Tap Refresh."));
             portENTER_CRITICAL(&lock);
             worker_state.revision=ui_state.revision+1;ui_state=worker_state;
             portEXIT_CRITICAL(&lock);
@@ -301,7 +299,7 @@ static void *work(void *arg)
             if(job.op==DISCOVER) {s->gen=sd.generation;s->page=job.page;}
             if(!sd_card_acquire(s->gen,250)) {
                 s->running=false;s->review=false;s->count=0;stop_vm();
-                snprintf(s->msg,sizeof(s->msg),"%s",job.target.pinned?"Insert the SD card for this app.":"Card unavailable. Tap Refresh.");
+                snprintf(s->msg,sizeof(s->msg),"%s",job.target.pinned?N_("Insert the SD card for this app."):N_("Card unavailable. Tap Refresh."));
             } else {
                 if(job.op==DISCOVER){
                     if(job.target.pinned){
@@ -312,7 +310,7 @@ static void *work(void *arg)
                     else if(job.target.generation==s->gen && inspect(APP_DIR,job.target.id,&s->entries[0]) &&
                             !strcmp(s->entries[0].hash,job.target.hash)){
                         s->selected=0;s->count=1;s->review=true;
-                    }else snprintf(s->msg,sizeof(s->msg),"Search result changed. Browse again.");
+                    }else snprintf(s->msg,sizeof(s->msg),"%s",N_("Search result changed. Browse again."));
                 }
                 else if(job.op==REVIEW && job.index<s->count) {
                     s->selected=job.index;s->review=true;
@@ -323,7 +321,7 @@ static void *work(void *arg)
                     bool unchanged=inspect(APP_DIR,chosen->id,&latest) && !strcmp(latest.hash,chosen->hash) &&
                         !strcmp(latest.title,chosen->title) && latest.pages==chosen->pages;
                     if(unchanged)s->running=load_app(APP_DIR,chosen,&s->vm);
-                    else{stop_vm();s->running=false;snprintf(s->vm.error,sizeof(s->vm.error),"Package changed. Reopen to review.");}
+                    else{stop_vm();s->running=false;snprintf(s->vm.error,sizeof(s->vm.error),"%s",N_("Package changed. Reopen to review."));}
                     if(s->running){
                         portENTER_CRITICAL(&lock);
                         strcpy(last_run.id,chosen->id);strcpy(last_run.hash,chosen->hash);last_run.generation=s->gen;
@@ -422,34 +420,34 @@ static void draw(lv_timer_t *timer)
         lv_obj_t *card=panel(4,92);
         label(card,12,4,281,entry->title,&day_pixel_body);
         label(card,12,32,281,entry->id,&day_pixel_small);
-        label(card,12,51,281,"Unsigned app / No system permissions",&day_pixel_small);
+        label(card,12,51,281,tr("Unsigned app / No system permissions"),&day_pixel_small);
         char fingerprint[40];snprintf(fingerprint,sizeof(fingerprint),"SHA-256   %.16s...",entry->hash);
         label(card,12,70,281,fingerprint,&day_pixel_small);
 #if DAYLIGHT_STAGE >= 4
-        button(7,102,306,"Pin to Home",13,false);
+        button(7,102,306,tr("Pin to Home"),13,false);
 #endif
-        button(7,152,148,"Cancel",20+snapshot.page,false);
-        button(161,152,152,"Run once",10,true);
+        button(7,152,148,tr("Cancel"),20+snapshot.page,false);
+        button(161,152,152,tr("Run once"),10,true);
     }else if(snapshot.running){
         lv_obj_t *card=panel(4,120);
         label(card,12,9,281,entry->title,&day_pixel_body);
         guest_number=label(card,12,48,281,number,&day_pixel_clock);
         strcpy(rendered_id,entry->id);strcpy(rendered_button,snapshot.vm.button);rendered_gen=snapshot.gen;
-        button(7,140,119,"Close app",20+snapshot.page,false);
+        button(7,140,119,tr("Close app"),20+snapshot.page,false);
         if(snapshot.vm.button[0])button(133,140,180,snapshot.vm.button,11,true);
     }else{
         portENTER_CRITICAL(&lock);
         bool recent=last_run.id[0] && last_run.generation==snapshot.gen;
         portEXIT_CRITICAL(&lock);
-        button(216,3,97,"Refresh",20+snapshot.page,false);
-        if(recent)button(7,3,201,"Reopen last app",12,true);
-        else label(content,9,11,198,snapshot.count?"On this card":"App packages",&day_pixel_body);
-        label(content,9,57,302,snapshot.msg,&day_pixel_small);
+        button(216,3,97,tr("Refresh"),20+snapshot.page,false);
+        if(recent)button(7,3,201,tr("Reopen last app"),12,true);
+        else label(content,9,11,198,snapshot.count?tr("On this card"):tr("App packages"),&day_pixel_body);
+        label(content,9,57,302,tr(snapshot.msg),&day_pixel_small);
         int y=82;
         for(unsigned i=0;i<snapshot.count;i++,y+=47)
             button(7,y,306,snapshot.entries[i].title,i,i==0);
-        if(snapshot.page){button(7,y,149,"Previous",19+snapshot.page,false);}
-        if(snapshot.more)button(163,y,150,"Next",21+snapshot.page,false);
+        if(snapshot.page){button(7,y,149,tr("Previous"),19+snapshot.page,false);}
+        if(snapshot.more)button(163,y,150,tr("Next"),21+snapshot.page,false);
     }
 }
 bool guest_app_back(void)
@@ -465,10 +463,10 @@ bool guest_app_back(void)
 void guest_app_open(lv_obj_t *parent)
 {
     content=parent;lv_obj_add_flag(content,LV_OBJ_FLAG_SCROLLABLE);lv_obj_set_scroll_dir(content,LV_DIR_VER);
-    if(!init()) {label(content,9,24,300,"App service unavailable",&day_pixel_body);return;}
+    if(!init()) {label(content,9,24,300,tr("App service unavailable"),&day_pixel_body);return;}
     portENTER_CRITICAL(&lock);session++; portEXIT_CRITICAL(&lock);
     painted=ui_state.revision;
-    guest_number=NULL;label(content,9,24,300,"Reading app library...",&day_pixel_body);
+    guest_number=NULL;label(content,9,24,300,tr("Reading app library..."),&day_pixel_body);
     job_t j={.op=DISCOVER,.session=session};
     portENTER_CRITICAL(&lock);j.target=pending_selection;memset(&pending_selection,0,sizeof(pending_selection));portEXIT_CRITICAL(&lock);
     xQueueSend(jobs,&j,0);refresh=lv_timer_create(draw,150,NULL);

@@ -1,4 +1,5 @@
 #include "guest_vm.h"
+#include "lang.h"
 #include "wasm_export.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -136,7 +137,7 @@ static bool call(wasm_function_inst_t f,unsigned argc,uint32_t *args)
     bool ok=wasm_runtime_call_wasm(env,f,argc,args);
     last_call_us=esp_timer_get_time()-began;
     if(ok)return true;
-    snprintf(view.error,sizeof(view.error),"%.90s", wasm_runtime_get_exception(instance) ?: "App stopped");
+    snprintf(view.error,sizeof(view.error),"%.90s", wasm_runtime_get_exception(instance) ?: N_("App stopped"));
     return false;
 }
 void guest_vm_close(void)
@@ -154,7 +155,7 @@ bool guest_vm_open(uint8_t *data,size_t len,unsigned pages,guest_view_t *out)
     guest_vm_close();
     view=(guest_view_t){0};
     if(!guest_profile(data,len,pages)) {
-        snprintf(view.error,sizeof(view.error),"Unsupported or invalid Daylight ABI 1 module"); goto finish;
+        snprintf(view.error,sizeof(view.error),"%s",N_("Unsupported or invalid Daylight ABI 1 module")); goto finish;
     }
     const size_t pool_size=1536*1024;
     pool=heap_caps_malloc(pool_size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
@@ -164,17 +165,17 @@ bool guest_vm_open(uint8_t *data,size_t len,unsigned pages,guest_view_t *out)
     cfg.mem_alloc_option.pool.heap_size=pool_size;
     cfg.native_module_name="daylight_v1"; cfg.native_symbols=imports; cfg.n_native_symbols=2;
     if(!pool || !wasm_runtime_full_init(&cfg)) {
-        free(pool); pool=NULL; snprintf(view.error,sizeof(view.error),"Runtime memory unavailable"); goto finish;
+        free(pool); pool=NULL; snprintf(view.error,sizeof(view.error),"%s",N_("Runtime memory unavailable")); goto finish;
     }
     module=wasm_runtime_load(data,len,view.error,sizeof(view.error));
     if(!module) goto finish;
-    if(!linked_imports()){snprintf(view.error,sizeof(view.error),"Unsupported app import type");goto finish;}
+    if(!linked_imports()){snprintf(view.error,sizeof(view.error),"%s",N_("Unsupported app import type"));goto finish;}
     instance=wasm_runtime_instantiate(module,8192,0,view.error,sizeof(view.error));
     if(!instance) goto finish;
     env=wasm_runtime_create_exec_env(instance,8192);
     start=function("dl_start",0); event=function("dl_event",2); stop=function("dl_stop",0);
     if(!env || !start || !event || !stop) {
-        snprintf(view.error,sizeof(view.error),"Missing Daylight ABI function"); goto finish;
+        snprintf(view.error,sizeof(view.error),"%s",N_("Missing Daylight ABI function")); goto finish;
     }
     live=call(start,0,NULL);
 finish:

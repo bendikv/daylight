@@ -1,4 +1,5 @@
 #include "files_app.h"
+#include "lang.h"
 #include "toast.h"
 #include "worker.h"
 #include "events.h"
@@ -106,7 +107,7 @@ static card_t read_card(void)
     pthread_once(&host_once,init_host);
     v.mounted=atomic_load(&host_mounted); v.identified=v.mounted;
     v.generation=atomic_load(&host_generation); v.serial=1;
-    snprintf(v.detail,sizeof(v.detail),"Simulator card / %s",v.mounted?"mounted":"ejected");
+    snprintf(v.detail,sizeof(v.detail),"%s",v.mounted?N_("Simulator card / mounted"):N_("Simulator card / ejected"));
 #endif
     return v;
 }
@@ -145,7 +146,7 @@ static void execute(work_t *w)
 {
     files_job_t *j=&w->job; files_result_t *r=&w->result;
     bool uses_sd=j->volume==1 || ((j->op==FS_MOVE || j->op==FS_COPY) && j->destination==1);
-    if (was_canceled(w)) { snprintf(r->message,sizeof(r->message),"Canceled"); return; }
+    if (was_canceled(w)) { snprintf(r->message,sizeof(r->message),"%s",tr("Canceled")); return; }
     if (j->op==FS_SD_MOUNT || j->op==FS_SD_EJECT) {
 #ifdef ESP_PLATFORM
         esp_err_t err=j->op==FS_SD_MOUNT ? sd_card_mount() :
@@ -155,13 +156,13 @@ static void execute(work_t *w)
 #else
         if(j->op==FS_SD_MOUNT || j->card_generation==atomic_load(&host_generation)) {
             atomic_store(&host_mounted,j->op==FS_SD_MOUNT);atomic_fetch_add(&host_generation,1);r->ok=true;events_post(EVENT_CARD);
-        } else snprintf(r->message,sizeof(r->message),"Card changed");
+        } else snprintf(r->message,sizeof(r->message),"%s",tr("Card changed"));
 #endif
         return;
     }
     bool uses_internal=j->volume==0 || ((j->op==FS_MOVE || j->op==FS_COPY) && j->destination==0);
     if (uses_internal && !prepare_internal()) {
-        snprintf(r->message,sizeof(r->message),"Internal volume unavailable"); return;
+        snprintf(r->message,sizeof(r->message),"%s",tr("Internal volume unavailable")); return;
     }
     if (uses_sd) {
 #ifdef ESP_PLATFORM
@@ -169,7 +170,7 @@ static void execute(work_t *w)
 #else
         card_t card=read_card(); if (!card.mounted || card.generation!=j->card_generation) {
 #endif
-            snprintf(r->message,sizeof(r->message),"Card changed, removed or busy"); return;
+            snprintf(r->message,sizeof(r->message),"%s",tr("Card changed, removed or busy")); return;
         }
     }
     files_store_t env={.roots={roots[0],roots[1]},.canceled=was_canceled,.context=w};
@@ -189,10 +190,10 @@ static void run_worker(void *arg)
 bool files_app_selftest(char *result,size_t capacity)
 {
     if (!result || !capacity) return false;
-    if(atomic_exchange(&exclusive,true)) {snprintf(result,capacity,"Files is busy");return false;}
+    if(atomic_exchange(&exclusive,true)) {snprintf(result,capacity,"%s",tr("Files is busy"));return false;}
     bool ok=prepare_internal();
     if(ok) ok=files_store_selftest(roots[0],result,capacity);
-    else snprintf(result,capacity,"Internal volume unavailable");
+    else snprintf(result,capacity,"%s",tr("Internal volume unavailable"));
     atomic_store(&exclusive,false);return ok;
 }
 
@@ -238,20 +239,20 @@ static void finished(void *job)
     if (op==FS_LIST || op==FS_TRASH_LIST || op==FS_READ) {
         files_result_t **slot=op==FS_READ?&ui.reader:&ui.listing;
         if(!*slot) *slot=malloc(sizeof(**slot));
-        if (!*slot) {notify("Not enough memory",BROWSER);return;}
+        if (!*slot) {notify(tr("Not enough memory"),BROWSER);return;}
         **slot=w->result;ui.page=op==FS_READ?READER:BROWSER;draw();return;
     }
     if(op>=FS_SD_MOUNT) {ui.page=CARD;draw();return;}
     if(op==FS_MOVE || op==FS_COPY) ui.have_clip=false;
-    snprintf(ui.note,sizeof(ui.note),"%s",*w->result.message?w->result.message:"Done");
+    snprintf(ui.note,sizeof(ui.note),"%s",*w->result.message?w->result.message:tr("Done"));
     submit(ui.trash?FS_TRASH_LIST:FS_LIST,ui.path,NULL,NULL,false);
 }
 
 static void submit(files_op_t op,const char *path,const char *to,const files_entry_t *cursor,bool backwards)
 {
-    if(active || atomic_exchange(&exclusive,true)) {notify("Another file job is running",VOLUMES);return;}
+    if(active || atomic_exchange(&exclusive,true)) {notify(tr("Another file job is running"),VOLUMES);return;}
     work_t *w=calloc(1,sizeof(*w));
-    if(!w) {atomic_store(&exclusive,false);notify("Not enough memory",BROWSER);return;}
+    if(!w) {atomic_store(&exclusive,false);notify(tr("Not enough memory"),BROWSER);return;}
     files_job_t *j=&w->job;
     j->op=op; j->volume=j->destination=ui.volume;j->session=ui.session;
     j->card_generation=ui.generation; j->card_serial=ui.card.serial;
@@ -259,7 +260,7 @@ static void submit(files_op_t op,const char *path,const char *to,const files_ent
         j->volume=ui.clip_volume;
         if(ui.clip_volume==1) j->card_generation=ui.clip_generation;
         if(ui.volume==1 && ui.clip_volume==1 && ui.generation!=ui.clip_generation) {
-            free(w);atomic_store(&exclusive,false);notify("Source card changed",BROWSER);return;
+            free(w);atomic_store(&exclusive,false);notify(tr("Source card changed"),BROWSER);return;
         }
     }
     snprintf(j->path,sizeof(j->path),"%s",path?path:"");
@@ -270,7 +271,7 @@ static void submit(files_op_t op,const char *path,const char *to,const files_ent
     atomic_init(&w->cancel,false);
     /* Its owner is never cancelled: a result for a page that has gone is
        dropped in finished(), which also lets the next job start. */
-    if(!worker_submit(&active,w,run_worker,finished)) {free(w);atomic_store(&exclusive,false);notify("Cannot start file job",BROWSER);return;}
+    if(!worker_submit(&active,w,run_worker,finished)) {free(w);atomic_store(&exclusive,false);notify(tr("Cannot start file job"),BROWSER);return;}
     active=w;ui.page=WORKING;draw();
 }
 
@@ -302,23 +303,23 @@ static void buttons(const char *const names[],const command_t ids[],int count)
 
 static const char *sort_name(void)
 {
-    return ui.sort==FILES_SIZE?"Size":ui.sort==FILES_DATE?"Date":"Name";
+    return ui.sort==FILES_SIZE?tr("Size"):ui.sort==FILES_DATE?tr("Date"):tr("Name");
 }
 
 static void browser(void)
 {
-    button(ui.parent,5,2,42,30,"Up",ACT_UP,true);
+    button(ui.parent,5,2,42,30,tr("Up"),ACT_UP,true);
     char title[FILES_PATH+24];
-    snprintf(title,sizeof(title),"%s%s%s",ui.volume?"SD":"Internal",ui.trash?" / Trash":"/",ui.trash?"":ui.path);
+    snprintf(title,sizeof(title),"%s%s%s",ui.volume?"SD":tr("Internal"),ui.trash?tr(" / Trash"):"/",ui.trash?"":ui.path);
     if(strlen(title)>31 && *ui.path) {
         const char *leaf=strrchr(ui.path,'/');
-        if(leaf)snprintf(title,sizeof(title),"%s/.../%s",ui.volume?"SD":"Internal",leaf+1);
+        if(leaf)snprintf(title,sizeof(title),"%s/.../%s",ui.volume?"SD":tr("Internal"),leaf+1);
     }
     label(ui.parent,53,10,125,title,true);
-    button(ui.parent,181,2,64,30,*ui.filter?"Clear":"Find",*ui.filter?ACT_CLEAR_FILTER:ACT_FILTER,true);
+    button(ui.parent,181,2,64,30,*ui.filter?tr("Clear"):tr("Find"),*ui.filter?ACT_CLEAR_FILTER:ACT_FILTER,true);
     if(ui.picked) {
-        if(ui.pick_directory)button(ui.parent,250,2,64,30,"Choose",ACT_CHOOSE,true);
-    } else button(ui.parent,250,2,64,30,"Menu",ACT_MENU,true);
+        if(ui.pick_directory)button(ui.parent,250,2,64,30,tr("Choose"),ACT_CHOOSE,true);
+    } else button(ui.parent,250,2,64,30,tr("Menu"),ACT_MENU,true);
     lv_obj_t *list=pos_box(ui.parent,5,36,309,119,KIT_INK);
     lv_obj_add_flag(list,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_SCROLL_MOMENTUM);
     lv_obj_set_scroll_dir(list,LV_DIR_VER);
@@ -330,20 +331,20 @@ static void browser(void)
             label(list,8,i*39+12,289,s,true);
         else
             button(list,0,i*39,detail?240:301,36,s,ACT_OPEN_ROW+i,true);
-        if(detail) button(list,244,i*39,57,36,"Info",ACT_DETAIL_ROW+i,true);
+        if(detail) button(list,244,i*39,57,36,tr("Info"),ACT_DETAIL_ROW+i,true);
     }
-    if(!ui.listing || !ui.listing->count) label(list,9,12,285,*ui.filter?"No matches":"Empty folder",true);
+    if(!ui.listing || !ui.listing->count) label(list,9,12,285,*ui.filter?tr("No matches"):tr("Empty folder"),true);
     char info[120];
-    if(ui.filter[0])snprintf(info,sizeof(info),"Filter: %.45s  /  Sort: %s",ui.filter,sort_name());
-    else if(ui.picked)snprintf(info,sizeof(info),"%s",ui.pick_directory?"Open a folder, then tap Choose":"Tap a file to select it");
-    else snprintf(info,sizeof(info),"Sort: %s",sort_name());
+    if(ui.filter[0])snprintf(info,sizeof(info),tr("Filter: %.45s  /  Sort: %s"),ui.filter,sort_name());
+    else if(ui.picked)snprintf(info,sizeof(info),"%s",ui.pick_directory?tr("Open a folder, then tap Choose"):tr("Tap a file to select it"));
+    else snprintf(info,sizeof(info),tr("Sort: %s"),sort_name());
     const char *hint=ui.filter[0]?info:ui.note[0]?ui.note:ui.listing && *ui.listing->message?ui.listing->message:info;
     if(*hint) label(ui.parent,8,157,304,hint,true);
-    if(ui.listing && ui.listing->before) button(ui.parent,5,170,63,28,"Prev",ACT_PREV,true);
-    if(ui.listing && ui.listing->after) button(ui.parent,72,170,63,28,"Next",ACT_NEXT,true);
-    button(ui.parent,141,170,78,28,"Drives",ACT_VOLUMES,true);
-    if(ui.picked)button(ui.parent,222,170,92,28,"Cancel",ACT_CANCEL_PICK,true);
-    else button(ui.parent,222,170,92,28,ui.have_clip&&!ui.trash?"Paste":"Refresh",ui.have_clip&&!ui.trash?ACT_PASTE:ACT_REFRESH,true);
+    if(ui.listing && ui.listing->before) button(ui.parent,5,170,63,28,tr("Prev"),ACT_PREV,true);
+    if(ui.listing && ui.listing->after) button(ui.parent,72,170,63,28,tr("Next"),ACT_NEXT,true);
+    button(ui.parent,141,170,78,28,tr("Drives"),ACT_VOLUMES,true);
+    if(ui.picked)button(ui.parent,222,170,92,28,tr("Cancel"),ACT_CANCEL_PICK,true);
+    else button(ui.parent,222,170,92,28,ui.have_clip&&!ui.trash?tr("Paste"):tr("Refresh"),ui.have_clip&&!ui.trash?ACT_PASTE:ACT_REFRESH,true);
 }
 
 static void typed(const char *text,void *context)
@@ -366,58 +367,58 @@ static void draw_page(void)
     switch(ui.page) {
     case VOLUMES: {
         ui.card=read_card();
-        label(ui.parent,8,5,304,ui.picked?(ui.pick_directory?"Choose a folder":"Choose a file"):ui.have_clip?"Choose destination":"Choose storage",false);
-        button(ui.parent,7,39,149,48,"Internal",ACT_INTERNAL,false);
-        button(ui.parent,161,39,151,48,"SD card",ACT_SD,false);
-        label(ui.parent,10,96,143,"Device storage",true);
-        label(ui.parent,164,96,144,ui.card.detail,true);
-        button(ui.parent,7,140,149,42,"SD manager",ACT_CARD,true);
-        if(ui.picked)button(ui.parent,161,140,151,42,"Cancel",ACT_CANCEL_PICK,true);
-        else if(ui.have_clip)button(ui.parent,161,140,151,42,"Clear selection",ACT_CLEAR_CLIP,true);
+        label(ui.parent,8,5,304,ui.picked?(ui.pick_directory?tr("Choose a folder"):tr("Choose a file")):ui.have_clip?tr("Choose destination"):tr("Choose storage"),false);
+        button(ui.parent,7,39,149,48,tr("Internal"),ACT_INTERNAL,false);
+        button(ui.parent,161,39,151,48,tr("SD card"),ACT_SD,false);
+        label(ui.parent,10,96,143,tr("Device storage"),true);
+        label(ui.parent,164,96,144,tr(ui.card.detail),true);
+        button(ui.parent,7,140,149,42,tr("SD manager"),ACT_CARD,true);
+        if(ui.picked)button(ui.parent,161,140,151,42,tr("Cancel"),ACT_CANCEL_PICK,true);
+        else if(ui.have_clip)button(ui.parent,161,140,151,42,tr("Clear selection"),ACT_CLEAR_CLIP,true);
         break;
     }
     case BROWSER: browser();break;
     case MENU: {
-        char heading[80];snprintf(heading,sizeof(heading),"%s / Sort: %s",ui.trash?"Trash":"Folder",sort_name());
+        char heading[80];snprintf(heading,sizeof(heading),tr("%s / Sort: %s"),ui.trash?tr("Trash"):tr("Folder"),sort_name());
         label(ui.parent,10,12,300,heading,false);
-        const char *filter_label=ui.filter[0]?"Clear filter":"Filter";
+        const char *filter_label=ui.filter[0]?tr("Clear filter"):tr("Filter");
         command_t filter_action=ui.filter[0]?ACT_CLEAR_FILTER:ACT_FILTER;
         if(ui.trash) {
-            const char *n[]={"Browse","Sort",filter_label,"Drives"};command_t a[]={ACT_TRASH_VIEW,ACT_SORT,filter_action,ACT_VOLUMES};buttons(n,a,4);
+            const char *n[]={tr("Browse"),tr("Sort"),filter_label,tr("Drives")};command_t a[]={ACT_TRASH_VIEW,ACT_SORT,filter_action,ACT_VOLUMES};buttons(n,a,4);
         } else {
-            const char *n[]={"New folder","New file",filter_label,"Sort","Trash","Drives","Paste as","SD manager","Back"};
+            const char *n[]={tr("New folder"),tr("New file"),filter_label,tr("Sort"),tr("Trash"),tr("Drives"),tr("Paste as"),tr("SD manager"),tr("Back")};
             command_t a[]={ACT_FOLDER,ACT_FILE,filter_action,ACT_SORT,ACT_TRASH_VIEW,ACT_VOLUMES,ACT_PASTE_AS,ACT_CARD,ACT_BACK};
             if(ui.have_clip)buttons(n,a,9);
             else {
-                const char *plain[]={"New folder","New file",filter_label,"Sort","Trash","Drives","SD manager","Back"};
+                const char *plain[]={tr("New folder"),tr("New file"),filter_label,tr("Sort"),tr("Trash"),tr("Drives"),tr("SD manager"),tr("Back")};
                 command_t options[]={ACT_FOLDER,ACT_FILE,filter_action,ACT_SORT,ACT_TRASH_VIEW,ACT_VOLUMES,ACT_CARD,ACT_BACK};
                 buttons(plain,options,8);
             }
         }
-        if(ui.trash)button(ui.parent,215,90,97,40,"Back",ACT_BACK,true);
+        if(ui.trash)button(ui.parent,215,90,97,40,tr("Back"),ACT_BACK,true);
         break;
     }
     case DETAIL: {
         label(ui.parent,8,4,304,ui.entry.label,false);
         char desc[100],date[32]="";time_t when=ui.entry.modified;struct tm local;
         if(localtime_r(&when,&local)) strftime(date,sizeof(date),"  %Y-%m-%d %H:%M",&local);
-        snprintf(desc,sizeof(desc),"%s  %" PRIu64 " bytes%s",ui.entry.folder?"Folder":"File",ui.entry.bytes,date);
+        snprintf(desc,sizeof(desc),tr("%s  %llu bytes%s"),ui.entry.folder?tr("Folder"):tr("File"),(unsigned long long)ui.entry.bytes,date);
         label(ui.parent,8,28,302,desc,true);
         if(ui.trash) {
             if (ui.entry.incomplete) {
-                const char *n[]={"Purge","Back"};command_t a[]={ACT_PURGE,ACT_BACK};buttons(n,a,2);
+                const char *n[]={tr("Purge"),tr("Back")};command_t a[]={ACT_PURGE,ACT_BACK};buttons(n,a,2);
             } else {
-                const char *n[]={"Restore","Purge","Back"};command_t a[]={ACT_RESTORE,ACT_PURGE,ACT_BACK};buttons(n,a,3);
+                const char *n[]={tr("Restore"),tr("Purge"),tr("Back")};command_t a[]={ACT_RESTORE,ACT_PURGE,ACT_BACK};buttons(n,a,3);
             }
         } else {
-            const char *n[]={ui.entry.folder?"Browse":"Open text","Rename","Copy","Move","To trash","Back"};
+            const char *n[]={ui.entry.folder?tr("Browse"):tr("Open text"),tr("Rename"),tr("Copy"),tr("Move"),tr("To trash"),tr("Back")};
             command_t a[]={ACT_READ,ACT_RENAME,ACT_COPY,ACT_MOVE,ACT_DELETE,ACT_BACK};buttons(n,a,6);
         }
         break;
     }
     case SORT_ORDER: {
-        label(ui.parent,8,9,300,"Sort by",false);
-        const char *names[]={"Name","Size","Date"};
+        label(ui.parent,8,9,300,tr("Sort by"),false);
+        const char *names[]={tr("Name"),tr("Size"),tr("Date")};
         for(int i=0;i<3;i++)
             button(ui.parent,7,40+48*i,305,43,names[i],ACT_SORT_NAME+i,i!=(int)ui.sort);
         break;
@@ -425,54 +426,54 @@ static void draw_page(void)
     case CARD: {
         ui.card=read_card();ui.generation=ui.card.generation;
         lv_obj_t *card=pos_box(ui.parent,7,4,305,98,KIT_PANEL);
-        label(card,11,10,280,ui.card.mounted?"CARD ONLINE":"CARD STATUS",true);
-        label(card,11,30,281,ui.card.detail,false);
+        label(card,11,10,280,ui.card.mounted?tr("CARD ONLINE"):tr("CARD STATUS"),true);
+        label(card,11,30,281,tr(ui.card.detail),false);
         if(ui.card.identified && ui.card.bytes){
             uint64_t tenths=ui.card.bytes*10/(1024ULL*1024*1024);
-            char capacity[88];snprintf(capacity,sizeof(capacity),"%" PRIu64 ".%" PRIu64 " GiB capacity",tenths/10,tenths%10);
+            char capacity[88];snprintf(capacity,sizeof(capacity),tr("%llu.%llu GiB capacity"),(unsigned long long)(tenths/10),(unsigned long long)(tenths%10));
             label(card,11,66,278,capacity,true);
         }
         if(ui.card.mounted){
-            button(ui.parent,7,114,148,42,"Browse",ACT_SD,false);
-            button(ui.parent,163,114,149,42,"Eject",ACT_EJECT,true);
-        }else button(ui.parent,7,114,305,42,"Mount",ACT_MOUNT,false);
-        button(ui.parent,7,163,96,33,"Refresh",ACT_CARD,true);
+            button(ui.parent,7,114,148,42,tr("Browse"),ACT_SD,false);
+            button(ui.parent,163,114,149,42,tr("Eject"),ACT_EJECT,true);
+        }else button(ui.parent,7,114,305,42,tr("Mount"),ACT_MOUNT,false);
+        button(ui.parent,7,163,96,33,tr("Refresh"),ACT_CARD,true);
         if(ui.card.mounted && !ui.picked)
-            button(ui.parent,109,163,97,33,"SD Trash",ACT_SD_TRASH,true);
-        button(ui.parent,213,163,99,33,"Drives",ACT_VOLUMES,true);
+            button(ui.parent,109,163,97,33,tr("SD Trash"),ACT_SD_TRASH,true);
+        button(ui.parent,213,163,99,33,tr("Drives"),ACT_VOLUMES,true);
         break;
     }
     case ENTRY: {
-        static const char *headings[]={"New folder","New file","Rename","Filter","Paste as","Edit text"};
+        static const char *headings[]={N_("New folder"),N_("New file"),N_("Rename"),N_("Filter"),N_("Paste as"),N_("Edit text")};
         const char *data=ui.retry_value?ui.retry_value:ui.input==TEXT_CONTENT&&ui.reader?ui.reader->text:
             ui.input==NAME_RENAME?ui.entry.name:ui.input==NAME_FILTER?ui.filter:"";
-        ui.field=keyboard_open(ui.parent,&(keyboard_t){.title=headings[ui.input],.value=data,.accept="Save",
+        ui.field=keyboard_open(ui.parent,&(keyboard_t){.title=tr(headings[ui.input]),.value=data,.accept=tr("Save"),
             .multiline=ui.input==TEXT_CONTENT,.limit=ui.input==TEXT_CONTENT?FILES_TEXT:FILES_PATH-1,
             .kind=ui.input==TEXT_CONTENT?KEYS_SENTENCE:KEYS_TEXT,.done=typed});
         free(ui.retry_value);ui.retry_value=NULL;
         break;
     }
     case READER: {
-        label(ui.parent,8,3,205,ui.entry.label,true);button(ui.parent,241,0,71,29,"Back",ACT_BACK,true);
+        label(ui.parent,8,3,205,ui.entry.label,true);button(ui.parent,241,0,71,29,tr("Back"),ACT_BACK,true);
         lv_obj_t *pane=pos_box(ui.parent,6,33,307,125,KIT_PANEL);lv_obj_add_flag(pane,LV_OBJ_FLAG_SCROLLABLE);lv_obj_set_scroll_dir(pane,LV_DIR_VER);
         lv_obj_t *text=label(pane,5,5,290,ui.reader?ui.reader->text:"",true);lv_label_set_long_mode(text,LV_LABEL_LONG_MODE_WRAP);
-        if(ui.reader && ui.reader->editable) button(ui.parent,7,163,126,33,"Edit text",ACT_EDIT,true);
+        if(ui.reader && ui.reader->editable) button(ui.parent,7,163,126,33,tr("Edit text"),ACT_EDIT,true);
         else if(ui.reader) label(ui.parent,8,165,300,ui.reader->message,true);
         break;
     }
     case CONFIRM:
-        label(ui.parent,9,18,304,ui.confirm==FS_SD_EJECT?"Eject SD card?":ui.confirm==FS_PURGE?"Permanently delete?":"Move to Trash?",false);
+        label(ui.parent,9,18,304,ui.confirm==FS_SD_EJECT?tr("Eject SD card?"):ui.confirm==FS_PURGE?tr("Permanently delete?"):tr("Move to Trash?"),false);
         if(ui.confirm!=FS_SD_EJECT) label(ui.parent,9,60,301,ui.entry.label,true);
-        button(ui.parent,8,116,145,46,"Cancel",ACT_BACK,true);
-        button(ui.parent,159,116,151,46,ui.confirm==FS_PURGE?"Delete":ui.confirm==FS_SD_EJECT?"Eject":"Trash",ACT_CONFIRM,false);break;
+        button(ui.parent,8,116,145,46,tr("Cancel"),ACT_BACK,true);
+        button(ui.parent,159,116,151,46,ui.confirm==FS_PURGE?tr("Delete"):ui.confirm==FS_SD_EJECT?tr("Eject"):tr("Trash"),ACT_CONFIRM,false);break;
     case NOTICE:
-        label(ui.parent,10,15,300,"Files",false);
+        label(ui.parent,10,15,300,tr("Files"),false);
         { lv_obj_t *msg=label(ui.parent,10,54,292,ui.notice,true);lv_label_set_long_mode(msg,LV_LABEL_LONG_MODE_WRAP); }
-        button(ui.parent,10,133,148,42,"Back",ACT_BACK,true);break;
+        button(ui.parent,10,133,148,42,tr("Back"),ACT_BACK,true);break;
     case WORKING:
-        label(ui.parent,10,22,300,"Working...",false);
+        label(ui.parent,10,22,300,tr("Working..."),false);
         if(active && active->job.op<FS_SD_MOUNT)
-            button(ui.parent,8,110,145,45,"Cancel",ACT_CANCEL,true);
+            button(ui.parent,8,110,145,45,tr("Cancel"),ACT_CANCEL,true);
         break;
     }
 }
@@ -494,9 +495,9 @@ static void enter(input_t mode) {ui.input=mode;ui.page=ENTRY;draw();}
 
 static void paste(const char *name)
 {
-    if(!ui.have_clip) {notify("Copy or move an item first",BROWSER);return;}
+    if(!ui.have_clip) {notify(tr("Copy or move an item first"),BROWSER);return;}
     char to[FILES_PATH];
-    if(!files_join(to,sizeof(to),ui.path,name)){notify("Invalid or long destination name",BROWSER);return;}
+    if(!files_join(to,sizeof(to),ui.path,name)){notify(tr("Invalid or long destination name"),BROWSER);return;}
     submit(ui.clip_op,ui.clip,to,NULL,false);
 }
 
@@ -509,7 +510,7 @@ static void action(command_t command)
         ui.entry=ui.listing->entries[idx];
         if(ui.trash) snprintf(ui.selection,sizeof(ui.selection),"%s",ui.entry.name);
         else if(!files_join(ui.selection,sizeof(ui.selection),ui.path,ui.entry.name)) {
-            notify("Path is too long",BROWSER);return;
+            notify(tr("Path is too long"),BROWSER);return;
         }
         if(!details && !ui.trash && ui.entry.folder) {
             strcpy(ui.path,ui.selection);browse(true);
@@ -558,7 +559,7 @@ static void action(command_t command)
     case ACT_MENU:ui.page=MENU;draw();break;
     case ACT_FOLDER:enter(NAME_FOLDER);break;
     case ACT_FILE:enter(NAME_FILE);break;
-    case ACT_PASTE_AS:if(ui.have_clip)enter(NAME_PASTE);else notify("Copy or move an item first",BROWSER);break;
+    case ACT_PASTE_AS:if(ui.have_clip)enter(NAME_PASTE);else notify(tr("Copy or move an item first"),BROWSER);break;
     case ACT_FILTER:enter(NAME_FILTER);break;
     case ACT_CLEAR_FILTER:ui.filter[0]=ui.note[0]=0;browse(false);break;
     case ACT_RENAME:enter(NAME_RENAME);break;
@@ -567,11 +568,11 @@ static void action(command_t command)
     case ACT_SORT:ui.page=SORT_ORDER;draw();break;
     case ACT_SORT_NAME:case ACT_SORT_SIZE:case ACT_SORT_DATE:
         ui.sort=(files_sort_t)(command-ACT_SORT_NAME);
-        snprintf(ui.note,sizeof(ui.note),"Sorted by %s",ui.sort==FILES_NAME?"name":ui.sort==FILES_SIZE?"size":"date");browse(false);break;
+        snprintf(ui.note,sizeof(ui.note),"%s",ui.sort==FILES_NAME?tr("Sorted by name"):ui.sort==FILES_SIZE?tr("Sorted by size"):tr("Sorted by date"));browse(false);break;
     case ACT_COPY:case ACT_MOVE:
         ui.have_clip=true;ui.clip_op=command==ACT_COPY?FS_COPY:FS_MOVE;
         ui.clip_volume=ui.volume;ui.clip_generation=ui.generation;strcpy(ui.clip,ui.selection);
-        snprintf(ui.note,sizeof(ui.note),"Choose a folder or Drives, then Paste");ui.page=BROWSER;draw();break;
+        snprintf(ui.note,sizeof(ui.note),"%s",tr("Choose a folder or Drives, then Paste"));ui.page=BROWSER;draw();break;
     case ACT_PASTE:{const char *n=strrchr(ui.clip,'/');paste(n?n+1:ui.clip);break;}
     case ACT_RESTORE:submit(FS_RESTORE,ui.selection,NULL,NULL,false);break;
     case ACT_PURGE:case ACT_DELETE:
@@ -585,15 +586,15 @@ static void action(command_t command)
     case ACT_INPUT_SAVE:{
         const char *s=ui.field?lv_textarea_get_text(ui.field):"";
         if(ui.input==TEXT_CONTENT) {
-            if(strlen(s)>FILES_TEXT){notify("Edited text exceeds byte limit",READER);break;}
+            if(strlen(s)>FILES_TEXT){notify(tr("Edited text exceeds byte limit"),READER);break;}
             submit(FS_SAVE,ui.selection,NULL,NULL,false);break;
         }
         if(ui.input==NAME_FILTER) {
-            if(strlen(s)>=sizeof(ui.filter)){keyboard_message("Use up to 47 bytes for the filter");break;}
+            if(strlen(s)>=sizeof(ui.filter)){keyboard_message(tr("Use up to 47 bytes for the filter"));break;}
             strcpy(ui.filter,s);browse(false);break;
         }
         if(ui.input==NAME_PASTE) {paste(s);break;}
-        if(!files_join(path,sizeof(path),ui.path,s)){keyboard_message("Use a short name without / or special characters");break;}
+        if(!files_join(path,sizeof(path),ui.path,s)){keyboard_message(tr("Use a short name without / or special characters"));break;}
         if(ui.input==NAME_RENAME)submit(FS_RENAME,ui.selection,path,NULL,false);
         else submit(ui.input==NAME_FOLDER?FS_MKDIR:FS_CREATE,path,NULL,NULL,false);
         break;

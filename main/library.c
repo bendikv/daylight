@@ -1,4 +1,5 @@
 #include "library.h"
+#include "lang.h"
 #include "settings.h"
 #include "kit.h"
 #include "app_icons.h"
@@ -8,48 +9,49 @@
 #include <stdint.h>
 
 static const char *const names[101] = {
-    [0] = "Library",
-    [1] = "Daylight Home",
-    [2] = "Settings",
-    [3] = "App Finder",
-    [5] = "Power Monitor",
-    [6] = "Resource Monitor",
-    [11] = "Clock",
-    [12] = "Daily Alarm",
-    [13] = "Focus Timer",
-    [14] = "Stopwatch",
-    [15] = "Multi-Timer",
-    [21] = "Files",
-    [22] = "SD Manager",
-    [23] = "SD App Library",
-    [24] = "Text Editor",
-    [27] = "File Integrity",
-    [30] = "Book Reader",
-    [31] = "Tasks",
-    [32] = "Packing Lists",
-    [33] = "Expenses",
-    [41] = "Calculator",
-    [42] = "Unit Converter",
-    [51] = "Voice Notes",
-    [52] = "Audio Player",
-    [53] = "Metronome",
-    [58] = "Image Viewer",
-    [59] = "Pixel Paint",
-    [71] = "Wi-Fi Manager",
-    [72] = "Connection Check",
-    [73] = "Bluetooth",
-    [76] = "File Transfer",
-    [80] = "Clock Sync",
+    [0] = N_("Library"),
+    [1] = N_("Daylight Home"),
+    [2] = N_("Settings"),
+    [3] = N_("App Finder"),
+    [5] = N_("Power Monitor"),
+    [6] = N_("Resource Monitor"),
+    [11] = N_("Clock"),
+    [12] = N_("Daily Alarm"),
+    [13] = N_("Focus Timer"),
+    [14] = N_("Stopwatch"),
+    [15] = N_("Multi-Timer"),
+    [21] = N_("Files"),
+    [22] = N_("SD Manager"),
+    [23] = N_("SD App Library"),
+    [24] = N_("Text Editor"),
+    [27] = N_("File Integrity"),
+    [30] = N_("Book Reader"),
+    [31] = N_("Tasks"),
+    [32] = N_("Packing Lists"),
+    [33] = N_("Expenses"),
+    [41] = N_("Calculator"),
+    [42] = N_("Unit Converter"),
+    [51] = N_("Voice Notes"),
+    [52] = N_("Audio Player"),
+    [53] = N_("Metronome"),
+    [58] = N_("Image Viewer"),
+    [59] = N_("Pixel Paint"),
+    [71] = N_("Wi-Fi Manager"),
+    [72] = N_("Connection Check"),
+    [73] = N_("Bluetooth"),
+    [76] = N_("File Transfer"),
+    [80] = N_("Clock Sync"),
 };
 static const char *const groups[] = {
-    "System", "Time and focus", "Files and storage", "Organizer", "Calculators",
-    "Sound and media", "Field instruments", "Network", "Reference", "Workshop"
+    N_("System"), N_("Time and focus"), N_("Files and storage"), N_("Organizer"), N_("Calculators"),
+    N_("Sound and media"), N_("Field instruments"), N_("Network"), N_("Reference"), N_("Workshop")
 };
 static int category = -1;
 static lv_obj_t *panel;
 static void (*launch_app)(uint8_t);
-const char *library_name(unsigned id) { return id <= 100 && names[id] ? names[id] : ""; }
-const char *library_group(unsigned id) { return id && id<=100 ? groups[(id-1)/10] : ""; }
+const char *library_name(unsigned id) { return id <= 100 && names[id] ? tr(names[id]) : ""; }
+const char *library_name_english(unsigned id) { return id <= 100 && names[id] ? names[id] : ""; }
+const char *library_group(unsigned id) { return id && id<=100 ? tr(groups[(id-1)/10]) : ""; }
 bool library_available(unsigned id)
 {
     switch (id) {
@@ -94,9 +96,9 @@ static void draw(void)
         for (int id = group*10 + 1; id <= group*10+10; id++) {
             if (!library_available(id)) continue;
             present = true;
-            if (category == group) row(index++, names[id], id);
+            if (category == group) row(index++, tr(names[id]), id);
         }
-        if (present && category == -1) row(index++, groups[group], -(group + 1));
+        if (present && category == -1) row(index++, tr(groups[group]), -(group + 1));
     }
     kit_end(panel);
     lv_obj_scroll_to_y(panel, 0, LV_ANIM_OFF);

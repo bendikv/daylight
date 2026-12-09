@@ -1,4 +1,5 @@
 #include "update.h"
+#include "lang.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -48,17 +49,17 @@ bool update_begin(size_t size, char *why, size_t capacity)
     const esp_partition_t *running = esp_ota_get_running_partition();
     target = esp_ota_get_next_update_partition(NULL);
     if (!target || target == running) {
-        snprintf(why, capacity, "This device has one copy of the firmware: install over USB once to make room for updates");
+        snprintf(why, capacity, tr("This device has one copy of the firmware: install over USB once to make room for updates"));
         return false;
     }
     if (size < 64 * 1024 || size > target->size) {
-        snprintf(why, capacity, "The update is %lu bytes; the room for it is %lu", (unsigned long)size, (unsigned long)target->size);
+        snprintf(why, capacity, tr("The update is %lu bytes; the room for it is %lu"), (unsigned long)size, (unsigned long)target->size);
         return false;
     }
     /* The flash is erased as the bytes arrive, not all at once before them. */
     esp_err_t error = esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &handle);
     if (error != ESP_OK) {
-        snprintf(why, capacity, "The flash refused: %s", esp_err_to_name(error));
+        snprintf(why, capacity, tr("The flash refused: %s"), esp_err_to_name(error));
         return false;
     }
     expected = size;
@@ -86,11 +87,11 @@ static bool acceptable(const esp_partition_t *part, char *why, size_t capacity)
 {
     esp_app_desc_t theirs;
     if (esp_ota_get_partition_description(part, &theirs) != ESP_OK) {
-        snprintf(why, capacity, "No firmware there");
+        snprintf(why, capacity, tr("No firmware there"));
         return false;
     }
     if (strcmp(theirs.project_name, esp_app_get_description()->project_name)) {
-        snprintf(why, capacity, "That is firmware for something else (%.20s)", theirs.project_name);
+        snprintf(why, capacity, tr("That is firmware for something else (%.20s)"), theirs.project_name);
         return false;
     }
     return true;
@@ -99,7 +100,7 @@ static bool acceptable(const esp_partition_t *part, char *why, size_t capacity)
 bool update_finish(char *why, size_t capacity)
 {
     if (!receiving || received != expected) {
-        snprintf(why, capacity, "The update is incomplete: %lu of %lu bytes", (unsigned long)received, (unsigned long)expected);
+        snprintf(why, capacity, tr("The update is incomplete: %lu of %lu bytes"), (unsigned long)received, (unsigned long)expected);
         update_abort();
         return false;
     }
@@ -107,13 +108,13 @@ bool update_finish(char *why, size_t capacity)
     /* Checks the image from end to end against the hash it carries. */
     esp_err_t error = esp_ota_end(handle);
     if (error != ESP_OK) {
-        snprintf(why, capacity, "The update is damaged: %s", esp_err_to_name(error));
+        snprintf(why, capacity, tr("The update is damaged: %s"), esp_err_to_name(error));
         return false;
     }
     if (!acceptable(target, why, capacity)) return false;
     error = esp_ota_set_boot_partition(target);
     if (error != ESP_OK) {
-        snprintf(why, capacity, "The update could not be chosen: %s", esp_err_to_name(error));
+        snprintf(why, capacity, tr("The update could not be chosen: %s"), esp_err_to_name(error));
         return false;
     }
     esp_app_desc_t theirs;
@@ -127,19 +128,19 @@ bool update_back(char *why, size_t capacity)
     const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_partition_t *other = esp_ota_get_next_update_partition(NULL);
     if (!other || other == running) {
-        snprintf(why, capacity, "This device has one copy of the firmware");
+        snprintf(why, capacity, tr("This device has one copy of the firmware"));
         return false;
     }
     if (!acceptable(other, why, capacity)) return false;
     esp_ota_img_states_t state;
     if (esp_ota_get_state_partition(other, &state) == ESP_OK && (state == ESP_OTA_IMG_INVALID || state == ESP_OTA_IMG_ABORTED)) {
-        snprintf(why, capacity, "The other copy failed its trial");
+        snprintf(why, capacity, tr("The other copy failed its trial"));
         return false;
     }
     /* Reads the whole copy and checks its hash before choosing it. */
     esp_err_t error = esp_ota_set_boot_partition(other);
     if (error != ESP_OK) {
-        snprintf(why, capacity, "The other copy does not pass the check: %s", esp_err_to_name(error));
+        snprintf(why, capacity, tr("The other copy does not pass the check: %s"), esp_err_to_name(error));
         return false;
     }
     esp_app_desc_t theirs;

@@ -1,4 +1,5 @@
 #include "sd_card.h"
+#include "lang.h"
 #include "crashlog.h"
 #include "events.h"
 #include "board.h"
@@ -32,7 +33,7 @@
 static SemaphoreHandle_t bus_lock, volume_lock;
 static i2c_master_dev_handle_t pmic, expander;
 static portMUX_TYPE info_guard = portMUX_INITIALIZER_UNLOCKED;
-static sd_info_t info = {.state=SD_UNKNOWN, .generation=1, .detail="Checking card"};
+static sd_info_t info = {.state=SD_UNKNOWN, .generation=1, .detail=N_("Checking card")};
 static sdmmc_card_t card;
 static sdspi_dev_handle_t slot = -1;
 static BYTE drive = FF_DRV_NOT_USED;
@@ -113,7 +114,7 @@ static esp_err_t sd_command(int handle, sdmmc_command_t *cmd)
     if (err == ESP_OK) err = sdspi_host_do_transaction(handle, cmd);
     if (verify_media && err != ESP_OK && !detected_fault) {
         detected_fault = true;
-        publish(SD_FAULT, "Card I/O failed or media changed", true);
+        publish(SD_FAULT, N_("Card I/O failed or media changed"), true);
     }
     xSemaphoreGiveRecursive(bus_lock);
     return err;
@@ -145,7 +146,7 @@ static const char *boot_signature(const uint8_t *b)
 static void diagnose_volume(char *detail, size_t capacity)
 {
     uint8_t b[512];
-    strlcpy(detail, "Unrecognized filesystem", capacity);
+    strlcpy(detail, N_("Unrecognized filesystem"), capacity);
     if (card.csd.sector_size != sizeof(b) || sdmmc_read_sectors(&card, b, 0, 1) != ESP_OK) return;
     const char *sig = boot_signature(b);
     if (!sig && b[510] == 0x55 && b[511] == 0xaa) {
@@ -159,7 +160,7 @@ static void diagnose_volume(char *detail, size_t capacity)
             break;
         }
     }
-    if (sig) snprintf(detail,capacity,"%s detected; cannot mount",sig);
+    if (sig) snprintf(detail,capacity,tr("%s detected; cannot mount"),sig);
 }
 
 static void detach(void)
@@ -192,14 +193,14 @@ static esp_err_t mount_locked(void)
         detach();
         slot_power(false);
         sd_state_t next = inserted == 0 ? SD_ABSENT : SD_UNKNOWN;
-        publish(next, inserted == 0 ? "No card inserted" : "Card detect unavailable", next != old.state);
+        publish(next, inserted == 0 ? N_("No card inserted") : N_("Card detect unavailable"), next != old.state);
         return ESP_ERR_NOT_FOUND;
     }
     if (old.state == SD_MOUNTED && !detected_fault) return ESP_OK;
     // Power-up and CMD0 must finish before the first LCD transaction on new media.
     xSemaphoreTakeRecursive(bus_lock, portMAX_DELAY);
     detach();
-    publish(SD_PRESENT, "Identifying card", true);
+    publish(SD_PRESENT, N_("Identifying card"), true);
     esp_err_t err = ESP_FAIL;
     if (!slot_power(true)) goto fail;
     vTaskDelay(pdMS_TO_TICKS(30));
@@ -235,8 +236,8 @@ static esp_err_t mount_locked(void)
         return ESP_ERR_NOT_SUPPORTED;
     }
     if (fr != FR_OK) { err = ESP_FAIL; goto disk_fail; }
-    const char *kind = fs->fs_type==FS_FAT12 ? "Mounted FAT12" : fs->fs_type==FS_FAT16 ? "Mounted FAT16" :
-                       fs->fs_type==FS_FAT32 ? "Mounted FAT32" : fs->fs_type==FS_EXFAT ? "Mounted exFAT" : "Mounted card";
+    const char *kind = fs->fs_type==FS_FAT12 ? N_("Mounted FAT12") : fs->fs_type==FS_FAT16 ? N_("Mounted FAT16") :
+                       fs->fs_type==FS_FAT32 ? N_("Mounted FAT32") : fs->fs_type==FS_EXFAT ? N_("Mounted exFAT") : N_("Mounted card");
     publish(SD_MOUNTED, kind, false);
     return ESP_OK;
 fail:
@@ -245,7 +246,7 @@ disk_fail:
     detach();
     slot_power(false);
     char detail[64];
-    snprintf(detail, sizeof(detail), "Card initialization: %s", esp_err_to_name(err));
+    snprintf(detail, sizeof(detail), tr("Card initialization: %s"), esp_err_to_name(err));
     publish(SD_FAULT, detail, true);
     return err;
 }
@@ -267,7 +268,7 @@ static bool current_card(uint32_t generation, bool mounted)
     uint32_t current[4];
     if (presence() == 1 && read_cid(current) == ESP_OK && !memcmp(current, mounted_cid, sizeof(current))) return true;
     detected_fault = true;
-    publish(SD_FAULT, "Card removed or changed", true);
+    publish(SD_FAULT, N_("Card removed or changed"), true);
     return false;
 }
 
@@ -289,7 +290,7 @@ esp_err_t sd_card_eject(uint32_t generation)
     if (s.generation == generation && (s.state == SD_MOUNTED || s.state == SD_UNSUPPORTED || s.state == SD_FAULT)) {
         detach();
         bool off = slot_power(false);
-        publish(off ? SD_EJECTED : SD_FAULT, off ? "Safe to remove" : "Card power control unavailable", true);
+        publish(off ? SD_EJECTED : SD_FAULT, off ? N_("Safe to remove") : N_("Card power control unavailable"), true);
         err = off ? ESP_OK : ESP_FAIL;
     }
     xSemaphoreGive(volume_lock);
@@ -352,7 +353,7 @@ static void monitor(void *arg)
             if (s.state != next) {
                 detach();
                 slot_power(false);
-                publish(next, now == 0 ? "No card inserted" : "Card detect unavailable", true);
+                publish(next, now == 0 ? N_("No card inserted") : N_("Card detect unavailable"), true);
             }
         } else if (s.state == SD_ABSENT || s.state == SD_UNKNOWN || detected_fault) {
             mount_locked();
@@ -448,11 +449,11 @@ esp_err_t sd_card_bus_init(void)
             /* A start after three failed ones leaves the card alone, as if it
                had been ejected: Files can mount it when asked. */
             slot_power(false);
-            publish(SD_EJECTED, "Left alone by the safe start", true);
+            publish(SD_EJECTED, N_("Left alone by the safe start"), true);
         } else (void)sd_card_mount(); // Read-only admission: never format on boot or insertion.
     } else {
         slot_power(false);
-        publish(SD_UNKNOWN, "Card driver unavailable", true);
+        publish(SD_UNKNOWN, N_("Card driver unavailable"), true);
     }
     return ESP_OK;
 }

@@ -1,4 +1,5 @@
 #include "os_stage.h"
+#include "lang.h"
 #if DAYLIGHT_STAGE >= 4
 #include "device_journeys.h"
 #include "ui.h"
@@ -49,7 +50,7 @@ static const journey_t journeys[]={
 static lv_obj_t *label_named(lv_obj_t *root,const char *name)
 {
     if(lv_obj_has_flag(root,LV_OBJ_FLAG_HIDDEN))return NULL;
-    if(lv_obj_check_type(root,&lv_label_class) && !strcmp(lv_label_get_text(root),name))return root;
+    if(lv_obj_check_type(root,&lv_label_class) && (!strcmp(lv_label_get_text(root),name) || !strcmp(lv_label_get_text(root),tr(name))))return root;
     for(uint32_t i=0;i<lv_obj_get_child_count(root);i++){
         lv_obj_t *found=label_named(lv_obj_get_child(root,i),name);
         if(found)return found;

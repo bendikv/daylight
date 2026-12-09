@@ -1,4 +1,5 @@
 #include "network_tools_io.h"
+#include "lang.h"
 #include "events.h"
 #include "wifi_service.h"
 #include <ctype.h>
@@ -105,10 +106,10 @@ static void check_https(const net_command_t *cmd, net_result_t *out)
 {
     struct sockaddr_in addr;
     if (!resolve(cmd->host, "443", &addr)) {
-        strcpy(out->dns, "Name lookup failed");
+        strcpy(out->dns, N_("Name lookup failed"));
         return;
     }
-    strcpy(out->dns, "Name resolved");
+    strcpy(out->dns, N_("Name resolved"));
     if (!current(cmd->epoch))
         return;
     char url[160];
@@ -122,29 +123,29 @@ static void check_https(const net_command_t *cmd, net_result_t *out)
                                     .buffer_size_tx = 512};
     esp_http_client_handle_t http = esp_http_client_init(&cfg);
     if (!http) {
-        strcpy(out->https, "HTTP client unavailable");
+        strcpy(out->https, N_("HTTP client unavailable"));
         return;
     }
     esp_err_t err = esp_http_client_perform(http);
     int status = esp_http_client_get_status_code(http);
     if (err == ESP_OK && status >= 100)
-        snprintf(out->https, sizeof(out->https), "TLS verified / HTTP %d", status);
+        snprintf(out->https, sizeof(out->https), tr("TLS verified / HTTP %d"), status);
     else
-        strcpy(out->https, "No verified HTTPS response");
+        strcpy(out->https, N_("No verified HTTPS response"));
     esp_http_client_cleanup(http);
 }
 static void compare(const net_command_t *cmd, net_result_t *out)
 {
     struct sockaddr_in address;
     if (!resolve(cmd->host, "123", &address)) {
-        strcpy(out->clock, "Time server lookup failed");
+        strcpy(out->clock, N_("Time server lookup failed"));
         return;
     }
     if (!current(cmd->epoch))
         return;
     int sock = lwip_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (sock < 0) {
-        strcpy(out->clock, "Socket unavailable");
+        strcpy(out->clock, N_("Socket unavailable"));
         return;
     }
     struct timeval timeout = {.tv_sec = 3};
@@ -161,7 +162,7 @@ static void compare(const net_command_t *cmd, net_result_t *out)
     int64_t t4 = esp_timer_get_time(), utc;
     lwip_close(sock);
     if (n < 48 || t4 - t1 > 3000000 || !net_clock_packet(reply, (size_t)n, cookie, &utc)) {
-        strcpy(out->clock, "Invalid or missing time reply");
+        strcpy(out->clock, N_("Invalid or missing time reply"));
         return;
     }
     // Remove the server's processing time from the observed round trip.
@@ -169,13 +170,13 @@ static void compare(const net_command_t *cmd, net_result_t *out)
         ((int64_t)(int32_t)(u32be(reply + 40) - u32be(reply + 32))) * 1000000 +
         (((int64_t)u32be(reply + 44) - (int64_t)u32be(reply + 36)) * 1000000 / 4294967296LL);
     if (server_us < 0 || server_us > t4 - t1) {
-        strcpy(out->clock, "Unusable server timestamps");
+        strcpy(out->clock, N_("Unusable server timestamps"));
         return;
     }
     utc += (t4 - t1 - server_us) / 2;
     int64_t rtc;
     if (!board_rtc_epoch(&rtc)) {
-        strcpy(out->clock, "RTC unreadable");
+        strcpy(out->clock, N_("RTC unreadable"));
         return;
     }
     out->delta = (utc + 500000) / 1000000 + cmd->zone * 60 - rtc;
@@ -188,7 +189,7 @@ static void compare(const net_command_t *cmd, net_result_t *out)
         sample_zone = cmd->zone;
     }
     portEXIT_CRITICAL(&lock);
-    snprintf(out->clock, sizeof(out->clock), "Offset %+lld s / RTT %lu ms", (long long)out->delta,
+    snprintf(out->clock, sizeof(out->clock), tr("Offset %+lld s / RTT %lu ms"), (long long)out->delta,
              (unsigned long)out->rtt);
 }
 static void execute(void *arg)
@@ -207,7 +208,7 @@ static void execute(void *arg)
         int64_t back;
         bool ok = target && current(cmd.epoch) && board_set_rtc_epoch(target) &&
                   board_rtc_epoch(&back) && llabs(back - target) <= 1;
-        strcpy(out.clock, ok ? "RTC correction verified" : "Sample expired or RTC write failed");
+        strcpy(out.clock, ok ? N_("RTC correction verified") : N_("Sample expired or RTC write failed"));
         out.compared = false;
     } else {
         wf_view_t wifi;
@@ -218,8 +219,8 @@ static void execute(void *arg)
         bool ready = wifi.state == WF_READY;
         wf_wipe(&wifi, sizeof(wifi));
         if (cmd.type == NET_CHECK) {
-            strcpy(out.dns, "Not checked");
-            strcpy(out.https, "Not checked");
+            strcpy(out.dns, N_("Not checked"));
+            strcpy(out.https, N_("Not checked"));
             if (ready)
                 check_https(&cmd, &out);
         } else {
@@ -227,7 +228,7 @@ static void execute(void *arg)
             if (ready)
                 compare(&cmd, &out);
             else
-                strcpy(out.clock, "Join a station network first");
+                strcpy(out.clock, N_("Join a station network first"));
         }
     }
     out.busy = false;
@@ -305,10 +306,10 @@ bool net_run(net_job_t type, const char *host, int zone)
     (void)zone;
     if (!net_host_valid(host))
         return false;
-    snprintf(snapshot.link, sizeof(snapshot.link), "Radio off");
-    snprintf(snapshot.clock, sizeof(snapshot.clock), "Join a station network first");
-    strcpy(snapshot.dns, "Not checked");
-    strcpy(snapshot.https, "Not checked");
+    snprintf(snapshot.link, sizeof(snapshot.link), "%s", N_("Radio off"));
+    snprintf(snapshot.clock, sizeof(snapshot.clock), "%s", N_("Join a station network first"));
+    strcpy(snapshot.dns, N_("Not checked"));
+    strcpy(snapshot.https, N_("Not checked"));
     ++snapshot.revision;
     events_post(EVENT_NETWORK);
     return true;

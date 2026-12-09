@@ -54,7 +54,7 @@ typedef struct {
     char version[16], build[9]; /* this firmware */
     nu_release_t offer;         /* from NU_CURRENT on: what the source holds */
     uint32_t received;          /* bytes of the image so far */
-    char message[72];           /* why it failed, or why it will not start */
+    char message[160];          /* why it failed, or why it will not start */
 } nu_view_t;
 
 void netupdate_init(void);

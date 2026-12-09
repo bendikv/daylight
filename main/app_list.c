@@ -1,4 +1,5 @@
 #include "app_list.h"
+#include "lang.h"
 #include "kit.h"
 #include "app_icons.h"
 
@@ -12,7 +13,7 @@ enum {
 };
 
 static const char *const app_names[APP_COUNT] = {
-    "Home", "Focus timer", "Voice notes", "Clock", "Alarm", "Settings"
+    N_("Home"), N_("Focus timer"), N_("Voice notes"), N_("Clock"), N_("Alarm"), N_("Settings")
 };
 
 static struct {
@@ -191,7 +192,7 @@ void app_list_create(lv_obj_t *screen, const uint8_t order[APP_COUNT], unsigned 
         app_icon_create(row, program_ids[id], 8, 4, 2);
         lv_obj_t *name = lv_label_create(row);
         lv_obj_remove_style_all(name);
-        lv_label_set_text_static(name, app_names[id]);
+        lv_label_set_text_static(name, tr(app_names[id]));
         lv_obj_set_style_text_font(name, &day_pixel_body, 0);
         lv_obj_set_style_text_color(name, lv_color_hex(KIT_PAPER), 0);
         lv_obj_align(name, LV_ALIGN_LEFT_MID, 49, 0);
@@ -201,7 +202,7 @@ void app_list_create(lv_obj_t *screen, const uint8_t order[APP_COUNT], unsigned 
             rectangle(row, 0, 3, 3, ROW_PITCH - 11, KIT_ROYAL);
             lv_obj_t *current = lv_label_create(row);
             lv_obj_remove_style_all(current);
-            lv_label_set_text_static(current, "OPEN");
+            lv_label_set_text_static(current, tr("OPEN"));
             lv_obj_set_style_text_font(current, &day_pixel_small, 0);
             lv_obj_set_style_text_color(current, lv_color_hex(KIT_MUTED), 0);
             lv_obj_align(current, LV_ALIGN_RIGHT_MID, -HANDLE_W - 9, 0);
