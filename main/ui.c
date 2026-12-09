@@ -844,14 +844,19 @@ static bool held_on_horizon(lv_point_t at)
     int dx = at.x - x, dy = at.y - y;
     return dx * dx + dy * dy <= (radius + AROUND) * (radius + AROUND) && cat_to_the_sky();
 }
-/* The radios and the battery, without the reading in words. */
+/* The radios, the battery and its reading, where the cards have them, without
+   the line beneath that names the source. */
 static void scenic_status(void)
 {
-    ui.status_zone = box(ui.screen, 320 - STATUS_ICONS_WIDE - 16, 0, STATUS_ICONS_WIDE + 16, 26, KIT_CLEAR, 0);
+    ui.status_zone = box(ui.screen, HOME_STATUS_X, 0, 139, 26, KIT_CLEAR, 0);
     clickable(ui.status_zone, NAV_SYSTEM);
     lv_obj_set_style_bg_opa(ui.status_zone, LV_OPA_TRANSP, LV_STATE_PRESSED);
-    ui.status = status_icons_create(ui.status_zone, 8, 6, true);
-    ui.power_readout = ui.power_detail = ui.radio_zone = NULL;
+    ui.status = status_icons_create(ui.status_zone, 0, 5, true);
+    ui.power_readout = label(ui.status_zone, 0, 0, "", body_font, KIT_PAPER);
+    lv_obj_align(ui.power_readout, LV_ALIGN_TOP_RIGHT, -4, 4);
+    ui.power_detail = ui.radio_zone = NULL;
+    ui.power_wide = false;
+    ui.status_x = -1;
 }
 void ui_pin_sd_app(const char *id, const char *title, const char *hash)
 {
@@ -1643,7 +1648,7 @@ static void show_power(void)
             lv_obj_align(ui.power_readout, LV_ALIGN_TOP_RIGHT, -4, wide ? 8 : 4);
         }
         text_if_changed(ui.power_readout, reading);
-        text_if_changed(ui.power_detail, detail);
+        if(ui.power_detail) text_if_changed(ui.power_detail, detail);
         /* The icons sit four pixels left of the reading, whatever its width. */
         lv_point_t size;
         lv_text_get_size(&size, reading, wide ? small_font : body_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);

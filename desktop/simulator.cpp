@@ -2269,6 +2269,8 @@ void test_scenic_home(const std::filesystem::path &directory)
     ui_check_launch(1);
     expect(home_launcher_scenic() && home_launcher_page() == 0, "Home opens on the landscape");
     expect(!has_text(lv_screen_active(), "Daylight"), "The scenic Home has no wordmark");
+    expect_text("73%"); // the charge in figures, beside the battery
+    expect(!has_text(lv_screen_active(), "USB / charging"), "The scenic Home does not name the power source");
 
     // The sun crosses from left to right and the moon after it; the colours follow.
     static const struct { int hour, minute; const char *name; } times[] = {{5, 40, "0540"}, {6, 30, "0630"}, {7, 30, "0730"}, {9, 41, "0941"}, {12, 0, "1200"},
