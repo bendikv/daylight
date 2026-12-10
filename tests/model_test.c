@@ -236,8 +236,23 @@ static void display_standby(void)
     assert(standby_refresh_ms(SCREEN_OFF, false, false, true, 30, 5) == 50);
 }
 
+static void calendar_dates(void)
+{
+    assert(model_calendar_days(2000, 1, 1) == 0);
+    assert(model_calendar_days(2000, 2, 29) == 59);
+    assert(model_calendar_days(2000, 3, 1) == 60);
+    assert(model_calendar_days(2001, 1, 1) == 366);
+    assert(model_calendar_days(2024, 2, 29) == 8825);
+    assert(model_calendar_days(2026, 2, 29) == -1);
+    assert(model_calendar_days(2026, 4, 31) == -1);
+    assert(model_calendar_days(2026, 13, 1) == -1);
+    assert(model_calendar_days(2099, 12, 31) == 36524);
+    assert(model_calendar_days(2100, 1, 1) == -1);
+}
+
 int main(void)
 {
+    calendar_dates();
     display_standby();
     countdown();
     recommendation_and_overdue_completion();
@@ -246,6 +261,6 @@ int main(void)
     local_habit_learning();
     power_telemetry();
     reorder_apps();
-    puts("Timer, clock, preferences, alarms, app reordering, local learning, power decoding and display standby passed.");
+    puts("Timer, clock, calendar, preferences, alarms, app reordering, local learning, power decoding and display standby passed.");
     return 0;
 }

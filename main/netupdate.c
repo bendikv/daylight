@@ -15,6 +15,7 @@
 
 #ifdef ESP_PLATFORM
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "mbedtls/ecdsa.h"
 #include "mbedtls/ecp.h"
@@ -108,17 +109,24 @@ static bool signed_by(const uint8_t *key, const uint8_t digest[32], const uint8_
 }
 #endif
 
-static const char AREA[] = "dl_update";
+static const char AREA[] = "dl_update", CONFIG_KEY[] = "origin_v2";
+typedef struct {
+    char source[NU_URL_MOST + 1], token[NU_TOKEN_MOST + 1];
+} update_config_t;
+
+static atomic_flag request_busy = ATOMIC_FLAG_INIT;
+static bool try_request(void) { return !atomic_flag_test_and_set(&request_busy); }
+static void release_request(void) { atomic_flag_clear(&request_busy); }
 
 static struct {
     nu_view_t view; /* under LOCK */
     /* Changed only while nothing is running, by the thread that starts the work. */
-    char source[NU_URL_MOST + 1], token[NU_TOKEN_MOST + 1];
-    uint32_t seen; /* the newest serial installed this way */
+    update_config_t config;
+    atomic_uint seen; /* newest signed serial installed or matched to this firmware */
     const nu_port_t *port;
     const uint8_t *key;
     atomic_bool stop;
-    bool loaded, testing;
+    bool loaded, testing, self_test;
     void (*waiting)(void); /* desktop: a job not yet run */
 } nu;
 
@@ -257,17 +265,17 @@ static void move(nu_state_t state, const char *message)
     snprintf(nu.view.message, sizeof(nu.view.message), "%s", message ? message : "");
     ++nu.view.revision;
     UNLOCK();
-    events_post(EVENT_UPDATE);
+    if (!nu.self_test) events_post(EVENT_UPDATE);
 }
 
 static void describe_source(void)
 {
-    size_t origin = origin_length(nu.source), scheme = nu.source[4] == 's' ? 8 : 7;
+    size_t origin = origin_length(nu.config.source), scheme = nu.config.source[4] == 's' ? 8 : 7;
     LOCK();
-    nu.view.source_set = nu.source[0];
-    nu.view.token_set = nu.token[0];
-    nu.view.plain = nu.source[0] && nu.source[4] != 's';
-    snprintf(nu.view.host, sizeof(nu.view.host), "%.*s", nu.source[0] ? (int)(origin - scheme) : 0, nu.source + (nu.source[0] ? scheme : 0));
+    nu.view.source_set = nu.config.source[0];
+    nu.view.token_set = nu.config.token[0];
+    nu.view.plain = nu.config.source[0] && nu.config.source[4] != 's';
+    snprintf(nu.view.host, sizeof(nu.view.host), "%.*s", nu.config.source[0] ? (int)(origin - scheme) : 0, nu.config.source + (nu.config.source[0] ? scheme : 0));
     ++nu.view.revision;
     UNLOCK();
 }
@@ -291,33 +299,55 @@ void netupdate_view(nu_view_t *out)
 static const char *answer(int status, char *text, size_t capacity)
 {
     if (status == 401 || status == 403) snprintf(text, capacity, tr("The source refused: check the token (HTTP %d)"), status);
-    else if (status == 404) snprintf(text, capacity, "%s", nu.token[0] ? N_("Nothing is published there (HTTP 404)") : N_("Nothing there, or it needs a token (HTTP 404)"));
+    else if (status == 404) snprintf(text, capacity, "%s", nu.config.token[0] ? N_("Nothing is published there (HTTP 404)") : N_("Nothing there, or it needs a token (HTTP 404)"));
     else snprintf(text, capacity, tr("The source answered HTTP %d"), status);
     return text;
 }
 
 static bool fetch(const char *first, size_t most, nu_sink_t sink, void *context, char *why, size_t capacity)
 {
-    static char url[NU_HOP_MOST + 1], next[NU_HOP_MOST + 1]; /* one job at a time */
-    snprintf(url, sizeof(url), "%s", first);
+    struct {
+        char url[NU_HOP_MOST + 1], next[NU_HOP_MOST + 1];
+    } *addresses;
+#ifdef ESP_PLATFORM
+    addresses = heap_caps_malloc_prefer(sizeof(*addresses), 2,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                        MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#else
+    addresses = malloc(sizeof(*addresses));
+#endif
+    if (!addresses) {
+        snprintf(why, capacity, "%s", N_("No memory for the request"));
+        return false;
+    }
+    char *url = addresses->url, *next = addresses->next;
+    bool ok = false;
+    snprintf(url, sizeof(addresses->url), "%s", first);
+    why[0] = 0;
     for (int hop = 0; hop < NU_HOPS; ++hop) {
         /* The token is for the host that was set, over an encrypted line. */
-        bool trusted = nu.token[0] && url[4] == 's' && nu_same_host(url, nu.source);
+        bool trusted = nu.config.token[0] && url[4] == 's' && nu_same_host(url, nu.config.source);
         next[0] = why[0] = 0;
-        int status = nu.port->get(url, trusted ? nu.token : NULL, most, sink, context, next, sizeof(next), why, capacity);
-        if (status == 200) return true;
-        if (!status) return false;
+        int status = nu.port->get(url, trusted ? nu.config.token : NULL, most, sink, context,
+                                  next, sizeof(addresses->next), why, capacity);
+        if (status == 200) {
+            ok = true;
+            break;
+        }
+        if (!status) break;
         if (status / 100 != 3 || !next[0]) {
             answer(status, why, capacity);
-            return false;
+            break;
         }
-        if (!nu_follow(url, next, url, sizeof(url))) {
+        if (!nu_follow(url, next, url, sizeof(addresses->url))) {
             snprintf(why, capacity, "%s", N_("The source redirects somewhere it will not go"));
-            return false;
+            break;
         }
+        if (hop == NU_HOPS - 1)
+            snprintf(why, capacity, "%s", N_("The source redirects too many times"));
     }
-    snprintf(why, capacity, "%s", N_("The source redirects too many times"));
-    return false;
+    free(addresses);
+    return ok;
 }
 
 typedef struct {
@@ -334,13 +364,20 @@ static bool gather(void *context, const void *data, size_t size)
     return !atomic_load(&nu.stop);
 }
 
+static void remember_serial(uint32_t serial)
+{
+    if (serial <= nu.seen) return;
+    nu.seen = serial;
+    if (!nu.testing) settings_write(AREA, "seen_v1", &serial, sizeof(serial));
+}
+
 static void check_job(void)
 {
-    static char text[NU_TEXT_MOST + 1];
+    char text[NU_TEXT_MOST + 1];
     char why[sizeof(nu.view.message)] = "";
     gather_t got = {text, 0};
     nu_release_t offer;
-    if (!fetch(nu.source, NU_TEXT_MOST, gather, &got, why, sizeof(why))) {
+    if (!fetch(nu.config.source, NU_TEXT_MOST, gather, &got, why, sizeof(why))) {
         move(NU_FAILED, atomic_load(&nu.stop) ? N_("Stopped") : why[0] ? why : N_("The source did not answer"));
         return;
     }
@@ -349,7 +386,7 @@ static void check_job(void)
         return;
     }
     char image[NU_URL_MOST + 1];
-    if (!nu_resolve(nu.source, offer.image, image, sizeof(image))) {
+    if (!nu_resolve(nu.config.source, offer.image, image, sizeof(image))) {
         move(NU_FAILED, N_("The release names an image it cannot reach"));
         return;
     }
@@ -359,9 +396,14 @@ static void check_job(void)
     nu.view.received = 0;
     bool same = !strcmp(offer.build, nu.view.build);
     UNLOCK();
-    if (same) move(NU_CURRENT, NULL);
-    else if (offer.serial < nu.seen) move(NU_FAILED, N_("The source holds an older release than this one"));
-    else move(NU_AVAILABLE, NULL);
+    if (same) {
+        remember_serial(offer.serial);
+        move(NU_CURRENT, NULL);
+    } else if (offer.serial <= nu.seen) {
+        move(NU_FAILED, N_("The source holds an older release than this one"));
+    } else {
+        move(NU_AVAILABLE, NULL);
+    }
 }
 
 typedef struct {
@@ -387,7 +429,7 @@ static bool pour(void *context, const void *data, size_t size)
         LOCK();
         ++nu.view.revision;
         UNLOCK();
-        events_post(EVENT_UPDATE);
+        if (!nu.self_test) events_post(EVENT_UPDATE);
     }
     return true;
 }
@@ -420,15 +462,14 @@ static void install_job(void)
         move(NU_FAILED, why);
         return;
     }
-    nu.seen = offer.serial;
-    if (!nu.testing) settings_write(AREA, "seen_v1", &nu.seen, sizeof(nu.seen));
+    remember_serial(offer.serial);
     move(NU_READY, NULL);
 }
 
-bool netupdate_check(void)
+static bool check(void)
 {
     if (netupdate_busy()) return false;
-    const char *cannot = !nu.source[0] ? N_("No source is set") : !nu.port->online() ? N_("Wi-Fi is not connected") : NULL;
+    const char *cannot = !nu.config.source[0] ? N_("No source is set") : !nu.port->online() ? N_("Wi-Fi is not connected") : NULL;
     if (cannot) {
         move(NU_FAILED, cannot);
         return false;
@@ -458,8 +499,24 @@ static bool start_install(bool power_ok, nu_state_t from)
     nu.port->spawn(install_job);
     return true;
 }
-bool netupdate_install(bool power_ok) { return start_install(power_ok, NU_AVAILABLE); }
-bool netupdate_reinstall(bool power_ok) { return start_install(power_ok, NU_CURRENT); }
+bool netupdate_check(void)
+{
+    if (!try_request()) return false;
+    bool started = check();
+    release_request();
+    return started;
+}
+
+static bool request_install(bool power_ok, nu_state_t from)
+{
+    if (!try_request()) return false;
+    bool started = start_install(power_ok, from);
+    release_request();
+    return started;
+}
+
+bool netupdate_install(bool power_ok) { return request_install(power_ok, NU_AVAILABLE); }
+bool netupdate_reinstall(bool power_ok) { return request_install(power_ok, NU_CURRENT); }
 
 void netupdate_cancel(void)
 {
@@ -467,42 +524,105 @@ void netupdate_cancel(void)
 }
 
 /* ---- what is kept ---- */
-bool netupdate_set_source(const char *url, char *why, size_t capacity)
+static bool source_ok(const char *url)
+{
+    return !url[0] || (strlen(url) <= NU_URL_MOST && nu_url_ok(url) && origin_length(url) < strlen(url));
+}
+
+static bool token_ok(const char *token)
+{
+    if (strlen(token) > NU_TOKEN_MOST) return false;
+    for (const char *at = token; *at; ++at)
+        if (*at <= ' ' || *at >= 127) return false;
+    return true;
+}
+
+static bool set_config(const char *value, bool is_source, char *why, size_t capacity)
 {
     if (netupdate_busy()) {
         snprintf(why, capacity, "Busy: wait or cancel first");
         return false;
     }
-    if (url[0] && (strlen(url) > NU_URL_MOST || !nu_url_ok(url) || origin_length(url) == strlen(url))) {
-        snprintf(why, capacity, "Use the whole address of a release description: https://host/folder/daylight-update.txt");
+    update_config_t next = nu.config;
+    if (is_source) {
+        /* A change of host, scheme or port also forgets the old credential. */
+        if (!nu_same_host(next.source, value)) memset(next.token, 0, sizeof(next.token));
+        memset(next.source, 0, sizeof(next.source));
+        snprintf(next.source, sizeof(next.source), "%s", value);
+    } else {
+        if (value[0] && strncmp(next.source, "https://", 8)) {
+            snprintf(why, capacity, "Set an HTTPS update source before setting a token");
+            return false;
+        }
+        memset(next.token, 0, sizeof(next.token));
+        snprintf(next.token, sizeof(next.token), "%s", value);
+    }
+    /* One record keeps the token and the source it was entered for together
+       even if power is lost while a setting is being saved. */
+    bool kept = nu.testing || settings_write(AREA, CONFIG_KEY, &next, sizeof(next));
+    if (kept) {
+        nu.config = next;
+        describe_source();
+        move(NU_IDLE, NULL);
+    } else {
+        snprintf(why, capacity, "The update settings could not be saved");
+    }
+    memset(next.token, 0, sizeof(next.token));
+    return kept;
+}
+
+static bool set_source(const char *url, char *why, size_t capacity)
+{
+    if (source_ok(url)) return set_config(url, true, why, capacity);
+    snprintf(why, capacity, "Use the whole address of a release description: https://host/folder/daylight-update.txt");
+    return false;
+}
+
+static bool set_token(const char *token, char *why, size_t capacity)
+{
+    if (token_ok(token)) return set_config(token, false, why, capacity);
+    snprintf(why, capacity, "A token is up to %d letters, digits and signs, without spaces", NU_TOKEN_MOST);
+    return false;
+}
+
+static bool config_request(const char *value, bool source, char *why, size_t capacity)
+{
+    if (!try_request()) {
+        snprintf(why, capacity, "Busy: wait or cancel first");
         return false;
     }
-    snprintf(nu.source, sizeof(nu.source), "%s", url);
-    bool kept = nu.testing || (url[0] ? settings_write(AREA, "source_v1", nu.source, strlen(nu.source) + 1) : settings_erase(AREA, "source_v1") || !settings_has(AREA, "source_v1"));
-    describe_source();
-    move(NU_IDLE, NULL);
-    if (!kept) snprintf(why, capacity, "The address could not be saved");
+    bool kept = source ? set_source(value, why, capacity) : set_token(value, why, capacity);
+    release_request();
     return kept;
+}
+
+bool netupdate_set_source(const char *url, char *why, size_t capacity)
+{
+    return config_request(url, true, why, capacity);
 }
 
 bool netupdate_set_token(const char *token, char *why, size_t capacity)
 {
-    if (netupdate_busy()) {
-        snprintf(why, capacity, "Busy: wait or cancel first");
-        return false;
+    return config_request(token, false, why, capacity);
+}
+
+static void load_config(update_config_t *config, const char *area)
+{
+    /* A legacy token was stored separately from its source, so its origin
+       cannot be verified. */
+    if (settings_has(area, "token_v1")) settings_erase(area, "token_v1");
+    if (settings_read(area, CONFIG_KEY, config, sizeof(*config))) {
+        if (config->source[NU_URL_MOST] || !source_ok(config->source))
+            memset(config->source, 0, sizeof(config->source));
+        if (config->token[NU_TOKEN_MOST] || !token_ok(config->token) || strncmp(config->source, "https://", 8))
+            memset(config->token, 0, sizeof(config->token));
+        return;
     }
-    bool plain = true;
-    for (const char *c = token; *c; ++c) plain = plain && *c > ' ' && *c < 127;
-    if (strlen(token) > NU_TOKEN_MOST || !plain) {
-        snprintf(why, capacity, "A token is up to %d letters, digits and signs, without spaces", NU_TOKEN_MOST);
-        return false;
-    }
-    snprintf(nu.token, sizeof(nu.token), "%s", token);
-    bool kept = nu.testing || (token[0] ? settings_write(AREA, "token_v1", nu.token, strlen(nu.token) + 1) : settings_erase(AREA, "token_v1") || !settings_has(AREA, "token_v1"));
-    describe_source();
-    events_post(EVENT_UPDATE);
-    if (!kept) snprintf(why, capacity, "The token could not be saved");
-    return kept;
+    memset(config, 0, sizeof(*config));
+    size_t kept = settings_load(area, "source_v1", config->source, sizeof(config->source));
+    if (!kept || config->source[kept - 1] || !source_ok(config->source))
+        memset(config->source, 0, sizeof(config->source));
+
 }
 
 static void own_identity(void)
@@ -556,12 +676,10 @@ void netupdate_init(void)
     nu.port = own_port();
     nu.key = update_key;
     own_identity();
-    /* Kept with their closing zero. */
-    size_t kept = settings_load(AREA, "source_v1", nu.source, sizeof(nu.source));
-    if (!kept || nu.source[kept - 1] || !nu_url_ok(nu.source)) nu.source[0] = 0;
-    kept = settings_load(AREA, "token_v1", nu.token, sizeof(nu.token));
-    if (!kept || nu.token[kept - 1]) nu.token[0] = 0;
-    if (!settings_read(AREA, "seen_v1", &nu.seen, sizeof(nu.seen))) nu.seen = 0;
+    load_config(&nu.config, AREA);
+    uint32_t seen = 0;
+    settings_read(AREA, "seen_v1", &seen, sizeof(seen));
+    nu.seen = seen;
     describe_source();
 }
 
@@ -580,7 +698,7 @@ void netupdate_test_reset(void)
 {
     netupdate_init();
     nu.testing = true; /* nothing a test sets is kept */
-    nu.source[0] = nu.token[0] = 0;
+    nu.config.source[0] = nu.config.token[0] = 0;
     nu.seen = 0;
     nu.waiting = NULL;
     memset(&nu.view.offer, 0, sizeof(nu.view.offer));
@@ -620,8 +738,8 @@ static struct {
     const char *text, *moved_from, *moved_to;
     bool older, spoil, stall, offline;
     int calls;
-    bool with_token[8];
-    char asked[8][96];
+    bool with_token[2];
+    char asked[2][96];
     unsigned begun, written, finished, aborted;
 } fake;
 
@@ -629,7 +747,7 @@ static int fake_get(const char *url, const char *token, size_t most, nu_sink_t s
                     size_t location_capacity, char *why, size_t capacity)
 {
     (void)why; (void)capacity;
-    if (fake.calls < 8) {
+    if (fake.calls < 2) {
         fake.with_token[fake.calls] = token != NULL;
         snprintf(fake.asked[fake.calls], sizeof(fake.asked[0]), "%s", url);
     }
@@ -731,65 +849,69 @@ static bool rules(char *message, size_t capacity)
     static const nu_port_t port = {fake_get, fake_begin, fake_write, fake_finish, fake_abort, at_once, fake_online};
     nu.port = &port;
     nu.key = nu_fixture_key;
-    snprintf(nu.source, sizeof(nu.source), "%s", SOURCE);
-    snprintf(nu.token, sizeof(nu.token), "secret");
+    if (!set_source(SOURCE, why, sizeof(why)) ||
+        !set_token("fixture-token", why, sizeof(why)))
+        return fail(message, capacity, "setting the source and its token");
     nu.seen = 0;
     snprintf(nu.view.build, sizeof(nu.view.build), "00000000");
 
     /* Found, fetched whole, chosen; the token went to the source's host both times. */
     again(NU_FIXTURE_NEW);
-    if (!netupdate_check() || nu.view.state != NU_AVAILABLE || fake.calls != 1 || !fake.with_token[0] || strcmp(nu.view.offer.version, "0.9.1"))
+    if (!check() || nu.view.state != NU_AVAILABLE || fake.calls != 1 || !fake.with_token[0] || strcmp(nu.view.offer.version, "0.9.1"))
         return fail(message, capacity, "finding a release");
-    if (netupdate_install(false) || nu.view.state != NU_AVAILABLE || !strstr(nu.view.message, "battery") || fake.begun)
+    if (start_install(false, NU_AVAILABLE) || nu.view.state != NU_AVAILABLE || !strstr(nu.view.message, "battery") || fake.begun)
         return fail(message, capacity, "a low battery did not hold it back");
-    if (!netupdate_install(true) || nu.view.state != NU_READY || nu.view.received != NU_FIXTURE_SIZE || fake.written != NU_FIXTURE_SIZE ||
+    if (!start_install(true, NU_AVAILABLE) || nu.view.state != NU_READY || nu.view.received != NU_FIXTURE_SIZE || fake.written != NU_FIXTURE_SIZE ||
         fake.begun != 1 || fake.finished != 1 || fake.aborted || nu.seen != 1800000000u || fake.calls != 2 || !fake.with_token[1] ||
         strcmp(fake.asked[1], "https://raw.example.org/owner/repo/updates/daylight-app.bin"))
         return fail(message, capacity, "installing a release");
-    if (netupdate_install(true)) return fail(message, capacity, "installing twice");
+    if (start_install(true, NU_AVAILABLE)) return fail(message, capacity, "installing twice");
 
     /* The same build is nothing new; an older release is refused. */
     snprintf(nu.view.build, sizeof(nu.view.build), "a1b2c3d4");
     again(NU_FIXTURE_NEW);
-    if (!netupdate_check() || nu.view.state != NU_CURRENT || netupdate_install(true)) return fail(message, capacity, "the same build");
+    if (!check() || nu.view.state != NU_CURRENT || start_install(true, NU_AVAILABLE)) return fail(message, capacity, "the same build");
     /* Asked for by name, it is fetched again into the other copy. */
-    if (netupdate_reinstall(false) || nu.view.state != NU_CURRENT || fake.begun)
+    if (start_install(false, NU_CURRENT) || nu.view.state != NU_CURRENT || fake.begun)
         return fail(message, capacity, "a low battery did not hold a reinstall back");
-    if (!netupdate_reinstall(true) || nu.view.state != NU_READY || fake.written != NU_FIXTURE_SIZE || fake.begun != 1 || fake.finished != 1)
+    if (!start_install(true, NU_CURRENT) || nu.view.state != NU_READY || fake.written != NU_FIXTURE_SIZE || fake.begun != 1 || fake.finished != 1)
         return fail(message, capacity, "installing the same build again");
     again(NU_FIXTURE_OLD);
     fake.older = true;
-    if (!netupdate_check() || nu.view.state != NU_FAILED || !strstr(nu.view.message, "older") || netupdate_install(true))
+    if (!check() || nu.view.state != NU_FAILED || !strstr(nu.view.message, "older") || start_install(true, NU_AVAILABLE))
         return fail(message, capacity, "an older release was offered");
-    nu.seen = 0;
     snprintf(nu.view.build, sizeof(nu.view.build), "00000000");
+    again(NU_FIXTURE_NEW);
+    if (!check() || nu.view.state != NU_FAILED || start_install(true, NU_AVAILABLE))
+        return fail(message, capacity, "a previously seen release was offered to a different build");
+    nu.seen = 0;
 
     /* A redirection to another host goes without the token; one on the same host keeps it. */
     again(NU_FIXTURE_NEW);
     fake.moved_from = SOURCE;
     fake.moved_to = "https://cdn.example.net/blob/daylight-update.txt?sig=abc";
-    if (!netupdate_check() || nu.view.state != NU_AVAILABLE || fake.calls != 2 || !fake.with_token[0] || fake.with_token[1])
+    if (!check() || nu.view.state != NU_AVAILABLE || fake.calls != 2 || !fake.with_token[0] || fake.with_token[1])
         return fail(message, capacity, "the token followed a redirection");
     again(NU_FIXTURE_NEW);
     fake.moved_from = SOURCE;
     fake.moved_to = "/elsewhere/daylight-update.txt";
-    if (!netupdate_check() || nu.view.state != NU_AVAILABLE || fake.calls != 2 || !fake.with_token[1] ||
+    if (!check() || nu.view.state != NU_AVAILABLE || fake.calls != 2 || !fake.with_token[1] ||
         strcmp(fake.asked[1], "https://raw.example.org/elsewhere/daylight-update.txt"))
         return fail(message, capacity, "a redirection on the same host");
     again(NU_FIXTURE_NEW);
     fake.moved_from = SOURCE;
     fake.moved_to = "http://raw.example.org/plain.txt";
-    if (netupdate_check() && nu.view.state != NU_FAILED) return fail(message, capacity, "a redirection to a plain address");
+    if (check() && nu.view.state != NU_FAILED) return fail(message, capacity, "a redirection to a plain address");
     if (fake.calls != 1) return fail(message, capacity, "a plain redirection was followed");
     again(NU_FIXTURE_NEW);
     fake.moved_from = SOURCE;
     fake.moved_to = SOURCE;
-    netupdate_check();
+    check();
     if (nu.view.state != NU_FAILED || fake.calls != NU_HOPS) return fail(message, capacity, "a redirection in a circle");
 
     /* An image kept elsewhere is fetched without the token. */
     again(NU_FIXTURE_ELSEWHERE);
-    if (!netupdate_check() || nu.view.state != NU_AVAILABLE || !netupdate_install(true) || nu.view.state != NU_READY || fake.with_token[1] ||
+    if (!check() || nu.view.state != NU_AVAILABLE || !start_install(true, NU_AVAILABLE) || nu.view.state != NU_READY || fake.with_token[1] ||
         strcmp(fake.asked[1], "https://files.example.net/fw/daylight-app.bin"))
         return fail(message, capacity, "an image kept elsewhere");
     nu.seen = 0;
@@ -797,34 +919,75 @@ static bool rules(char *message, size_t capacity)
     /* A wrong byte, a stop, a missing network: nothing is chosen. */
     again(NU_FIXTURE_NEW);
     fake.spoil = true;
-    if (!netupdate_check() || !netupdate_install(true) || nu.view.state != NU_FAILED || !strstr(nu.view.message, "not the one") ||
+    if (!check() || !start_install(true, NU_AVAILABLE) || nu.view.state != NU_FAILED || !strstr(nu.view.message, "not the one") ||
         fake.finished || fake.aborted != 1 || nu.seen)
         return fail(message, capacity, "a changed image was chosen");
     again(NU_FIXTURE_NEW);
     fake.stall = true;
-    if (!netupdate_check() || !netupdate_install(true) || nu.view.state != NU_FAILED || strcmp(nu.view.message, "Stopped") ||
+    if (!check() || !start_install(true, NU_AVAILABLE) || nu.view.state != NU_FAILED || strcmp(nu.view.message, "Stopped") ||
         fake.finished || fake.aborted != 1 || fake.written != 10000)
         return fail(message, capacity, "stopping a download");
     again(NU_FIXTURE_NEW);
     fake.offline = true;
-    if (netupdate_check() || nu.view.state != NU_FAILED || !strstr(nu.view.message, "Wi-Fi") || fake.calls)
+    if (check() || nu.view.state != NU_FAILED || !strstr(nu.view.message, "Wi-Fi") || fake.calls)
         return fail(message, capacity, "checking without Wi-Fi");
     again("daylight-update 1\nversion 9\n");
-    if (!netupdate_check() || nu.view.state != NU_FAILED || !strstr(nu.view.message, "not a release"))
+    if (!check() || nu.view.state != NU_FAILED || !strstr(nu.view.message, "not a release"))
         return fail(message, capacity, "something that is no release");
 
-    /* A plain address never carries the token. */
-    snprintf(nu.source, sizeof(nu.source), "http://192.168.1.20:8000/daylight-update.txt");
+    if (!set_source("https://RAW.example.org/new/daylight-update.txt", why, sizeof(why)))
+        return fail(message, capacity, "changing the path of the source");
     again(NU_FIXTURE_NEW);
-    if (!netupdate_check() || nu.view.state != NU_AVAILABLE || fake.with_token[0] || !netupdate_install(true) || nu.view.state != NU_READY ||
+    if (!check() || !fake.with_token[0])
+        return fail(message, capacity, "a new path on the same origin lost its token");
+
+    if (!set_source("https://other.example.org/daylight-update.txt", why, sizeof(why)))
+        return fail(message, capacity, "changing the source origin");
+    again(NU_FIXTURE_NEW);
+    if (!check() || fake.with_token[0] || nu.view.token_set)
+        return fail(message, capacity, "a changed origin kept the old token");
+
+    if (!set_token("another-fixture-token", why, sizeof(why)) ||
+        !set_source("", why, sizeof(why)) ||
+        !set_source("https://other.example.org/daylight-update.txt", why, sizeof(why)) ||
+        nu.view.token_set)
+        return fail(message, capacity, "a removed source kept its token");
+
+#ifndef ESP_PLATFORM
+    /* The desktop settings adapter holds writes in RAM, under a test namespace. */
+    static const char settings_fixture[] = "dl_update_test";
+    update_config_t restored;
+    settings_erase(settings_fixture, CONFIG_KEY);
+    if (!settings_write(settings_fixture, "source_v1", SOURCE, sizeof(SOURCE)) ||
+        !settings_write(settings_fixture, "token_v1", "legacy", sizeof("legacy")))
+        return fail(message, capacity, "preparing the old settings");
+    load_config(&restored, settings_fixture);
+    if (strcmp(restored.source, SOURCE) || restored.token[0] || settings_has(settings_fixture, "token_v1"))
+        return fail(message, capacity, "a previous token was reused without a bound origin");
+    if (!set_token("fixture-token", why, sizeof(why)) ||
+        !settings_write(settings_fixture, CONFIG_KEY, &nu.config, sizeof(nu.config)))
+        return fail(message, capacity, "saving origin-bound settings");
+    load_config(&restored, settings_fixture);
+    if (memcmp(&restored, &nu.config, sizeof(restored)))
+        return fail(message, capacity, "loading the source and token together");
+    settings_erase(settings_fixture, CONFIG_KEY);
+    settings_erase(settings_fixture, "source_v1");
+#endif
+
+    /* A plain address never carries the token. */
+    if (!set_source("http://192.168.1.20:8000/daylight-update.txt", why, sizeof(why)) ||
+        set_token("fixture-token", why, sizeof(why)))
+        return fail(message, capacity, "a plain source accepted a token");
+    again(NU_FIXTURE_NEW);
+    if (!check() || nu.view.state != NU_AVAILABLE || fake.with_token[0] || !start_install(true, NU_AVAILABLE) || nu.view.state != NU_READY ||
         fake.with_token[1])
         return fail(message, capacity, "the token went over a plain address");
 
-    nu.source[0] = 0;
+    nu.config.source[0] = 0;
     again(NU_FIXTURE_NEW);
-    if (netupdate_check() || !strstr(nu.view.message, "No source")) return fail(message, capacity, "checking without a source");
-    if (netupdate_set_source("example.org/x", why, sizeof(why)) || netupdate_set_source("https://example.org", why, sizeof(why)) ||
-        netupdate_set_token("two words", why, sizeof(why)))
+    if (check() || !strstr(nu.view.message, "No source")) return fail(message, capacity, "checking without a source");
+    if (set_source("example.org/x", why, sizeof(why)) || set_source("https://example.org", why, sizeof(why)) ||
+        set_token("two words", why, sizeof(why)))
         return fail(message, capacity, "what may be set");
     snprintf(message, capacity, "netupdate: addresses, signatures, the token's reach, older releases, changed images and stops passed");
     return true;
@@ -833,31 +996,39 @@ static bool rules(char *message, size_t capacity)
 bool netupdate_selftest(char *message, size_t capacity)
 {
     netupdate_init();
+    if (!try_request()) {
+        snprintf(message, capacity, "netupdate: busy");
+        return false;
+    }
     if (netupdate_busy()) {
+        release_request();
         snprintf(message, capacity, "netupdate: busy");
         return false;
     }
     /* Everything the test touches is put back; nothing it sets is kept. */
-    static char source[NU_URL_MOST + 1], token[NU_TOKEN_MOST + 1];
     const nu_port_t *port = nu.port;
     const uint8_t *key = nu.key;
-    nu_view_t view = nu.view;
+    nu_view_t view;
+    netupdate_view(&view);
     uint32_t seen = nu.seen;
     bool testing = nu.testing;
-    memcpy(source, nu.source, sizeof(source));
-    memcpy(token, nu.token, sizeof(token));
+    update_config_t config = nu.config;
     nu.testing = true;
+    nu.self_test = true;
     bool ok = rules(message, capacity);
-    memcpy(nu.source, source, sizeof(source));
-    memcpy(nu.token, token, sizeof(token));
-    memset(token, 0, sizeof(token));
+    nu.self_test = false;
+    nu.config = config;
+    memset(config.token, 0, sizeof(config.token));
     nu.port = port;
     nu.key = key;
     nu.seen = seen;
     nu.testing = testing;
+    LOCK();
     uint32_t revision = nu.view.revision + 1;
     nu.view = view;
     nu.view.revision = revision;
+    UNLOCK();
+    release_request();
     events_post(EVENT_UPDATE);
     return ok;
 }

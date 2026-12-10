@@ -54,18 +54,19 @@ static struct {
     char peer_name[32], feedback[64], draft[BLE_VALUE_MAX + 1];
     bool sending, confirming;
 } ui;
-/* The state on screen and the state being compared with it. Each is about
-   2 KB, so they are kept in PSRAM and survive closing the app. */
-static dl_ble_view_t *shown, *arriving;
+/* Keep the two screen snapshots in PSRAM while the app is open. */
+static dl_ble_view_t *screen_views, *shown, *arriving;
 static bool room(void)
 {
-    if (shown) return true;
+    if (screen_views) return true;
 #ifdef ESP_PLATFORM
-    shown = heap_caps_calloc(2, sizeof(*shown), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    screen_views = heap_caps_calloc(2, sizeof(*screen_views), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #endif
-    if (!shown) shown = calloc(2, sizeof(*shown));
-    if (shown) arriving = shown + 1;
-    return shown != NULL;
+    if (!screen_views) screen_views = calloc(2, sizeof(*screen_views));
+    if (!screen_views) return false;
+    shown = screen_views;
+    arriving = screen_views + 1;
+    return true;
 }
 static void paint(void);
 static void press(lv_event_t *e);
@@ -108,6 +109,7 @@ static void entry(lv_obj_t *container, int index, const char *title, const char 
 static void note(const char *s) { snprintf(ui.feedback, sizeof(ui.feedback), "%s", s); }
 static void route(page_t page)
 {
+    if (ui.page == EDIT && page != EDIT) memset(ui.draft, 0, sizeof(ui.draft));
     ui.page = page;
     note("");
     paint();
@@ -130,7 +132,7 @@ static bool submit(const dl_ble_request_t *request)
 }
 static bool simple(dl_ble_action_t action)
 {
-    dl_ble_request_t request = {.action = action};
+    dl_ble_request_t request = {.action = action, .link_id = shown->link_id};
     return submit(&request);
 }
 static bool same_address(dl_ble_addr_t a, dl_ble_addr_t b) { return !memcmp(&a, &b, sizeof(a)); }
@@ -431,7 +433,7 @@ static void phone(void)
            : visible ? tr("Visible / waiting for a phone to connect")
                      : tr("Hidden"),
            true, KIT_YELLOW);
-    if (v->value_len && (linked || v->echo_writes)) {
+    if (linked && v->echo_writes && v->value_len) {
         dl_ble_format_value(v->value, v->value_len, value, sizeof(value));
         snprintf(line, sizeof(line), tr("Last message: %s"), value);
     } else
@@ -515,6 +517,11 @@ static void changed(unsigned which, void *user)
         route(linked ? ui.resume : MENU);
         return;
     }
+    if (ui.page == EDIT && ui.sending &&
+        (!linked || !incoming->peripheral || incoming->link_id != ui.link)) {
+        route(PHONE);
+        return;
+    }
     if (ui.page == DEVICE || ui.page == VALUES || ui.page == VALUE || (ui.page == EDIT && !ui.sending)) {
         bool waiting = ui.page == DEVICE && !ui.link;
         if (linked && (waiting || incoming->link_id == ui.link)) ui.link = incoming->link_id;
@@ -540,6 +547,7 @@ static void open_link(void)
 }
 static void edit(bool sending)
 {
+    if (sending) ui.link = shown->link_id;
     ui.sending = sending;
     ui.edit_from = ui.page;
     ui.draft[0] = 0;
@@ -552,7 +560,8 @@ static void typed(const char *text, void *context)
         ble_app_back();
         return;
     }
-    dl_ble_request_t request = {.action = ui.sending ? DL_BT_SEND : DL_BT_WRITE, .handle = ui.value};
+    dl_ble_request_t request = {.action = ui.sending ? DL_BT_SEND : DL_BT_WRITE, .handle = ui.value,
+                                .link_id = ui.link};
     snprintf(ui.draft, sizeof(ui.draft), "%s", text);
     int length = dl_ble_parse_value(ui.draft, request.value, sizeof(request.value));
     if (length <= 0) {
@@ -568,7 +577,8 @@ static void code_typed(const char *text, void *context)
     if (!text) simple(DL_BT_REJECT);
     else if (strlen(text) != 6) keyboard_message(tr("The code has six digits."));
     else {
-        dl_ble_request_t request = {.action = DL_BT_APPROVE, .passkey = (uint32_t)strtoul(text, NULL, 10)};
+        dl_ble_request_t request = {.action = DL_BT_APPROVE, .passkey = (uint32_t)strtoul(text, NULL, 10),
+                                    .link_id = shown->link_id};
         submit(&request);
     }
 }
@@ -611,7 +621,7 @@ static void press(lv_event_t *e)
         snprintf(ui.value_uuid, sizeof(ui.value_uuid), "%s", chr->uuid);
         // Show the current reading straight away when there is one to fetch.
         if (chr->properties & DL_BLE_READ) {
-            dl_ble_request_t request = {.action = DL_BT_READ, .handle = chr->handle};
+            dl_ble_request_t request = {.action = DL_BT_READ, .handle = chr->handle, .link_id = v->link_id};
             dl_ble_submit(&request);
         }
         route(VALUE);
@@ -619,7 +629,7 @@ static void press(lv_event_t *e)
     }
     if (id >= SELECT_SERVICE && id < SELECT_SERVICE + v->svc_count) {
         const dl_ble_svc_t *service = &v->services[id - SELECT_SERVICE];
-        dl_ble_request_t request = {.action = DL_BT_CHARS, .handle = service->start};
+        dl_ble_request_t request = {.action = DL_BT_CHARS, .handle = service->start, .link_id = v->link_id};
         if (!submit(&request)) return;
         ui.service = service->start;
         snprintf(ui.service_uuid, sizeof(ui.service_uuid), "%s", service->uuid);
@@ -693,7 +703,7 @@ static void press(lv_event_t *e)
         simple(DL_BT_REJECT);
         break;
     case READ: {
-        dl_ble_request_t request = {.action = DL_BT_READ, .handle = ui.value};
+        dl_ble_request_t request = {.action = DL_BT_READ, .handle = ui.value, .link_id = v->link_id};
         submit(&request);
         break;
     }
@@ -703,7 +713,7 @@ static void press(lv_event_t *e)
     case LIVE: {
         const dl_ble_chr_t *chr = selected_value();
         dl_ble_request_t request = {.action = chr && chr->subscribed ? DL_BT_UNSUBSCRIBE : DL_BT_SUBSCRIBE,
-                                    .handle = ui.value};
+                                    .handle = ui.value, .link_id = v->link_id};
         submit(&request);
         break;
     }
@@ -771,6 +781,8 @@ void ble_app_close(void)
         lv_obj_remove_event_cb(ui.parent, closed);
         lv_obj_delete(ui.parent);
     }
+    free(screen_views);
+    screen_views = shown = arriving = NULL;
     // The name of the last device stays so the menu can still call it by name.
     char name[sizeof(ui.peer_name)];
     dl_ble_addr_t named = ui.named;

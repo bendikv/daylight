@@ -12,6 +12,7 @@ extern const app_host_t guest_host;
 #endif
 #if DAYLIGHT_STAGE >= 4
 extern const app_host_t ble_host, programs_host, file_tools_host, organizer_host, instruments_host, network_tools_host;
+extern const app_host_t browser_host;
 #endif
 
 static const app_host_t *const hosts[] = {
@@ -23,7 +24,7 @@ static const app_host_t *const hosts[] = {
     &guest_host,
 #endif
 #if DAYLIGHT_STAGE >= 4
-    &ble_host, &programs_host, &file_tools_host, &organizer_host, &instruments_host, &network_tools_host,
+    &ble_host, &programs_host, &file_tools_host, &organizer_host, &instruments_host, &network_tools_host, &browser_host,
 #endif
 };
 enum { HOSTS = sizeof(hosts) / sizeof(hosts[0]) };

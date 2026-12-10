@@ -83,6 +83,15 @@ class CompanionTest(unittest.TestCase):
                 ctl.export(Port(transfer()), NAME, dest)
             self.assertEqual(list(dest.parent.iterdir()), [dest])
 
+    def test_report_utc_and_set_from_host(self):
+        state = "TLS CLOCK state=synced source=sntp utc=1796900000 age_s=1"
+        self.assertEqual(self.run_cli(["tls-clock"], f"DL {state}\n".encode()),
+                         ("tls-clock", state + "\n"))
+        with patch.object(ctl.time, "time", return_value=1796900001.25):
+            command, _ = self.run_cli(["tls-clock", "--set-from-host"],
+                                      b"DL TLS CLOCK state=synced source=usb utc=1796900001 age_s=0\n")
+            self.assertEqual(command, "tls-clock set 1796900001")
+
     def test_acoustic_confirmation_and_on_device_memo_levels(self):
         self.assertEqual(self.run_cli(["audio-test"], b"DL AUDIO mic=ok speaker=ok acoustic=ok\n")[0], "audio-test")
         with self.assertRaises(SystemExit):

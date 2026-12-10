@@ -10,6 +10,13 @@ bool ui_touch_is_stationary(lv_obj_t *obj);
 void ui_cancel_touch(void);
 /* One observer receives each pointer sample before LVGL dispatches it. Pass NULL to stop. */
 void ui_touch_watch(void (*watch)(lv_point_t point, bool pressed));
+/* A pinch can start when both fingers hit this canvas. The handler sees both
+   positions, then NULL when either finger lifts. Pass NULL to unbind. */
+void ui_touch_bind_pinch(lv_obj_t *canvas, void (*handler)(const lv_point_t points[2]));
+/* The pointer driver publishes its physical contacts during the read callback.
+   An invalid report never stands in for a confirmed release. */
+enum { UI_TOUCH_CONTACTS_INVALID = 3 };
+void ui_touch_note_contacts(const lv_point_t points[2], unsigned count);
 /* A stroke that starts at the left edge and runs right, as a way Back. begin
    is asked when a finger lands there; false leaves the touch alone. Once the
    stroke is under way nothing on the page is pressed any more, and track
@@ -38,6 +45,9 @@ unsigned ui_touch_wakes(void);
 /* Qualification only. The caller holds the display lock outside input dispatch. */
 bool ui_check_pointer_idle(lv_indev_t *pointer);
 bool ui_check_pointer_stroke(lv_indev_t *pointer, lv_point_t from, lv_point_t to);
+/* Inspect a held stroke, then return to its start before releasing. */
+bool ui_check_pointer_return(lv_indev_t *pointer, lv_point_t from, lv_point_t to, void (*inspect)(void *), void *context);
+bool ui_check_pointer_pinch(lv_indev_t *pointer, const lv_point_t from[2], const lv_point_t to[2]);
 /* A tap as it meets a dimmed display. True when it was spent on waking. */
 bool ui_check_pointer_wake(lv_indev_t *pointer, lv_point_t at);
 #ifdef __cplusplus

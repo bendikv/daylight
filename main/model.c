@@ -259,6 +259,16 @@ bool model_check_alarm(model_t *m, int64_t local_epoch_seconds)
     return true;
 }
 
+int model_calendar_days(int year, int month, int day)
+{
+    static const uint16_t before[] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365};
+    if (year < 2000 || year > 2099 || month < 1 || month > 12 || day < 1) return -1;
+    const int years = year - 2000;
+    const bool leap = years % 4 == 0;
+    if (day > before[month] - before[month - 1] + (month == 2 && leap)) return -1;
+    return years * 365 + (years + 3) / 4 + before[month - 1] + (month > 2 && leap) + day - 1;
+}
+
 // X-Powers AXP2101, register map sections 8.2, 0x00/01 (power and charger),
 // 0x18 (gauge enable), 0x68 (battery detection) and 0xA4 (percentage).
 power_state_t power_decode(int status1, int status2, int gauge, int modules, int detector, bool usb_host)

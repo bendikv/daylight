@@ -32,7 +32,7 @@ void bluetooth_workflow(const std::filesystem::path &directory)
         lv_area_t at;lv_obj_get_coords(back,&at);
         static dl_ble_view_t before,after;
         dl_ble_snapshot(&before);
-        dl_ble_request_t again={};again.action=DL_BT_READ;again.handle=before.value_handle;
+        dl_ble_request_t again={};again.action=DL_BT_READ;again.handle=before.value_handle;again.link_id=before.link_id;
         expect(dl_ble_submit(&again),"The value can be read again");
         bool arrived=false;
         for(int i=0;i<400 && !arrived;++i){std::this_thread::sleep_for(std::chrono::milliseconds(2));dl_ble_snapshot(&after);arrived=after.revision!=before.revision;}
@@ -69,6 +69,38 @@ void bluetooth_workflow(const std::filesystem::path &directory)
     tap_label("Let a phone connect");wait_label("Phone link");wait_label("Daylight-AB12");
     expect_text("Stop being visible");
     save_png(directory/"bluetooth-phone.png");
+    expect(dl_ble_sim_phone(), "A phone can connect while Daylight is visible");
+    tap_label("Send message");
+    wait_label("Message to phone");
+    fill_text("First link");
+    tap_label("Send");
+    wait_label("Send message");
+    static dl_ble_view_t link;
+    dl_ble_snapshot(&link);
+    expect(link.echo_notifies == 1, "The connected phone can receive a message");
+    tap_label("Send message");
+    wait_label("Message to phone");
+    fill_text("Only for the first phone");
+    dl_ble_request_t drop = {};
+    drop.action = DL_BT_DISCONNECT;
+    drop.link_id = link.link_id;
+    expect(dl_ble_submit(&drop) && dl_ble_sim_phone(), "Another phone can connect after the first leaves");
+    dl_ble_request_t stale = drop;
+    stale.action = DL_BT_SEND;
+    stale.length = 1;
+    stale.value[0] = 'A';
+    expect(!dl_ble_submit(&stale), "A queued send must still belong to the current phone");
+    wait_label("Send message");
+    expect(!keyboard_is_open(), "Changing phones closes the old draft");
+    dl_ble_snapshot(&link);
+    expect(link.echo_notifies == 0 && link.value_len == 0, "A new phone starts with a clean session");
+    tap_label("Send message");
+    wait_label("Message to phone");
+    expect_typed("", "A new phone gets an empty editor");
+    tap_label("Cancel");
+    wait_label("Disconnect");
+    tap_label("Disconnect");
+    wait_label("Stop being visible");
     tap_label("Back");wait_label("Phone link / visible");
     // Leaving the app keeps the radio as it was; coming back shows it.
     leave_program(73);

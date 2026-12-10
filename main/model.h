@@ -71,3 +71,5 @@ action_t model_order_action(const uint8_t before[6], const uint8_t after[6]);
 void model_action(model_t *m, action_t action, uint64_t now_ms);
 bool model_tick(model_t *m, uint64_t now_ms);  // true once on focus completion
 bool model_check_alarm(model_t *m, int64_t local_epoch_seconds);
+/* Calendar date as days since 1 January 2000, or -1 outside 2000–2099 or if invalid. */
+int model_calendar_days(int year, int month, int day);

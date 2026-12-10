@@ -5,15 +5,37 @@
 #include "bsp/esp-bsp.h"
 #include "driver/i2c_master.h"
 
-enum { FT_DOWN = 0, FT_UP = 1, FT_CONTACT = 2, FT_RESERVED = 3, FT6336U_ADDRESS = 0x38 };
+enum {
+    FT_DOWN = 0, FT_UP = 1, FT_CONTACT = 2, FT_RESERVED = 3, FT6336U_ADDRESS = 0x38,
+    FT_FIRST_POINT = 3, FT_SECOND_POINT = 9, FT_REPORT_SIZE = 13,
+};
 
 typedef struct {
     i2c_master_dev_handle_t i2c;
+    const uint8_t *check_report;
     lv_point_t last;
-    uint16_t width, height;
+    uint16_t width, height, pair_ids;
     uint8_t id, previous_event;
     bool tracking, wait_for_clear;
 } core_touch_t;
+
+typedef struct {
+    lv_point_t point;
+    uint8_t id, event;
+} ft_contact_t;
+
+static ft_contact_t decode_contact(const uint8_t point[4])
+{
+    return (ft_contact_t){
+        .point = {(point[0] & 0x0f) << 8 | point[1], (point[2] & 0x0f) << 8 | point[3]},
+        .id = point[2] >> 4, .event = point[0] >> 6,
+    };
+}
+
+static bool inside_panel(const core_touch_t *touch, lv_point_t point)
+{
+    return point.x < touch->width && point.y < touch->height;
+}
 
 static void cancel_contact(lv_indev_t *pointer, core_touch_t *touch)
 {
@@ -22,7 +44,33 @@ static void cancel_contact(lv_indev_t *pointer, core_touch_t *touch)
         ui_cancel_touch();
         lv_indev_wait_release(pointer);
     }
+    touch->pair_ids = 0;
     touch->wait_for_clear = true;
+}
+
+static void reject_report(lv_indev_t *pointer, core_touch_t *touch)
+{
+    cancel_contact(pointer, touch);
+    ui_touch_note_contacts(NULL, UI_TOUCH_CONTACTS_INVALID);
+}
+
+static void read_pair(lv_indev_t *pointer, core_touch_t *touch, ft_contact_t a, ft_contact_t b)
+{
+    uint16_t ids = (1u << a.id) | (1u << b.id);
+    if (a.id == b.id || a.id == 0x0f || b.id == 0x0f ||
+        (a.event != FT_DOWN && a.event != FT_CONTACT) || (b.event != FT_DOWN && b.event != FT_CONTACT) ||
+        !inside_panel(touch, a.point) || !inside_panel(touch, b.point) ||
+        (touch->wait_for_clear && ids != touch->pair_ids) ||
+        (touch->tracking && !(ids & (1u << touch->id)))) {
+        reject_report(pointer, touch);
+        return;
+    }
+    /* Slot order can change without changing the identities of the pair. */
+    touch->pair_ids = ids;
+    touch->tracking = false;
+    touch->wait_for_clear = true;
+    const lv_point_t points[2] = {a.point, b.point};
+    ui_touch_note_contacts(points, 2);
 }
 
 static void read_touch(lv_indev_t *pointer, lv_indev_data_t *data)
@@ -31,22 +79,32 @@ static void read_touch(lv_indev_t *pointer, lv_indev_data_t *data)
     data->point = touch->last;
     data->state = LV_INDEV_STATE_RELEASED;
 
-    // Read mode, count, event, ID and coordinates in one FT6336U report.
+    // Read mode, count, and both contacts in one coherent FT6336U report.
     // The generic FT5x06 reader samples count and coordinates separately and
     // maps invalid counts to a successful empty report, which can end a tap.
-    uint8_t address = 0x00, frame[7];
-    if (i2c_master_transmit_receive(touch->i2c, &address, 1, frame, sizeof(frame), 20) != ESP_OK ||
-        (frame[0] & 0x70) || frame[2] > 1) {
-        cancel_contact(pointer, touch);
+    uint8_t address = 0x00, received[FT_REPORT_SIZE];
+    const uint8_t *frame = touch->check_report;
+    if (!frame) {
+        if (i2c_master_transmit_receive(touch->i2c, &address, 1, received, sizeof(received), 20) != ESP_OK) {
+            reject_report(pointer, touch);
+            return;
+        }
+        frame = received;
+    }
+    if ((frame[0] & 0x70) || frame[2] > 2) {
+        reject_report(pointer, touch);
+        return;
+    }
+    ft_contact_t first = decode_contact(frame + FT_FIRST_POINT);
+    if (frame[2] == 2) {
+        read_pair(pointer, touch, first, decode_contact(frame + FT_SECOND_POINT));
         return;
     }
 
-    uint8_t event = frame[3] >> 6, id = frame[5] >> 4;
-    lv_point_t point = {
-        .x = ((frame[3] & 0x0f) << 8) | frame[4],
-        .y = ((frame[5] & 0x0f) << 8) | frame[6],
-    };
-    bool inside = point.x < touch->width && point.y < touch->height;
+    uint8_t event = first.event, id = first.id;
+    lv_point_t point = first.point;
+    bool inside = inside_panel(touch, point);
+    touch->pair_ids = 0;
     if (frame[2] == 0) {
         // Some reports retain a valid final lift coordinate. Idle point
         // registers can also be stale or 0xff. Never jump to an idle value.
@@ -56,14 +114,19 @@ static void read_touch(lv_indev_t *pointer, lv_indev_data_t *data)
         }
         touch->tracking = false;
         touch->wait_for_clear = false;
+        ui_touch_note_contacts(NULL, 0);
         return;
     }
-    if (touch->wait_for_clear) return;
+    if (touch->wait_for_clear) {
+        ui_touch_note_contacts(NULL, 1);
+        return;
+    }
     if (!inside || id == 0x0f || event == FT_RESERVED ||
         (touch->tracking && (id != touch->id || (touch->previous_event == FT_CONTACT && event == FT_DOWN)))) {
-        cancel_contact(pointer, touch);
+        reject_report(pointer, touch);
         return;
     }
+    ui_touch_note_contacts(NULL, 1);
     if (event == FT_UP) {
         if (touch->tracking) data->point = touch->last = point;
         touch->tracking = false;
@@ -81,7 +144,24 @@ static void reset_touch(lv_event_t *event)
 {
     lv_indev_t *pointer = lv_event_get_current_target(event);
     core_touch_t *touch = lv_indev_get_driver_data(pointer);
-    if (touch->tracking) cancel_contact(pointer, touch);
+    if (touch->tracking || touch->pair_ids) cancel_contact(pointer, touch);
+}
+
+void daylight_check_touch_contacts(lv_indev_t *pointer, const lv_point_t points[2], unsigned count)
+{
+    core_touch_t *touch = lv_indev_get_driver_data(pointer);
+    uint8_t frame[FT_REPORT_SIZE] = {0};
+    frame[2] = count;
+    for (unsigned i = 0; i < count && i < 2; ++i) {
+        uint8_t *point = frame + (i ? FT_SECOND_POINT : FT_FIRST_POINT);
+        point[0] = (FT_CONTACT << 6) | ((unsigned)points[i].x >> 8);
+        point[1] = points[i].x;
+        point[2] = (i << 4) | ((unsigned)points[i].y >> 8);
+        point[3] = points[i].y;
+    }
+    touch->check_report = frame;
+    lv_indev_read(pointer);
+    touch->check_report = NULL;
 }
 
 static void delete_touch(lv_event_t *event)

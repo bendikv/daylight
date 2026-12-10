@@ -3,6 +3,8 @@
 #include "toast.h"
 extern "C" {
 #include "model.h"
+#include "browser.h"
+#include "browser_viewer.h"
 #include "library.h"
 #include "files_app.h"
 #include "file_tools.h"
@@ -48,6 +50,7 @@ extern "C" {
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 #include <fstream>
 #include <set>
 
@@ -317,6 +320,7 @@ void touch(int x, int y, bool down)
 }
 
 void tap_label(const char *name);
+void expect_pixel(int x, int y, uint32_t rgb, const char *what);
 void tap(int x, int y)
 {
     touch(x, y, true);
@@ -848,7 +852,7 @@ void all_programs(const std::filesystem::path &directory)
         char name[36];std::snprintf(name,sizeof(name),"app-%03u.png",id);save_png(directory/name);
         leave_program(id);
     }
-    expect(count==31 && groups.size()==7,"Curated catalog coverage");
+    expect(count==32 && groups.size()==7,"Curated catalog coverage");
     std::printf("Launched %u programs in %zu categories through the touch Library.\n",count,groups.size());
 }
 
@@ -857,6 +861,304 @@ void fill_text(const char *value)
     auto *box=find_class(lv_screen_active(),&lv_textarea_class);
     expect(box!=nullptr,"Text area missing");
     lv_textarea_set_text(box,value);
+}
+
+lv_obj_t *browser_viewport()
+{
+    auto *page = lv_obj_get_child(lv_screen_active(), -1);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(page); ++i) {
+        auto *view = lv_obj_get_child(page, i);
+        if (lv_obj_has_flag(view, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_dir(view) == LV_DIR_VER) return view;
+    }
+    return nullptr;
+}
+
+void tap_browser_link(const char *name)
+{
+    auto *viewport = browser_viewport();
+    auto *label = viewport ? find_label(viewport, name) : nullptr;
+    expect(label, (std::string("Missing browser link: ") + name).c_str());
+    lv_obj_scroll_to_view_recursive(label, LV_ANIM_OFF);
+    lv_obj_update_layout(lv_screen_active());
+    label = find_label(viewport, name);
+    expect(label, (std::string("Missing browser link after scrolling: ") + name).c_str());
+    lv_area_t bounds;
+    lv_obj_get_coords(label, &bounds);
+    tap(bounds.x1 + 8, (bounds.y1 + bounds.y2) / 2);
+}
+
+void test_browser(const std::filesystem::path &directory)
+{
+    from_home(BROWSER_APP_ID);
+    char motion[200] = "";
+    expect(browser_check_scroll(motion, sizeof(motion)), motion);
+    std::printf("Browser touch stress passed: %s.\n", motion);
+    tap_label("Search or address");
+    fill_text("daylight.test");
+    tap_label("Go");
+    wait_label("Open a second page");
+    save_png(directory / "browser-page.png");
+    auto *reader = browser_viewport();
+    expect(reader, "Browser renders a row window");
+    uint32_t builds = kit_last().serial;
+    move_finger(156, 191, 3);
+    for (int i = 1; i <= 10; ++i) move_finger(156, 191 - 9*i, 2);
+    lift_finger(156, 101);
+    step(350);
+    expect(lv_obj_get_scroll_y(reader) > 45 && reader == browser_viewport() && kit_last().serial == builds,
+           "The same reader scrolls and keeps its momentum without rebuilding");
+    lv_obj_scroll_to_y(reader, 80, LV_ANIM_OFF);
+    auto *jump = wait_label("Jump to the end");
+    lv_area_t link_bounds;
+    lv_obj_get_coords(jump, &link_bounds);
+    int start_y = (link_bounds.y1 + link_bounds.y2) / 2;
+    int start_scroll = lv_obj_get_scroll_y(reader);
+    move_finger(100, start_y, 3);
+    for (int i = 1; i <= 12; ++i) move_finger(100, start_y - i * 6, 2);
+    expect(lv_obj_get_scroll_y(reader) >= start_scroll + 66,
+           "A single drag keeps moving after its pressed link leaves the recycled window");
+    lift_finger(100, start_y - 72);
+    step(350);
+    lv_obj_scroll_to_y(reader, 0, LV_ANIM_OFF);
+    tap_browser_link("Open a second page");
+    wait_label("Second browser page");
+    tap_label("Back");
+    wait_label("Daylight browser test");
+    tap_label("Bookmark");
+    wait_label("Bookmark added");
+    tap_label("My pages");
+    tap_label("Daylight browser test");
+    wait_label("Open a second page");
+    tap_label("Save page");
+    wait_label("Page saved to SD");
+    tap_label("Saved");
+    tap_label("Daylight browser test");
+    wait_label("Offline copy");
+    wait_label("Open a second page");
+    save_png(directory / "browser-offline.png");
+    auto *offline_reader = browser_viewport();
+    tap_browser_link("Jump to the end");
+    expect(lv_obj_get_scroll_y(offline_reader) > 600, "An offline section link jumps without loading the network");
+    tap_label("Back");
+    expect(lv_obj_get_scroll_y(offline_reader) < 200, "Back restores the reading position before the jump");
+    char state[320];
+    browser_report(state, sizeof(state));
+    expect(std::strstr(state, "offline=1") && std::strstr(state, "bookmarks=1"),
+           "Offline snapshot contains links and its bookmark persists");
+    tap_label("https://daylight.test/");
+    fill_text("https://daylight.test/next#this-is-a-long-address-that-should-stay-on-one-line");
+    tap_label("Go");
+    wait_label("Second browser page");
+    auto *body = lv_obj_get_child(lv_screen_active(), -1);
+    auto *address = lv_obj_get_child(lv_obj_get_child(body, 0), 0);
+    expect(address && lv_obj_get_height(address) == lv_font_get_line_height(KIT_BODY),
+           "The address bar stays one line for a long URL");
+    save_png(directory / "browser-long-address.png");
+
+    tap(120, 57);
+    wait_label("Search or address");
+    tap_label("Clear");
+    expect(!*keyboard_text(), "Clear replaces an existing address with an empty search field");
+    fill_text("cores3 documentation");
+    tap_label("Go");
+    wait_label("Browser search result");
+    save_png(directory / "browser-search.png");
+    tap_browser_link("Browser search result");
+    wait_label("Second browser page");
+
+    expect(browser_open_address("https://daylight.test/images"), "Open page with both image formats");
+    wait_label("Images browser test");
+    reader = browser_viewport();
+    expect(reader, "Inline images use the same reader");
+    builds = kit_last().serial;
+    auto wait_images = [&](const char *wanted) {
+        for (int i = 0; i < 200; ++i) {
+            browser_report(state, sizeof(state));
+            if (std::strstr(state, wanted)) return;
+            step(20);
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        }
+        throw std::runtime_error(std::string("Browser images did not finish: ") + state);
+    };
+    wait_images("loaded=1");
+    expect(lv_obj_get_scroll_y(reader) == 0, "First image does not move the page");
+    save_png(directory / "browser-image-png.png");
+    move_finger(156, 198, 3);
+    for (int i = 1; i <= 12; ++i) move_finger(156, 198 - 7*i, 2);
+    expect(lv_obj_get_scroll_y(reader) > 50, "Drag moves across a decoded image");
+    lift_finger(156, 114);
+    for (int frame = 0; frame < 100; ++frame) step(16);
+    lv_obj_scroll_to_y(reader, 160, LV_ANIM_OFF);
+    step(16);
+    int image_scroll = lv_obj_get_scroll_y(reader);
+    wait_images("loaded=2");
+    if (reader != browser_viewport() || kit_last().serial != builds || lv_obj_get_scroll_y(reader) != image_scroll) {
+        std::fprintf(stderr, "Image reader=%d builds=%u/%u scroll=%d/%d\n", reader == browser_viewport(),
+                     kit_last().serial, builds, lv_obj_get_scroll_y(reader), image_scroll);
+        throw std::runtime_error("Both images decode without rebuilding or moving the reader");
+    }
+    save_png(directory / "browser-image-jpeg.png");
+    tap(156, 135);
+    wait_images("view=2 detail=ready image=96x54");
+    wait_images("previews=1");
+    char slide_result[180] = "Live preview check did not finish";
+    expect(browser_check_slide(slide_result, sizeof(slide_result)), slide_result);
+    lv_area_t link;
+    move_finger(160, 105, 2);
+    move_finger(178, 170, 2);
+    lift_finger(178, 170);
+    wait_images("view=2 detail=ready");
+    move_finger(160, 105, 2);
+    move_finger(245, 105, 2);
+    move_finger(170, 105, 2);
+    lift_finger(170, 105);
+    wait_images("view=2 detail=ready");
+    expect(browser_check_swipe_viewer(-1), "Swipe right to the previous image");
+    wait_images("view=1 ");
+    expect(!browser_viewer_control_area(BROWSER_VIEWER_LINK, &link), "An unlinked selection hides Open link");
+    expect(browser_check_swipe_viewer(-1), "Swipe right at the first image completes");
+    wait_images("view=1 ");
+    expect(browser_check_swipe_viewer(1), "Swipe left to the next image during loading");
+    wait_images("view=2 detail=ready image=96x54");
+    expect(browser_viewer_control_area(BROWSER_VIEWER_LINK, &link), "The current linked image offers Open link again");
+    expect(browser_check_swipe_viewer(1), "Swipe left at the last image completes");
+    wait_images("view=2 detail=ready");
+    auto zoom_is_fit = [] {
+        unsigned zoom = 0;
+        return browser_viewer_report(&zoom, nullptr, nullptr, nullptr, nullptr) && zoom == 100;
+    };
+    tap(155, 114);
+    step(330);
+    tap(155, 114);
+    expect(zoom_is_fit(), "Separated taps do not act as a double tap");
+    tap(190, 114);
+    expect(zoom_is_fit(), "Taps on distant points do not act as a double tap");
+    move_finger(190, 114, 2);
+    move_finger(225, 114, 2);
+    lift_finger(225, 114);
+    tap(190, 114);
+    expect(zoom_is_fit(), "A drag cancels a pending double tap");
+    step(330);
+    const lv_point_t over_controls[2] = {{150, 114}, {170, 228}};
+    const lv_point_t inside_canvas[2] = {{120, 120}, {210, 145}};
+    expect(ui_check_pointer_pinch(pointer, over_controls, inside_canvas) && zoom_is_fit(),
+           "A pinch that starts on a control cannot capture the canvas mid-gesture");
+    char viewer_result[180] = "Viewer controls did not finish";
+    expect(browser_check_viewer(viewer_result, sizeof(viewer_result)), viewer_result);
+    int initial_pan_x = 0, final_pan_x = 0;
+    browser_viewer_report(nullptr, &initial_pan_x, nullptr, nullptr, nullptr);
+    expect(browser_check_swipe_viewer(-1), "Horizontal drag completes when zoomed");
+    wait_images("view=2 detail=ready image=96x54");
+    browser_viewer_report(nullptr, &final_pan_x, nullptr, nullptr, nullptr);
+    expect(initial_pan_x != final_pan_x, "Horizontal drag moves the zoomed image without selecting its neighbor");
+    expect_pixel(72, 21, KIT_INK, "The viewer header covers the page beneath it");
+    expect_pixel(220, 228, KIT_INK, "The viewer footer covers the reader controls");
+    save_png(directory / "browser-image-zoom.png");
+    expect(browser_check_close_viewer(), "The viewer Back button returns to the reader");
+    expect(reader == browser_viewport() && lv_obj_get_scroll_y(reader) == image_scroll,
+           "Closing the viewer preserves the reader and its scroll position");
+    tap(156, 135);
+    expect(browser_viewer_control_area(BROWSER_VIEWER_LINK, &link), "Linked images still offer Open link");
+    tap((link.x1 + link.x2) / 2, (link.y1 + link.y2) / 2);
+    wait_label("Second browser page");
+    tap_label("Back");
+    tap_label("Save page");
+    wait_label("Page and images saved");
+    tap_label("Saved");
+    tap_label("Images browser test");
+    wait_label("Offline copy");
+    wait_images("embedded=2");
+    expect(browser_reveal_image(1), "First offline picture has a display slot");
+    wait_images("ready=00000001");
+    save_png(directory / "browser-image-offline.png");
+    expect(browser_reveal_image(2), "Second offline picture has a display slot");
+    reader = browser_viewport();
+    builds = kit_last().serial;
+    image_scroll = lv_obj_get_scroll_y(reader);
+    wait_images("ready=00000003");
+    expect(reader == browser_viewport() && kit_last().serial == builds && lv_obj_get_scroll_y(reader) == image_scroll,
+           "An embedded image reads from SD without moving or rebuilding the viewport");
+    expect(browser_check_open_viewer(2), "A tap opens a saved image in the viewer");
+    wait_images("view=2 detail=ready image=96x54");
+    struct PreviewFrame { lv_area_t area; int translation; std::vector<uint16_t> rendered; };
+    auto canvas_pixels = [](lv_area_t area) {
+        std::vector<uint16_t> rendered;
+        for (int y = area.y1; y <= area.y2; ++y)
+            for (int x = area.x1; x <= area.x2; ++x) rendered.push_back(pixels[y * width + x]);
+        return rendered;
+    };
+    auto preview_then_cancel = [&](int direction, const char *filename) {
+        lv_area_t canvas;
+        expect(browser_viewer_control_area(BROWSER_VIEWER_IMAGE, &canvas), "Viewer canvas is visible");
+        lv_refr_now(nullptr);
+        const auto current = canvas_pixels(canvas);
+        int center_x = (canvas.x1 + canvas.x2) / 2, center_y = (canvas.y1 + canvas.y2) / 2;
+        int distance = lv_area_get_width(&canvas) / 3 * direction;
+        move_finger(center_x + distance, center_y, 2);
+        move_finger(center_x - distance, center_y, 2);
+        int offset = 0, incoming = 0;
+        bool visible = false;
+        lv_area_t neighbor;
+        expect(browser_viewer_swipe_state(&offset, &incoming, &visible) && visible && incoming == direction &&
+               offset == -2 * distance && browser_viewer_neighbor_area(&neighbor),
+               "The neighboring bitmap is visible and moving while the finger is down");
+        save_png(directory / filename);
+        PreviewFrame held{neighbor, direction * lv_area_get_width(&canvas) + offset, canvas_pixels(neighbor)};
+        move_finger(center_x + distance - direction * 12, center_y, 2);
+        lift_finger(center_x + distance - direction * 12, center_y);
+        lv_refr_now(nullptr);
+        expect(browser_viewer_swipe_state(&offset, nullptr, &visible) && offset == 0 && !visible &&
+               canvas_pixels(canvas) == current, "Sliding back and releasing restores the same image pixels");
+        return held;
+    };
+    auto expect_same_image_at_rest = [&](const PreviewFrame &held) {
+        lv_area_t at_rest = held.area;
+        at_rest.x1 -= held.translation;
+        at_rest.x2 -= held.translation;
+        lv_refr_now(nullptr);
+        // LVGL's horizontal sampling can shift by two pixels when the same scaled image is clipped.
+        size_t at = 0;
+        for (int y = at_rest.y1; y <= at_rest.y2; ++y) {
+            for (int x = at_rest.x1; x <= at_rest.x2; ++x) {
+                bool matched = false;
+                for (int sample = std::max(0, x - 2); sample <= std::min(width - 1, x + 2); ++sample)
+                    matched = matched || pixels[y * width + sample] == held.rendered[at];
+                expect(matched, "The held preview shows the selected neighbor's actual pixels");
+                ++at;
+            }
+        }
+    };
+    wait_images("previews=1");
+    auto previous = preview_then_cancel(-1, "browser-saved-previous-preview.png");
+    wait_images("view=2 detail=ready image=96x54");
+    expect(browser_check_swipe_viewer(-1), "Swipe right to the previous saved image");
+    wait_images("view=1 detail=ready image=112x60");
+    expect_same_image_at_rest(previous);
+    wait_images("previews=2");
+    auto next = preview_then_cancel(1, "browser-saved-next-preview.png");
+    wait_images("view=1 detail=ready image=112x60");
+    expect(browser_check_swipe_viewer(1), "Swipe left to the next saved image");
+    wait_images("view=2 detail=ready image=96x54");
+    expect_same_image_at_rest(next);
+    expect(browser_check_viewer(viewer_result, sizeof(viewer_result)), viewer_result);
+    save_png(directory / "browser-image-offline-zoom.png");
+    lv_area_t fit;
+    expect(browser_viewer_control_area(BROWSER_VIEWER_FIT, &fit), "Saved viewers offer Fit after zooming");
+    tap((fit.x1 + fit.x2) / 2, (fit.y1 + fit.y2) / 2);
+    expect(zoom_is_fit() && browser_check_swipe_viewer(-1), "Fit restores sideways paging on saved images");
+    wait_images("view=1 detail=ready image=112x60");
+    expect(browser_check_close_viewer(), "Back closes the saved image viewer");
+    expect(reader == browser_viewport() && lv_obj_get_scroll_y(reader) == image_scroll,
+           "Back keeps the original position after switching saved images");
+
+    expect(browser_open_address("https://daylight.test/webp"), "Open a WebP page");
+    wait_label("WebP browser test");
+    wait_images("loaded=1");
+    expect_pixel(155, 151, 0x2945F7, "Opaque WebP keeps its blue in RGB565");
+    expect_pixel(165, 151, 0xFFDB63, "Opaque WebP keeps its yellow in RGB565");
+    save_png(directory / "browser-image-webp.png");
+    leave_program(BROWSER_APP_ID);
+    std::puts("Browser navigation, search, live/offline swipe previews and cancellation, pinch, double-tap and pan passed.");
 }
 
 // The shared keyboard draws its keys itself, so tests ask it where a key is and
@@ -2276,6 +2578,23 @@ void test_side_button()
     press_side_button();
     expect(!on_screen("Quick controls"), "On Home a second press closes the controls");
     expect_text("Daylight");
+    // Back dismisses one layer at a time when a dialog or the switcher covers Home.
+    press_side_button();
+    tap_label("Restart");
+    expect_text("Restart Daylight?");
+    auto before = last_action;
+    press_side_button();
+    expect(!on_screen("Restart Daylight?") && last_action == before, "Back cancels restart");
+    expect_text("Quick controls");
+    tap_label("Switch app");
+    expect_text("Recent");
+    press_side_button();
+    expect(!on_screen("Recent") && on_screen("Quick controls"), "Back closes the switcher and leaves its controls");
+    press_side_button();
+    tap(65,20);
+    expect_text("Recent");
+    press_side_button();
+    expect(!on_screen("Recent") && !on_screen("Quick controls"), "Back closes the switcher opened from Home");
     // In an app it goes back a step, and from the app's first page Home.
     open_settings();
     expect_text("Brightness");
@@ -2290,6 +2609,10 @@ void test_side_button()
     press_side_button();
     expect(!on_screen("Quick controls"), "Back closes the controls");
     expect_text("Brightness");
+    tap_label("Brightness");
+    expect_text("80%");
+    press_side_button();
+    expect(!on_screen("80%") && on_screen("Cat"), "Back closes the brightness picker and keeps Settings");
     // The keyboard is put away, and the page that asked for it stays.
     tap_label("Cat");
     tap_label("Name");
@@ -2312,7 +2635,22 @@ void test_side_button()
     expect_text("Edit Home");
     expect(!on_screen("Quick controls"), "Back from the choice of Home");
     ui_check_launch(1);
-    std::puts("Side button: controls on Home, Back in apps, over the controls, the keyboard and Home's own screens passed.");
+    ui_check_launch(11);
+    tap(200,90);
+    expect_text("--:--");
+    press_side_button();
+    expect(!on_screen("--:--") && on_screen("Set time"), "Back closes the time keypad and keeps the clock editor");
+    ui_check_launch(1);
+    from_home(21);
+    tap_label("Internal");
+    tap_label("Menu");
+    tap_label("New folder");
+    expect(keyboard_is_open(), "Files asks for a folder name");
+    press_side_button();
+    expect(!keyboard_is_open(), "Back cancels the new folder");
+    wait_label("Menu");
+    ui_check_launch(1);
+    std::puts("Side button passed: modal and keyboard cancellation, controls, switcher, and Back in Files, Clock, Settings and the Home editor.");
 }
 
 void scenic_home_again()
@@ -2353,6 +2691,12 @@ void test_scenic_home(const std::filesystem::path &directory)
     at_time(15, 0);
     expect(home_scene_light(&x, &y, &radius) && x > 200, "The afternoon sun is past the time");
     expect_pixel(x, y + 6, 0xFFEB58, "The sun is the kit's yellow");
+    at_time(15, 39);
+    expect(home_scene_light(&x, &y, &radius), "The sun remains visible before its vertical step");
+    const int prior_x = x, prior_y = y;
+    at_time(15, 40);
+    expect(home_scene_light(&x, &y, &radius) && x == prior_x && y == prior_y + 2, "The light can move down without moving across");
+    expect_pixel(x, y + radius, 0xFFEB58, "The vertical step redraws the sun below the clock text");
     at_time(0, 0);
     expect_pixel(4, 150, 0x162048, "The night's mountains are dark");
     at_time(9, 41);
@@ -2761,6 +3105,7 @@ void screenshots(const std::filesystem::path &directory)
     test_media_browsers(directory);
     test_everyday_files_media();
     test_side_button();
+    test_browser(directory);
     test_scenic_home(directory);
     std::puts("Touch navigation, quick controls, app reordering, power states, day/night motion and idle checks passed.");
     audit_write(directory);

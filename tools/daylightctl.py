@@ -294,10 +294,12 @@ def main(argv=None):
     actions.add_parser("status", help="Show live device status")
     actions.add_parser("audio-test", help="Check the speaker acoustically using two tones and the onboard mic")
     checks = actions.add_parser("check", help="Run a device qualification check")
-    checks.add_argument("stage", choices=("card","sd","sd-files","files","wifi","radio","guest","programs","launcher","network","core","journeys","home","sd-pin","ble","keyboard","statusbar","system","lock","cat","netupdate","lang"))
+    checks.add_argument("stage", choices=("card","sd","sd-files","files","wifi","radio","guest","programs","launcher","network","core","journeys","home","sd-pin","ble","keyboard","statusbar","system","lock","cat","netupdate","lang","browser-scroll","browser-viewer","browser-slide"))
     checks.add_argument("hold", nargs="?", choices=("hold",), help="With lock: leave the device locked with the check's PIN, 2580, until unlock or restart")
     bluetooth=actions.add_parser("ble",help="Drive Bluetooth: on, off, scan, near, connect N, tree, read N, show, status ...")
     bluetooth.add_argument("words",nargs="+")
+    browser = actions.add_parser("browser", help="Show browser status or open, save, or reopen a page")
+    browser.add_argument("words", nargs="*")
     actions.add_parser("install-counter",help="Add Pocket Counter to an unused SD package directory")
     phone=actions.add_parser("phone",help="Run the over-the-air file transfer fixture with a phone")
     phone.add_argument("operation",choices=("start","status","stop"))
@@ -305,6 +307,8 @@ def main(argv=None):
     levels.add_argument("name", type=name_arg)
     clock = actions.add_parser("sync-clock", help="Set the device clock to this computer's local date and time")
     clock.add_argument("--time", type=time_arg, metavar="HH:MM", help="Set this time and leave the date as it is")
+    utc = actions.add_parser("tls-clock", help="Read the UTC clock used to check HTTPS certificates")
+    utc.add_argument("--set-from-host", action="store_true", help="Set UTC from this computer when Internet time is unavailable")
     shot = actions.add_parser("screenshot", help="Save what the display shows as a PNG, and optionally compare it")
     shot.add_argument("destination", type=Path, help="Output PNG path")
     shot.add_argument("--open", type=int, metavar="ID", help="Open this app first")
@@ -390,6 +394,21 @@ def main(argv=None):
                 print(reply)
                 if not reply.startswith("BLE "):
                     raise DeviceError("Unexpected Bluetooth reply.")
+            elif args.action == "browser":
+                command = " ".join(["browser"] + args.words)
+                query = " ".join(args.words[1:])
+                is_query = (args.words[:1] == ["query"] and query and query.isprintable()
+                            and len(query.encode("utf-8")) <= 383)
+                if not is_query and not re.fullmatch(
+                    r"browser( sample| mark| save| open [!-~]{1,383}| saved P[0-9A-F]{7}\.DLW| reveal [0-9]{1,2}"
+                    r"| view (?:[0-9]{1,2}|back)| swipe (?:left|right))?", command
+                ):
+                    raise DeviceError("Use: browser, browser open URL, browser query WORDS, browser sample, browser mark, "
+                                      "browser save, browser saved KEY, browser reveal N, browser view N/back or browser swipe left/right.")
+                reply = next(request(port, command))
+                if not reply.startswith("BROWSER "):
+                    raise DeviceError("Unexpected browser reply.")
+                print(reply)
             elif args.action == "screenshot":
                 if args.open is not None:
                     reply = next(request(port, f"open {args.open}"))
@@ -580,6 +599,12 @@ def main(argv=None):
                 if reply != "OK clock":
                     raise DeviceError("Clock update was not acknowledged.")
                 print(f"Device clock set to {stamp}.")
+            elif args.action == "tls-clock":
+                command = f"tls-clock set {int(time.time())}" if args.set_from_host else "tls-clock"
+                reply = next(request(port, command))
+                if not reply.startswith("TLS CLOCK "):
+                    raise DeviceError("Unexpected UTC clock reply.")
+                print(reply)
             elif args.action == "list":
                 print("\n".join(recordings(port)) or "No recordings.")
             else:

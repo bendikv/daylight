@@ -3,6 +3,7 @@
 #include "settings.h"
 #include "kit.h"
 #include "app_icons.h"
+#include "browser.h"
 #include "os_stage.h"
 #include "pixel_font.h"
 #include "touch_input.h"
@@ -39,6 +40,7 @@ static const char *const names[101] = {
     [71] = N_("Wi-Fi Manager"),
     [72] = N_("Connection Check"),
     [73] = N_("Bluetooth"),
+    [BROWSER_APP_ID] = N_("Browser"),
     [76] = N_("File Transfer"),
     [80] = N_("Clock Sync"),
 };
@@ -60,6 +62,12 @@ bool library_available(unsigned id)
         case 23: return DAYLIGHT_STAGE >= 3;
         default: return id>0 && id<101 && names[id] && DAYLIGHT_STAGE>=4;
     }
+}
+unsigned library_count(void)
+{
+    unsigned count = 0;
+    for (unsigned id = 1; id <= 100; ++id) count += library_available(id);
+    return count;
 }
 static void draw(void);
 static void remember(void)

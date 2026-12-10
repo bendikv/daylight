@@ -2,6 +2,9 @@
 #include "app_list.h"
 #include "lvgl_private.h"
 #include <stdatomic.h>
+#ifdef ESP_PLATFORM
+#include "core_touch.h"
+#endif
 
 // The CoreS3 has a single touch surface. Keep the first point for the entire
 // contact, even when the finger slowly crosses several samples or changes direction.
@@ -29,6 +32,59 @@ static const ui_edge_t *edge;
 static enum { EDGE_NONE, EDGE_MAYBE, EDGE_HELD } edging;
 static bool edge_far;
 void ui_touch_edge(const ui_edge_t *handlers) { edge = handlers; edging = EDGE_NONE; }
+
+enum { CONTACTS_UNREPORTED = UI_TOUCH_CONTACTS_INVALID + 1 };
+static unsigned contact_count;
+static lv_point_t contacts[2];
+static struct {
+    lv_obj_t *canvas;
+    void (*handler)(const lv_point_t points[2]);
+    bool latched, active;
+} pinch;
+
+void ui_touch_note_contacts(const lv_point_t points[2], unsigned count)
+{
+    if (count == 2 && points) {
+        contacts[0] = points[0];
+        contacts[1] = points[1];
+    } else if (count >= 2) count = UI_TOUCH_CONTACTS_INVALID;
+    contact_count = count;
+}
+
+static void pinch_canvas_deleted(lv_event_t *event)
+{
+    if (pinch.canvas == lv_event_get_current_target(event)) ui_touch_bind_pinch(NULL, NULL);
+}
+
+void ui_touch_bind_pinch(lv_obj_t *canvas, void (*handler)(const lv_point_t points[2]))
+{
+    if (pinch.canvas == canvas && pinch.handler == handler) return;
+    if (pinch.canvas) lv_obj_remove_event_cb(pinch.canvas, pinch_canvas_deleted);
+    pinch.canvas = canvas;
+    pinch.handler = canvas ? handler : NULL;
+    pinch.active = false;
+    if (canvas) lv_obj_add_event_cb(canvas, pinch_canvas_deleted, LV_EVENT_DELETE, NULL);
+}
+
+static bool hits_canvas(lv_indev_t *pointer, lv_point_t point)
+{
+    lv_display_t *display = lv_indev_get_display(pointer);
+    if (!display || !pinch.canvas) return false;
+    lv_obj_t *hit = lv_indev_search_obj(lv_display_get_layer_sys(display), &point);
+    if (!hit) hit = lv_indev_search_obj(lv_display_get_layer_top(display), &point);
+    if (!hit) hit = lv_indev_search_obj(lv_display_get_screen_active(display), &point);
+    for (; hit; hit = lv_obj_get_parent(hit)) if (hit == pinch.canvas) return true;
+    return false;
+}
+
+static bool canvas_uncovered(lv_indev_t *pointer)
+{
+    if (!pinch.canvas) return false;
+    lv_area_t bounds;
+    lv_obj_get_coords(pinch.canvas, &bounds);
+    return hits_canvas(pointer, (lv_point_t){(bounds.x1 + bounds.x2) / 2, (bounds.y1 + bounds.y2) / 2});
+}
+
 /* True when obj or something it sits in moves with a dragging finger. */
 static bool follows_finger(lv_obj_t *obj)
 {
@@ -56,11 +112,66 @@ void ui_cancel_touch(void)
     app_list_cancel_drag();
 }
 
+static void set_poll_period(lv_indev_t *pointer, bool touched)
+{
+    uint32_t wanted = touched ? CONTACT_MS : atomic_load(&asleep) == 2 ? DARK_MS : IDLE_MS;
+    if (wanted != period && lv_indev_get_mode(pointer) == LV_INDEV_MODE_TIMER) {
+        lv_timer_set_period(lv_indev_get_read_timer(pointer), wanted);
+        period = wanted;
+    }
+}
+
+static bool route_pinch(lv_indev_t *pointer, lv_indev_data_t *data, bool awake_only)
+{
+    if (contact_count < 2 && !pinch.latched) return false;
+    if (!pinch.latched) {
+        pinch.latched = true;
+        pinch.active = contact_count == 2 && !awake_only && !watcher && edging != EDGE_HELD &&
+                       pinch.handler && hits_canvas(pointer, contacts[0]) && hits_canvas(pointer, contacts[1]);
+        bool cancel_edge = edging == EDGE_HELD;
+        edging = EDGE_NONE;
+        if (cancel_edge && edge && edge->end) edge->end(false);
+        ui_cancel_touch();
+        if (down && watcher) watcher(data->point, false);
+        down = false;
+        /* The LVGL pointer must lose the first press without emitting a tap. */
+        lv_indev_wait_release(pointer);
+    }
+    if (pinch.active) {
+        if (contact_count == 2 && !awake_only && !watcher && canvas_uncovered(pointer)) {
+            lv_display_trigger_activity(lv_indev_get_display(pointer));
+            pinch.handler(contacts);
+        } else {
+            pinch.active = false;
+            pinch.handler(NULL);
+        }
+    }
+    /* A remaining finger is still part of the pinch. Wait for real all-up. */
+    if (!contact_count) pinch.latched = false;
+    data->state = LV_INDEV_STATE_RELEASED;
+    set_poll_period(pointer, contact_count == 1 || contact_count == 2);
+    return true;
+}
+
 static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
 {
+    contact_count = CONTACTS_UNREPORTED;
     read_pointer(pointer, data);
     atomic_fetch_add(&polls, 1);
     bool touched = data->state == LV_INDEV_STATE_PRESSED;
+    if (contact_count == CONTACTS_UNREPORTED) contact_count = touched ? 1 : 0;
+    bool awake_only = waking;
+    /* A pair may wake a sleeping display just like a single finger. Neither
+       finger can start a gesture until both lift. */
+    if ((touched || contact_count == 2) && !down && !waking && edging != EDGE_HELD && atomic_exchange(&asleep, 0)) {
+        awake_only = waking = true;
+        ++wakes;
+        lv_display_trigger_activity(lv_indev_get_display(pointer));
+        if (woken) woken();
+    }
+    if (waking) waking = contact_count != 0;
+    if (route_pinch(pointer, data, awake_only)) return;
+
     bool pressed = touched;
     if (edging == EDGE_HELD) {
         /* The stroke has the touch. LVGL sees no finger until this one lifts. */
@@ -75,16 +186,7 @@ static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
         data->state = LV_INDEV_STATE_RELEASED;
         return;
     }
-    /* A touch on a dimmed or dark display brightens it and does nothing else.
-       LVGL sees no press for as long as that finger stays down. */
-    if (pressed && !down && !waking && atomic_exchange(&asleep, 0)) {
-        waking = true;
-        ++wakes;
-        lv_display_trigger_activity(NULL);
-        if (woken) woken();
-    }
-    if (waking) {
-        waking = pressed;
+    if (awake_only) {
         pressed = false;
         data->state = LV_INDEV_STATE_RELEASED;
     }
@@ -116,11 +218,7 @@ static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
         }
     }
     /* Read often under a finger, less often without one, seldom in the dark. */
-    uint32_t wanted = touched ? CONTACT_MS : atomic_load(&asleep) == 2 ? DARK_MS : IDLE_MS;
-    if (wanted != period && lv_indev_get_mode(pointer) == LV_INDEV_MODE_TIMER) {
-        lv_timer_set_period(lv_indev_get_read_timer(pointer), wanted);
-        period = wanted;
-    }
+    set_poll_period(pointer, touched);
     down = pressed;
     // A page that follows the finger needs every sample; LVGL only reports
     // press and release at the input-device level.
@@ -144,9 +242,16 @@ void ui_configure_touch(lv_indev_t *pointer)
    hit-testing/release path. Only the underlying coordinate reader is swapped. */
 static lv_point_t check_point;
 static lv_indev_state_t check_state;
+#ifndef ESP_PLATFORM
+static unsigned check_contact_count = CONTACTS_UNREPORTED;
+static lv_point_t check_contacts[2];
+#endif
 static void read_check_point(lv_indev_t *pointer, lv_indev_data_t *data)
 {
     (void)pointer;
+#ifndef ESP_PLATFORM
+    if (check_contact_count != CONTACTS_UNREPORTED) ui_touch_note_contacts(check_contacts, check_contact_count);
+#endif
     data->point=check_point;
     data->state=check_state;
     data->continue_reading=false;
@@ -155,11 +260,13 @@ static void read_check_point(lv_indev_t *pointer, lv_indev_data_t *data)
 bool ui_check_pointer_idle(lv_indev_t *pointer)
 {
     if(!pointer || lv_indev_active() || lv_indev_get_read_cb(pointer)!=sample ||
-       !read_pointer || read_pointer==read_check_point || down || lv_indev_get_state(pointer)==LV_INDEV_STATE_PRESSED)
+       !read_pointer || read_pointer==read_check_point || down || pinch.latched ||
+       lv_indev_get_state(pointer)==LV_INDEV_STATE_PRESSED)
         return false;
     lv_indev_data_t real={0};
+    contact_count = CONTACTS_UNREPORTED;
     read_pointer(pointer,&real);
-    if(real.state!=LV_INDEV_STATE_PRESSED)return true;
+    if(real.state!=LV_INDEV_STATE_PRESSED && (!contact_count || contact_count == CONTACTS_UNREPORTED)) return true;
     lv_indev_wait_release(pointer);
     ui_cancel_touch();
     return false;
@@ -167,7 +274,17 @@ bool ui_check_pointer_idle(lv_indev_t *pointer)
 
 /* A check's stroke is not the owner's touch: whether it meets a dimmed
    display is said by the check, and the real setting comes back afterwards. */
-static bool check_stroke(lv_indev_t *pointer, lv_point_t from, lv_point_t to, bool dimmed)
+static void move_check_pointer(lv_indev_t *pointer, lv_point_t from, lv_point_t to)
+{
+    for (int i = 0; i <= 8; ++i) {
+        check_point.x = from.x + (to.x - from.x) * i / 8;
+        check_point.y = from.y + (to.y - from.y) * i / 8;
+        lv_indev_read(pointer);
+    }
+}
+
+static bool check_stroke(lv_indev_t *pointer, lv_point_t from, lv_point_t to, bool dimmed,
+                         void (*inspect)(void *), void *context)
 {
     if(!ui_check_pointer_idle(pointer))return false;
     int really=atomic_exchange(&asleep,dimmed);
@@ -176,10 +293,10 @@ static bool check_stroke(lv_indev_t *pointer, lv_point_t from, lv_point_t to, bo
     lv_indev_get_point(pointer,&previous);
     read_pointer=read_check_point;
     check_state=LV_INDEV_STATE_PRESSED;
-    for(int i=0;i<=8;i++) {
-        check_point.x=from.x+(to.x-from.x)*i/8;
-        check_point.y=from.y+(to.y-from.y)*i/8;
-        lv_indev_read(pointer);
+    move_check_pointer(pointer, from, to);
+    if (inspect) {
+        inspect(context);
+        move_check_pointer(pointer, to, from);
     }
     check_state=LV_INDEV_STATE_RELEASED;
     lv_indev_read(pointer);
@@ -191,12 +308,59 @@ static bool check_stroke(lv_indev_t *pointer, lv_point_t from, lv_point_t to, bo
 }
 bool ui_check_pointer_stroke(lv_indev_t *pointer, lv_point_t from, lv_point_t to)
 {
-    return check_stroke(pointer,from,to,false);
+    return check_stroke(pointer, from, to, false, NULL, NULL);
 }
+
+bool ui_check_pointer_return(lv_indev_t *pointer, lv_point_t from, lv_point_t to, void (*inspect)(void *), void *context)
+{
+    return inspect && check_stroke(pointer, from, to, false, inspect, context);
+}
+
+static void check_pinch_frame(lv_indev_t *pointer, const lv_point_t points[2], unsigned count)
+{
+#ifdef ESP_PLATFORM
+    daylight_check_touch_contacts(pointer, points, count);
+#else
+    check_contact_count = count;
+    check_contacts[0] = points[0];
+    check_contacts[1] = points[1];
+    check_point = points[0];
+    check_state = count == 1 ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    lv_indev_read(pointer);
+#endif
+}
+
+bool ui_check_pointer_pinch(lv_indev_t *pointer, const lv_point_t from[2], const lv_point_t to[2])
+{
+    if (!ui_check_pointer_idle(pointer)) return false;
+    int real = atomic_exchange(&asleep, 0);
+#ifndef ESP_PLATFORM
+    lv_indev_read_cb_t original = read_pointer;
+    read_pointer = read_check_point;
+#endif
+    check_pinch_frame(pointer, from, 1);
+    for (int i = 0; i <= 8; ++i) {
+        lv_point_t sample_points[2];
+        for (unsigned finger = 0; finger < 2; ++finger) {
+            sample_points[finger].x = from[finger].x + (to[finger].x - from[finger].x) * i / 8;
+            sample_points[finger].y = from[finger].y + (to[finger].y - from[finger].y) * i / 8;
+        }
+        check_pinch_frame(pointer, sample_points, 2);
+    }
+    check_pinch_frame(pointer, to, 1);
+    check_pinch_frame(pointer, to, 0);
+#ifndef ESP_PLATFORM
+    check_contact_count = CONTACTS_UNREPORTED;
+    read_pointer = original;
+#endif
+    atomic_store(&asleep, real);
+    return !down && !pinch.latched && lv_indev_get_state(pointer) == LV_INDEV_STATE_RELEASED;
+}
+
 bool ui_check_pointer_wake(lv_indev_t *pointer, lv_point_t at)
 {
     unsigned before=wakes;
-    return check_stroke(pointer,at,at,true) && wakes==before+1;
+    return check_stroke(pointer, at, at, true, NULL, NULL) && wakes == before + 1;
 }
 
 bool ui_touch_is_stationary(lv_obj_t *obj)

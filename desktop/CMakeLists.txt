@@ -13,6 +13,8 @@ set(CONFIG_LV_USE_THORVG_INTERNAL OFF CACHE BOOL "" FORCE)
 add_subdirectory("${LVGL_DIR}" lvgl EXCLUDE_FROM_ALL)
 find_package(SDL2 CONFIG REQUIRED)
 find_package(PNG REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(WEBP REQUIRED IMPORTED_TARGET libwebp)
 
 add_executable(daylight-sim simulator.cpp ../main/ui.c ../main/kit.c ../main/settings.c ../main/worker.c ../main/crashlog.c ../main/toast.c ../main/events.c ../main/header.c ../main/apps.c ../main/model.c ../main/pixel_font.c
     ../main/app_icons.c ../main/home_launcher.c ../main/home_scene.c ../main/app_list.c ../main/touch_input.c ../main/library.c
@@ -21,7 +23,9 @@ add_executable(daylight-sim simulator.cpp ../main/ui.c ../main/kit.c ../main/set
     ../main/programs.c ../main/calculators.c ../main/calculator_page.c ../main/instruments.c
     ../main/instruments_audio.c ../main/instruments_media.c ../main/instruments_image.c
     ../main/wifi_app.c ../main/wifi_service.c ../main/ble_app.c ../main/ble_service.c ../main/network_tools.c ../main/network_tools_io.c
-    ../main/network_tools_transfer.c ../main/network_tools_check.c ../main/network_tools_ui.c guest_adapter.c)
+    ../main/network_tools_transfer.c ../main/network_tools_check.c ../main/network_tools_ui.c
+    ../main/browser.c ../main/browser_net.c ../main/browser_page.c ../main/browser_store.c
+    ../main/browser_image.c ../main/browser_search.c ../main/browser_viewer.c guest_adapter.c)
 find_package(Threads REQUIRED)
 target_link_libraries(daylight-sim PRIVATE Threads::Threads)
 if(APPLE)
@@ -33,4 +37,4 @@ else()
 endif()
 target_compile_features(daylight-sim PRIVATE cxx_std_17)
 target_include_directories(daylight-sim PRIVATE ../main)
-target_link_libraries(daylight-sim PRIVATE lvgl::lvgl SDL2::SDL2 PNG::PNG)
+target_link_libraries(daylight-sim PRIVATE lvgl::lvgl SDL2::SDL2 PNG::PNG PkgConfig::WEBP)

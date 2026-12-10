@@ -79,7 +79,7 @@ msgstr "ОТКРЫТО"
 
 # ---- main/ble_app.c ----
 
-#: main/ble_app.c main/file_tools.c main/files_app.c main/home_launcher.c main/network_tools.c main/organizer.c main/wifi_app.c
+#: main/ble_app.c main/browser.c main/browser_viewer.c main/file_tools.c main/files_app.c main/home_launcher.c main/network_tools.c main/organizer.c main/wifi_app.c
 msgid "Back"
 msgstr "Назад"
 
@@ -195,7 +195,7 @@ msgstr "Рядом"
 msgid "Rescan"
 msgstr "Снова"
 
-#: main/ble_app.c main/instruments_media.c main/ui.c
+#: main/ble_app.c main/browser.c main/instruments_media.c main/ui.c
 msgid "Stop"
 msgstr "Стоп"
 
@@ -953,6 +953,10 @@ msgid "Connect to a device first"
 msgstr "Сначала подключитесь"
 
 #: main/ble_service.c
+msgid "Message sent"
+msgstr "Сообщение отправлено"
+
+#: main/ble_service.c
 msgid "Still working / one moment"
 msgstr "Ещё работаю / минутку"
 
@@ -1017,10 +1021,6 @@ msgid "Pairing could not continue"
 msgstr "Связывание прервано"
 
 #: main/ble_service.c
-msgid "Message sent"
-msgstr "Сообщение отправлено"
-
-#: main/ble_service.c
 msgid "Turn Bluetooth on first"
 msgstr "Сначала включите Bluetooth"
 
@@ -1051,6 +1051,322 @@ msgstr "Не убрать связь"
 #: main/ble_service.c
 msgid "Pairing removed"
 msgstr "Связь убрана"
+
+# ---- main/browser.c ----
+
+#: main/browser.c
+msgid "No memory for this page"
+msgstr "Не хватает памяти для страницы"
+
+#: main/browser.c
+msgid "This page has no readable text"
+msgstr "На странице нет текста"
+
+#: main/browser.c
+msgid "No memory for saved pages"
+msgstr "Не хватает памяти для списка"
+
+#: main/browser.c
+msgid "Browser request failed"
+msgstr "Ошибка запроса"
+
+#: main/browser.c
+msgid "Page saved to SD"
+msgstr "Страница сохранена на SD"
+
+#: main/browser.c
+msgid "Saved. Some images unavailable"
+msgstr "Сохранено. Не все картинки доступны"
+
+#: main/browser.c
+msgid "Page and images saved"
+msgstr "Страница и картинки сохранены"
+
+#: main/browser.c
+msgid "Saved. Some images at preview size"
+msgstr "Сохранено. Есть уменьшенные фото"
+
+#: main/browser.c
+msgid "Page load stopped"
+msgstr "Загрузка остановлена"
+
+#: main/browser.c
+msgid "Save cancelled"
+msgstr "Сохранение отменено"
+
+#: main/browser.c main/browser_net.c main/netupdate.c
+msgid "No memory for the request"
+msgstr "Нет памяти для запроса"
+
+#: main/browser.c
+msgid "Image unavailable"
+msgstr "Изображение недоступно"
+
+#: main/browser.c main/browser_viewer.c
+msgid "Loading image..."
+msgstr "Загрузка изображения..."
+
+#: main/browser.c
+msgid "Image available online"
+msgstr "Изображение доступно в сети"
+
+#: main/browser.c
+msgid "Saved at preview size"
+msgstr "Сохранён уменьшенный снимок"
+
+#: main/browser.c
+msgid "Full image unavailable"
+msgstr "Полное изображение недоступно"
+
+#: main/browser.c
+msgid "Loading full image..."
+msgstr "Загрузка полного изображения..."
+
+#: main/browser.c
+msgid "Saving images %u/%u"
+msgstr "Картинки %u/%u"
+
+#: main/browser.c
+msgid "Search or address"
+msgstr "Поиск или адрес"
+
+#: main/browser.c main/file_tools.c
+msgid "Bookmarks"
+msgstr "Закладки"
+
+#: main/browser.c
+msgid "Offline"
+msgstr "Копии"
+
+#: main/browser.c
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+#: main/browser.c main/organizer.c
+msgid "Retry"
+msgstr "Ещё раз"
+
+#: main/browser.c
+msgid "Offline copy"
+msgstr "Копия без интернета"
+
+#: main/browser.c
+msgid "Page limited to its readable beginning"
+msgstr "Показано начало страницы"
+
+#: main/browser.c
+msgid "Loading page..."
+msgstr "Загрузка страницы..."
+
+#: main/browser.c
+msgid "Stopping..."
+msgstr "Остановка..."
+
+#: main/browser.c
+msgid "Saving offline copy..."
+msgstr "Сохранение копии..."
+
+#: main/browser.c
+msgid "Bookmark"
+msgstr "В закладки"
+
+#: main/browser.c
+msgid "Marked"
+msgstr "В закладках"
+
+#: main/browser.c
+msgid "Save page"
+msgstr "Сохранить"
+
+#: main/browser.c main/file_tools.c main/network_tools_transfer.c
+msgid "Saved"
+msgstr "Сохранено"
+
+#: main/browser.c
+msgid "My pages"
+msgstr "Мои страницы"
+
+#: main/browser.c
+msgid "Opening saved page..."
+msgstr "Открытие копии..."
+
+#: main/browser.c
+msgid "Reading saved pages..."
+msgstr "Чтение списка..."
+
+#: main/browser.c
+msgid "No bookmarks yet"
+msgstr "Закладок пока нет"
+
+#: main/browser.c
+msgid "No saved pages"
+msgstr "Сохранённых страниц нет"
+
+#: main/browser.c main/calculator_page.c main/files_app.c main/keyboard.c main/network_tools.c main/organizer.c main/ui.c main/wifi_app.c
+msgid "Done"
+msgstr "Готово"
+
+#: main/browser.c
+msgid "Remove bookmark"
+msgstr "Удалить закладку"
+
+#: main/browser.c
+msgid "Search or address is too long"
+msgstr "Слишком длинный запрос или адрес"
+
+#: main/browser.c
+msgid "Enter a search or web address"
+msgstr "Введите запрос или адрес сайта"
+
+#: main/browser.c
+msgid "Bookmark added"
+msgstr "Закладка добавлена"
+
+#: main/browser.c main/file_tools.c
+msgid "Bookmark removed"
+msgstr "Закладка убрана"
+
+#: main/browser.c
+msgid "Page section links are unavailable"
+msgstr "Раздел не найден"
+
+#: main/browser.c
+msgid "This link is unavailable"
+msgstr "Ссылка недоступна"
+
+#: main/browser.c main/file_tools.c
+msgid "Go"
+msgstr "Идти"
+
+#: main/browser.c
+msgid "Tap the bookmark to remove"
+msgstr "Нажмите на закладку для удаления"
+
+# ---- main/browser_net.c ----
+
+#: main/browser_net.c
+msgid "Page loading stopped"
+msgstr "Загрузка остановлена"
+
+#: main/browser_net.c
+msgid "The page timed out"
+msgstr "Истекло время ожидания"
+
+#: main/browser_net.c
+msgid "Could not connect to the page"
+msgstr "Не удалось подключиться к сайту"
+
+#: main/browser_net.c
+msgid "The HTTPS certificate has expired"
+msgstr "Истёк срок сертификата HTTPS"
+
+#: main/browser_net.c
+msgid "The HTTPS certificate is not valid yet"
+msgstr "Сертификат HTTPS ещё не действует"
+
+#: main/browser_net.c
+msgid "The HTTPS certificate could not be verified"
+msgstr "Не удалось проверить сертификат HTTPS"
+
+#: main/browser_net.c
+msgid "Unsupported page compression"
+msgstr "Сжатие страницы не поддерживается"
+
+#: main/browser_net.c
+msgid "Page is too large"
+msgstr "Страница слишком велика"
+
+#: main/browser_net.c
+msgid "This page is not HTML or plain text"
+msgstr "Страница не в формате HTML или текста"
+
+#: main/browser_net.c
+msgid "The page download was interrupted"
+msgstr "Загрузка страницы прервалась"
+
+#: main/browser_net.c
+msgid "Enter an HTTP or HTTPS address"
+msgstr "Введите адрес HTTP или HTTPS"
+
+#: main/browser_net.c main/netupdate.c
+msgid "Wi-Fi is not connected"
+msgstr "Wi-Fi не подключён"
+
+#: main/browser_net.c
+msgid "Clock sync required for HTTPS"
+msgstr "Для HTTPS нужна синхронизация часов"
+
+#: main/browser_net.c
+msgid "Invalid HTTP response"
+msgstr "Неверный ответ HTTP"
+
+#: main/browser_net.c
+msgid "Too many page redirects"
+msgstr "Слишком много перенаправлений"
+
+#: main/browser_net.c
+msgid "Page redirect refused"
+msgstr "Переход по новому адресу отклонён"
+
+#: main/browser_net.c
+msgid "Page returned HTTP %d"
+msgstr "Сайт ответил HTTP %d"
+
+#: main/browser_net.c
+msgid "Use the CoreS3 to browse live sites"
+msgstr "Откройте сайт на CoreS3"
+
+# ---- main/browser_store.c ----
+
+#: main/browser_store.c
+msgid "Already bookmarked"
+msgstr "Уже в закладках"
+
+#: main/browser_store.c
+msgid "No more room in this list"
+msgstr "Список заполнен"
+
+#: main/browser_store.c
+msgid "The saved item is missing"
+msgstr "Сохранённый элемент не найден"
+
+#: main/browser_store.c main/files_app.c
+msgid "Card changed, removed or busy"
+msgstr "Карта сменена, извлечена или занята"
+
+#: main/browser_store.c
+msgid "DAYWEB belongs to other files"
+msgstr "Папка DAYWEB занята другими файлами"
+
+#: main/browser_store.c
+msgid "Could not read or write the saved data"
+msgstr "Не удалось прочитать или записать данные"
+
+#: main/browser_store.c
+msgid "This saved page is unreadable"
+msgstr "Эту сохранённую страницу нельзя прочитать"
+
+# ---- main/browser_viewer.c ----
+
+#: main/browser_viewer.c
+msgid "Image"
+msgstr "Изображение"
+
+#: main/browser_viewer.c
+msgid "Zoom -"
+msgstr "Меньше"
+
+#: main/browser_viewer.c
+msgid "Fit"
+msgstr "Вписать"
+
+#: main/browser_viewer.c
+msgid "Zoom +"
+msgstr "Больше"
+
+#: main/browser_viewer.c
+msgid "Open link"
+msgstr "По ссылке"
 
 # ---- main/calculator_page.c ----
 
@@ -1114,10 +1430,6 @@ msgstr "Взять"
 #: main/calculator_page.c
 msgid "Recent results"
 msgstr "Недавние итоги"
-
-#: main/calculator_page.c main/files_app.c main/keyboard.c main/network_tools.c main/organizer.c main/ui.c main/wifi_app.c
-msgid "Done"
-msgstr "Готово"
 
 #: main/calculator_page.c
 msgid "Completed calculations appear here."
@@ -1348,16 +1660,8 @@ msgid "Storage operation failed"
 msgstr "Сбой работы с памятью"
 
 #: main/file_tools.c
-msgid "Bookmark removed"
-msgstr "Закладка убрана"
-
-#: main/file_tools.c
 msgid "Bookmark saved"
 msgstr "Закладка сохранена"
-
-#: main/file_tools.c main/network_tools_transfer.c
-msgid "Saved"
-msgstr "Сохранено"
 
 #: main/file_tools.c
 msgid "Bookmarks saved"
@@ -1427,10 +1731,6 @@ msgstr "Проверить"
 msgid "Find"
 msgstr "Найти"
 
-#: main/file_tools.c
-msgid "Go"
-msgstr "Идти"
-
 #: main/file_tools.c main/files_app.c main/guest_app.c main/instruments_media.c main/organizer.c main/ui.c
 msgid "Next"
 msgstr "Далее"
@@ -1482,10 +1782,6 @@ msgstr "Открыть файл"
 #: main/file_tools.c
 msgid "Continue"
 msgstr "Продолжить"
-
-#: main/file_tools.c
-msgid "Bookmarks"
-msgstr "Закладки"
 
 #: main/file_tools.c
 msgid "Page %llu"
@@ -1626,10 +1922,6 @@ msgid "Internal volume unavailable"
 msgstr "Внутренняя память недоступна"
 
 #: main/files_app.c
-msgid "Card changed, removed or busy"
-msgstr "Карта сменилась, вынута или занята"
-
-#: main/files_app.c
 msgid "Files is busy"
 msgstr "Файлы заняты"
 
@@ -1665,7 +1957,7 @@ msgstr "Вверх"
 msgid " / Trash"
 msgstr " / Корзина"
 
-#: main/files_app.c main/programs.c
+#: main/files_app.c main/keyboard.c main/programs.c
 msgid "Clear"
 msgstr "Сброс"
 
@@ -2897,6 +3189,10 @@ msgid "Bluetooth"
 msgstr "Bluetooth"
 
 #: main/library.c
+msgid "Browser"
+msgstr "Браузер"
+
+#: main/library.c
 msgid "File Transfer"
 msgstr "Передача файлов"
 
@@ -3223,10 +3519,6 @@ msgstr "Образ не тот, что подписан"
 #: main/netupdate.c
 msgid "No source is set"
 msgstr "Источник не задан"
-
-#: main/netupdate.c
-msgid "Wi-Fi is not connected"
-msgstr "Wi-Fi не подключён"
 
 #: main/netupdate.c
 msgid "Charge the battery first"
@@ -3558,7 +3850,7 @@ msgstr "Имя файла"
 msgid "HTTPS hostname"
 msgstr "Узел HTTPS"
 
-#: main/network_tools.c
+#: main/network_tools.c main/update.c
 msgid "Request busy / try again"
 msgstr "Занято / повторите"
 
@@ -3669,6 +3961,10 @@ msgstr "Имя не найдено"
 #: main/network_tools_io.c
 msgid "Name resolved"
 msgstr "Имя найдено"
+
+#: main/network_tools_io.c
+msgid "Sync the clock before using HTTPS"
+msgstr "Синхронизируйте часы для HTTPS"
 
 #: main/network_tools_io.c
 msgid "HTTP client unavailable"
@@ -3909,10 +4205,6 @@ msgstr "Чтение записей..."
 #: main/organizer.c
 msgid "Saving record..."
 msgstr "Сохранение..."
-
-#: main/organizer.c
-msgid "Retry"
-msgstr "Ещё раз"
 
 #: main/organizer.c
 msgid "Filter category"
@@ -5018,8 +5310,8 @@ msgid "NEW >"
 msgstr "НОВОЕ >"
 
 #: main/ui.c
-msgid "PRESS PWR AGAIN FOR HOME"
-msgstr "PWR ЕЩЁ РАЗ - ДОМОЙ"
+msgid "PRESS PWR AGAIN TO GO BACK"
+msgstr "PWR ЕЩЁ РАЗ - НАЗАД"
 
 #: main/ui.c
 msgid "Quick controls"
@@ -5310,6 +5602,10 @@ msgid "This device has one copy of the firmware: install over USB once to make r
 msgstr "На устройстве одна копия прошивки: один раз установите по USB"
 
 #: main/update.c
+msgid "The running firmware must be confirmed before updating"
+msgstr "Дождитесь подтверждения текущей прошивки"
+
+#: main/update.c
 msgid "The update is %lu bytes; the room for it is %lu"
 msgstr "Обновление %lu байт; места для него %lu"
 
@@ -5342,8 +5638,8 @@ msgid "This device has one copy of the firmware"
 msgstr "На устройстве одна копия прошивки"
 
 #: main/update.c
-msgid "The other copy failed its trial"
-msgstr "Другая копия не прошла пробу"
+msgid "The other copy has not been confirmed"
+msgstr "Другая копия не подтверждена"
 
 #: main/update.c
 msgid "The other copy does not pass the check: %s"

@@ -54,6 +54,7 @@ typedef struct {
     keyboard_kind_t kind;
     bool secret;    /* masked, with a Show / Hide button; wiped on close */
     bool multiline; /* Enter starts a new line instead of confirming */
+    bool clear_button; /* Offer a one-tap way to replace a prefilled value. */
     keyboard_done_t done;
     void *context;
 } keyboard_t;
@@ -62,6 +63,8 @@ typedef struct {
    deleted. Returns the text field, or NULL when memory ran out. */
 lv_obj_t *keyboard_open(lv_obj_t *owner, const keyboard_t *request);
 void keyboard_close(void);
+/* Performs the same cancellation as Cancel. Returns false if already closed. */
+bool keyboard_cancel(void);
 bool keyboard_is_open(void);
 /* The text typed so far; "" when closed. */
 const char *keyboard_text(void);

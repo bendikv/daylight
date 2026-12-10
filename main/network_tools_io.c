@@ -48,6 +48,7 @@ bool net_clock_packet(const uint8_t *p, size_t n, const uint8_t cookie[8], int64
 }
 #ifdef ESP_PLATFORM
 #include "board.h"
+#include "tls_clock.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_random.h"
@@ -110,6 +111,10 @@ static void check_https(const net_command_t *cmd, net_result_t *out)
         return;
     }
     strcpy(out->dns, N_("Name resolved"));
+    if (!tls_clock_wait()) {
+        strcpy(out->https, N_("Sync the clock before using HTTPS"));
+        return;
+    }
     if (!current(cmd->epoch))
         return;
     char url[160];
@@ -199,14 +204,16 @@ static void execute(void *arg)
     net_result_t out;
     net_read(&out);
     if (cmd.type == NET_APPLY) {
-        int64_t now = esp_timer_get_time(), target = 0;
+        int64_t now = esp_timer_get_time(), utc = 0, target = 0;
         portENTER_CRITICAL(&lock);
         if (epoch == cmd.epoch && sampled_at && now - sampled_at < 120000000 &&
-            cmd.zone == sample_zone)
-            target = (sample_utc + (now - sampled_at) + 500000) / 1000000 + sample_zone * 60;
+            cmd.zone == sample_zone) {
+            utc = (sample_utc + (now - sampled_at) + 500000) / 1000000;
+            target = utc + sample_zone * 60;
+        }
         portEXIT_CRITICAL(&lock);
         int64_t back;
-        bool ok = target && current(cmd.epoch) && board_set_rtc_epoch(target) &&
+        bool ok = target && current(cmd.epoch) && tls_clock_set_compared_utc(utc) && board_set_rtc_epoch(target) &&
                   board_rtc_epoch(&back) && llabs(back - target) <= 1;
         strcpy(out.clock, ok ? N_("RTC correction verified") : N_("Sample expired or RTC write failed"));
         out.compared = false;

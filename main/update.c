@@ -4,26 +4,40 @@
 #include <string.h>
 
 #ifdef ESP_PLATFORM
+#include <stdatomic.h>
 #include "esp_app_desc.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
 
+/* A USB update and a Wi-Fi update can arrive on different tasks. A receiver
+   holds this until it has chosen or discarded its image. */
+static atomic_flag flash_busy = ATOMIC_FLAG_INIT;
 static esp_ota_handle_t handle;
 static const esp_partition_t *target;
 static size_t expected, received;
 static bool receiving, judged, trial;
+static uint32_t next_confirmation = UPDATE_TRIAL_S;
+
+static bool try_flash(void) { return !atomic_flag_test_and_set(&flash_busy); }
+static void release_flash(void) { atomic_flag_clear(&flash_busy); }
+
+static bool confirmed(const esp_partition_t *part)
+{
+    esp_ota_img_states_t state;
+    return part && esp_ota_get_state_partition(part, &state) == ESP_OK && state == ESP_OTA_IMG_VALID;
+}
 
 static const char *state_name(const esp_partition_t *part)
 {
     esp_ota_img_states_t state;
-    if (esp_ota_get_state_partition(part, &state) != ESP_OK) return "installed";
+    if (esp_ota_get_state_partition(part, &state) != ESP_OK) return "unconfirmed";
     switch (state) {
     case ESP_OTA_IMG_NEW: return "new";
     case ESP_OTA_IMG_PENDING_VERIFY: return "trial";
     case ESP_OTA_IMG_VALID: return "confirmed";
     case ESP_OTA_IMG_INVALID: return "bad";
     case ESP_OTA_IMG_ABORTED: return "failed-trial";
-    default: return "installed";
+    default: return "unconfirmed";
     }
 }
 
@@ -45,41 +59,62 @@ void update_report(char *out, size_t capacity)
 
 bool update_begin(size_t size, char *why, size_t capacity)
 {
-    update_abort();
+    if (!try_flash()) {
+        snprintf(why, capacity, "%s", tr("Request busy / try again"));
+        return false;
+    }
     const esp_partition_t *running = esp_ota_get_running_partition();
     target = esp_ota_get_next_update_partition(NULL);
     if (!target || target == running) {
         snprintf(why, capacity, tr("This device has one copy of the firmware: install over USB once to make room for updates"));
-        return false;
+        goto refused;
+    }
+    if (!confirmed(running) || esp_ota_get_boot_partition() != running) {
+        snprintf(why, capacity, "%s", tr("The running firmware must be confirmed before updating"));
+        goto refused;
     }
     if (size < 64 * 1024 || size > target->size) {
         snprintf(why, capacity, tr("The update is %lu bytes; the room for it is %lu"), (unsigned long)size, (unsigned long)target->size);
-        return false;
+        goto refused;
     }
     /* The flash is erased as the bytes arrive, not all at once before them. */
     esp_err_t error = esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &handle);
     if (error != ESP_OK) {
         snprintf(why, capacity, tr("The flash refused: %s"), esp_err_to_name(error));
-        return false;
+        goto refused;
     }
     expected = size;
     received = 0;
     receiving = true;
     return true;
+
+refused:
+    release_flash();
+    return false;
 }
 
 bool update_write(const void *data, size_t size)
 {
-    if (!receiving || received + size > expected) return false;
+    if (!receiving || size > expected - received) return false;
     if (esp_ota_write(handle, data, size) != ESP_OK) return false;
     received += size;
     return true;
 }
 
+static void discard_target(void)
+{
+    /* esp_ota_abort frees the handle and leaves the bytes. Remove the image's
+       header so the bootloader cannot use it even as an emergency fallback. */
+    esp_partition_erase_range(target, 0, target->erase_size);
+}
+
 void update_abort(void)
 {
-    if (receiving) esp_ota_abort(handle);
+    if (!receiving) return;
+    esp_ota_abort(handle);
+    discard_target();
     receiving = false;
+    release_flash();
 }
 
 /* Firmware in part is whole, and is this firmware for this board. */
@@ -109,21 +144,27 @@ bool update_finish(char *why, size_t capacity)
     esp_err_t error = esp_ota_end(handle);
     if (error != ESP_OK) {
         snprintf(why, capacity, tr("The update is damaged: %s"), esp_err_to_name(error));
-        return false;
+        goto rejected;
     }
-    if (!acceptable(target, why, capacity)) return false;
+    if (!acceptable(target, why, capacity)) goto rejected;
     error = esp_ota_set_boot_partition(target);
     if (error != ESP_OK) {
         snprintf(why, capacity, tr("The update could not be chosen: %s"), esp_err_to_name(error));
-        return false;
+        goto rejected;
     }
     esp_app_desc_t theirs;
     esp_ota_get_partition_description(target, &theirs);
     snprintf(why, capacity, "slot=%s version=%s", target->label, theirs.version);
+    release_flash();
     return true;
+
+rejected:
+    discard_target();
+    release_flash();
+    return false;
 }
 
-bool update_back(char *why, size_t capacity)
+static bool choose_previous(char *why, size_t capacity)
 {
     const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_partition_t *other = esp_ota_get_next_update_partition(NULL);
@@ -132,9 +173,12 @@ bool update_back(char *why, size_t capacity)
         return false;
     }
     if (!acceptable(other, why, capacity)) return false;
-    esp_ota_img_states_t state;
-    if (esp_ota_get_state_partition(other, &state) == ESP_OK && (state == ESP_OTA_IMG_INVALID || state == ESP_OTA_IMG_ABORTED)) {
-        snprintf(why, capacity, tr("The other copy failed its trial"));
+    if (!confirmed(other)) {
+        snprintf(why, capacity, "%s", tr("The other copy has not been confirmed"));
+        return false;
+    }
+    if (!confirmed(running) || esp_ota_get_boot_partition() != running) {
+        snprintf(why, capacity, "%s", tr("The running firmware must be confirmed before updating"));
         return false;
     }
     /* Reads the whole copy and checks its hash before choosing it. */
@@ -147,6 +191,17 @@ bool update_back(char *why, size_t capacity)
     esp_ota_get_partition_description(other, &theirs);
     snprintf(why, capacity, "slot=%s version=%s", other->label, theirs.version);
     return true;
+}
+
+bool update_back(char *why, size_t capacity)
+{
+    if (!try_flash()) {
+        snprintf(why, capacity, "%s", tr("Request busy / try again"));
+        return false;
+    }
+    bool chosen = choose_previous(why, capacity);
+    release_flash();
+    return chosen;
 }
 
 bool update_on_trial(void)
@@ -162,9 +217,13 @@ bool update_on_trial(void)
 
 bool update_beat(uint32_t uptime_s)
 {
-    if (!update_on_trial() || uptime_s < UPDATE_TRIAL_S) return false;
-    trial = false;
-    return esp_ota_mark_app_valid_cancel_rollback() == ESP_OK;
+    if (!update_on_trial() || uptime_s < next_confirmation || !try_flash()) return false;
+    next_confirmation = uptime_s + 5;
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    bool valid = esp_ota_get_boot_partition() == running && esp_ota_mark_app_valid_cancel_rollback() == ESP_OK;
+    if (valid) trial = false;
+    release_flash();
+    return valid;
 }
 #else
 void update_report(char *out, size_t capacity) { snprintf(out, capacity, "running=desktop other=none"); }

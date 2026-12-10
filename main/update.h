@@ -32,7 +32,7 @@ bool update_write(const void *data, size_t size);
 /* All bytes are in: checks them and chooses the new copy for the next start. */
 bool update_finish(char *why, size_t capacity);
 void update_abort(void);
-/* Chooses the other copy for the next start, when it holds firmware that passes the check. */
+/* Chooses the other copy for the next start after verifying its image and confirmed state. */
 bool update_back(char *why, size_t capacity);
 /* From the main loop: confirms a trial start once it has lasted. True the one time it does. */
 bool update_beat(uint32_t uptime_s);

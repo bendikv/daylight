@@ -3,8 +3,12 @@
 #include "netupdate.h"
 
 #ifdef ESP_PLATFORM
+#include "os_stage.h"
 #include "update.h"
 #include "wifi_service.h"
+#if DAYLIGHT_STAGE >= 2
+#include "tls_clock.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +38,12 @@ static int get(const char *url, const char *token, size_t most, nu_sink_t sink, 
                size_t location_capacity, char *why, size_t capacity)
 {
     enum { BLOCK = 4096 };
+#if DAYLIGHT_STAGE >= 2
+    if (!strncmp(url, "https://", 8) && !tls_clock_wait()) {
+        snprintf(why, capacity, "Sync the clock before using HTTPS");
+        return 0;
+    }
+#endif
     reply_t reply = {location, location_capacity};
     esp_http_client_config_t config = {
         .url = url,

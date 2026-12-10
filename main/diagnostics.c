@@ -105,15 +105,21 @@ static void report(void)
     diag.pixels = 0;
     unsigned objects = count(lv_screen_active()) + count(lv_layer_top()) + count(lv_layer_sys());
     board_display_unlock();
+    const uint32_t internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    const uint32_t psram = MALLOC_CAP_SPIRAM;
     printf("DL PERF frames=%lu mean_us=%lu longest_us=%lu strips=%lu pixels=%llu objects=%u "
-           "internal_free=%u internal_least=%u internal_biggest=%u psram_free=%u\n",
+           "internal_free=%u internal_least=%u internal_biggest=%u psram_free=%u "
+           "psram_least=%u psram_biggest=%u dma_biggest=%u\n",
            (unsigned long)frames, (unsigned long)(frames ? total / frames : 0), (unsigned long)longest,
            (unsigned long)strips, (unsigned long long)pixels,
            objects,
-           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-           (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-           (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+           (unsigned)heap_caps_get_free_size(internal),
+           (unsigned)heap_caps_get_minimum_free_size(internal),
+           (unsigned)heap_caps_get_largest_free_block(internal),
+           (unsigned)heap_caps_get_free_size(psram),
+           (unsigned)heap_caps_get_minimum_free_size(psram),
+           (unsigned)heap_caps_get_largest_free_block(psram),
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
 }
 
 /* Redraws everything on screen and returns the time in microseconds. */

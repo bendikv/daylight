@@ -60,15 +60,16 @@ typedef enum {
     DL_BT_STOP_ADV, DL_BT_SEND
 } dl_ble_action_t;
 
-/* handle is a service start handle for DL_BT_CHARS and a characteristic value
+/* Link actions carry the link_id from the snapshot that produced the request.
+   handle is a service start handle for DL_BT_CHARS and a characteristic value
    handle for read, write and subscribe. DL_BT_SEND updates the Daylight
-   message characteristic and notifies a subscribed phone. */
+   message characteristic and notifies the subscribed phone on that link. */
 typedef struct {
     dl_ble_action_t action;
     dl_ble_addr_t addr;
     uint16_t handle;
     uint8_t value[BLE_VALUE_MAX], length;
-    uint32_t passkey;
+    uint32_t passkey, link_id;
 } dl_ble_request_t;
 
 /* Wi-Fi and Bluetooth share one radio and the same scarce internal RAM. */
@@ -85,6 +86,10 @@ bool dl_ble_submit(const dl_ble_request_t *request);
 bool dl_ble_active(void);
 /* Battery percentage for the standard Battery Service; negative when unknown. */
 void dl_ble_set_battery(int percent);
+#ifndef ESP_PLATFORM
+/* A scripted phone connects to the desktop simulator's advertised service. */
+bool dl_ble_sim_phone(void);
+#endif
 
 void dl_ble_format_addr(dl_ble_addr_t addr, char out[18]);
 const char *dl_ble_state_name(dl_ble_state_t state);

@@ -50,8 +50,8 @@ enum { PAGE_TOP=42, PAGE_H=172, NAV_Y=214, SLIDE_W=320, TILE_BASE=512, SHELF_BAS
    the shell draws, and after it come shelves of eight apps, every app in this
    order and then the SD apps pinned in the layout of tiles. Its pages fill
    the screen and do not go round from the last to the first. */
-enum { SHELF=8, SHELF_MOST=30+GUEST_LIMIT, SHELF_TOP=34, SHELF_ROW=78, SHELF_COL=74, SHELF_LEFT=14, SHELF_TILE=44, FINDER_Y=196, DOTS_Y=233 };
-static const uint8_t shelf_order[] = {13,51,31,12,21,41,71,2, 11,14,15,30,24,33,32,52, 42,53,58,59,22,23,27,3, 72,73,76,80,5,6};
+static const uint8_t shelf_order[] = {13,51,31,12,21,41,71,2, 11,14,15,30,24,33,32,52, 42,53,58,59,22,23,27,3, 72,73,76,80,5,6,74};
+enum { SHELF=8, SHELF_MOST=sizeof(shelf_order)+GUEST_LIMIT, SHELF_TOP=34, SHELF_ROW=78, SHELF_COL=74, SHELF_LEFT=14, SHELF_TILE=44, FINDER_Y=196, DOTS_Y=233 };
 typedef struct { lv_obj_t *obj, *values[TILES], *details[TILES]; uint8_t page; bool classic; } slide_t;
 typedef struct { tally_t task, packing; } tallies_t;
 static struct {

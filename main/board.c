@@ -99,7 +99,8 @@ static esp_err_t init_e_panel(esp_lcd_panel_io_handle_t io)
     return ESP_OK;
 }
 
-enum { STRIP_LINES = 48 };
+/* Six strips per full refresh, using 50 KiB for the two DMA buffers. */
+enum { STRIP_LINES = 40 };
 static uint32_t milliseconds(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 static esp_lcd_panel_handle_t lcd_panel;
 /* Asked while a strip is being sent: does the same frame have another? */
@@ -308,16 +309,10 @@ static bool read_hms(const uint8_t regs[9], int *hour, int *minute, int *second)
 
 static int calendar_days(const uint8_t regs[9])
 {
-    static const int days_in_month[] = {31,28,31,30,31,30,31,31,30,31,30,31};
     int year = from_bcd(regs[8]);
     int month = from_bcd(regs[7] & 0x1f);
     int day = from_bcd(regs[5] & 0x3f);
-    if (year < 0 || month < 1 || month > 12 || day < 1) return -1;
-    bool leap = year % 4 == 0;  // Board's contemporary 2000–2099 calendar.
-    if (day > days_in_month[month - 1] + (month == 2 && leap)) return -1;
-    int days = year * 365 + (year + 3) / 4 + day - 1;
-    for (int i = 1; i < month; ++i) days += days_in_month[i - 1] + (i == 2 && leap);
-    return days;
+    return model_calendar_days(2000 + year, month, day);
 }
 
 bool board_get_clock(int *hour, int *minute, int *second)

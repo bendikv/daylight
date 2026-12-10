@@ -2,6 +2,8 @@
 #include "lang.h"
 #if DAYLIGHT_STAGE >= 4
 #include "device_journeys.h"
+#include "browser.h"
+#include "library.h"
 #include "ui.h"
 #include "calculator_page.h"
 #include "board.h"
@@ -44,6 +46,7 @@ static const journey_t journeys[]={
     {71,{{"Add hidden network","Enter passphrase"},{"Enter passphrase","Show"},{"Show","Hide"},{"Hide","Show"},{"Cancel","Enter passphrase"}}},
     {72,{{"Link details","Local link details"},{"Back","Link details"}}},
     {73,{{"Let a phone connect","Stop being visible"},{"Stop being visible","Become visible"},{"Back","Turn Bluetooth off"},{"Turn Bluetooth off","Turn Bluetooth on"}}},
+    {BROWSER_APP_ID,{{"Bookmarks","Back"},{"Back","Search or address"}}},
     {76,{{"Pick file","Internal"},{"Cancel","Private hotspot"}}},
     {80,{{"Presets","UTC+05:00"},{"Back","Presets"}}},
 };
@@ -107,7 +110,8 @@ bool device_journeys(char *summary,size_t capacity)
         open_program(1);
         vTaskDelay(pdMS_TO_TICKS(120));
     }
-    snprintf(summary,capacity,"device UI journeys passed=%u/31",passed);
-    return passed==31;
+    unsigned total = library_count();
+    snprintf(summary,capacity,"device UI journeys passed=%u/%u",passed,total);
+    return passed==total;
 }
 #endif

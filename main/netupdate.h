@@ -24,8 +24,8 @@ extern "C" {
    someone says so. The address may be plain HTTP on a home
    network. A token, when one is set, is sent as "Authorization: Bearer" only
    over HTTPS and only to the host of the address that was set, never to a
-   host a redirection or the description leads to. A release older than the
-   last one installed this way is refused.
+   host a redirection or the description leads to. For a different build the
+   release serial must be higher than the newest installed or recognized one.
 
    tools/release.py makes the key, signs releases and publishes them. */
 

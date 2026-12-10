@@ -59,7 +59,9 @@ CONFIG_BSP_SD_FORMAT_ON_MOUNT_FAIL=n
 CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 CONFIG_PM_ENABLE=y
-CONFIG_COMPILER_OPTIMIZATION_PERF=y
+# Fit the firmware slots without dropping features or assets. The render,
+# audio and shared display/SD paths keep their speed optimization in CMake.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_FATFS_FS_LOCK=6
 CONFIG_PM_DFS_INIT_AUTO=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
@@ -111,3 +113,9 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # Secure connections (updates over Wi-Fi) take their buffers, some 40 KB at a
 # time, from the 8 MB of external memory instead of the scarce internal heap.
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# Check certificate validity windows against the synchronized UTC clock.
+CONFIG_MBEDTLS_HAVE_TIME_DATE=y
+# Try more than one NTP provider before giving up on a station network.
+CONFIG_LWIP_SNTP_MAX_SERVERS=3
+# Decode bounded browser PNG downloads using LVGL's bundled codec.
+CONFIG_LV_USE_LODEPNG=y

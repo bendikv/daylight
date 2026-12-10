@@ -1,8 +1,12 @@
 # Daylight
 
-Daylight 0.9.0 is standalone firmware for the M5Stack CoreS3. It runs a 31-app library, exFAT/FAT file management, Wi-Fi, Bluetooth Low Energy and sandboxed SD apps on the ESP32-S3. The Home screen uses the original royal-blue, black, white and yellow bitmap UI.
+Daylight 0.9.0 is standalone firmware for the M5Stack CoreS3. It runs a 32-app library, exFAT/FAT file management, Wi-Fi, Bluetooth Low Energy and sandboxed SD apps on the ESP32-S3. The Home screen uses the original royal-blue, black, white and yellow bitmap UI.
 
 ## Using the device
+
+Open **Library → Network → Browser** to read websites over Wi-Fi. Enter a URL or search words in the address bar, tap highlighted links, and swipe to scroll. Tap a picture to open it full screen. Pinch to zoom, double-tap to zoom in, or use **Zoom +** and **Zoom −**. Drag to move around the image. Use **Bookmark** to keep a page’s address and **Save page** to keep its text, links, and images on the SD card. Find both under **My pages**.
+
+Daylight synchronizes UTC when it joins Wi-Fi so it can check HTTPS certificate dates. The local clock and alarms stay on the board's local time. If Internet time is unavailable, `daylightctl tls-clock --set-from-host` supplies UTC from a computer over USB.
 
 - **The scenic Home.** A new device opens on a landscape that fills the screen: mountains under a sky whose sun rises at the left edge at six, stands highest at noon and sets at the right edge at eighteen, with the moon taking the same road through the night. The colours follow the hour, from night through an orange dawn to the blue day and back through dusk. The time, the date and the next focus session are written on the sky, white with a shadow and dark wherever the sun, the moon or a cloud is behind them; tap the time to set the clock and the line beneath to open the Focus timer. Five apps wait along the foot: Focus Timer, Voice Notes, Tasks, Daily Alarm and Files. Swipe left for the shelves, eight apps to a page, every app in the Library and then your pinned SD apps, with **Search apps** beneath them for App Finder. The pages do not go round: before the first and after the last the page gives a little and returns. The radios, the battery and its charge in per cent stay at the top right of every page; tap them, or press the side button, for Quick controls, which also lead to the app switcher. Rest a finger on the sun or the moon and the cat goes for it. Rest a finger anywhere else on a page to choose between this Home and **Cards**, the Home of the clock card and the tiles you arrange, which the rest of this list describes. Cards has the same choice as **Home style** on its last page.
 - **Home.** The status line ends with one block of status icons: a plug while power comes in from outside, Wi-Fi, Bluetooth, then the battery with its percentage, and the power source and charging state beneath. The plug is white when a computer is at the other end of the USB cable and light blue when it is only power; on battery its place is empty. A radio's icon is grey when off, light blue when on, yellow while working (searching, joining, visible to phones, or sharing a hotspot) and white when connected. A joined Wi-Fi network lights its dot, then one arc, then both, for the signal. The battery fills with its charge, turns yellow at 20% and below, and carries a bolt while charging. Tap the radio icons to open Bluetooth if it is on, otherwise Wi-Fi Manager. Tap the battery for Quick controls. The same icons sit in the header of every Library app and the Focus timer. A small star twinkles above the pixel landscape. Each frame updates a 12×12 area. On battery, the star slows after 12 seconds of inactivity. It pauses when the display dims, another screen opens, or an alert covers Home.
@@ -89,18 +93,25 @@ python3 tools/daylightctl.py --port PORT netupdate install
 
 The device takes a description only when its signature fits the public key its firmware was built with, hashes the image as it arrives, and chooses it for the next start only when it is the image that was signed. From there the trial and the way back are those of a USB update. So the place the files are kept need not be trusted, only the key. The key is `.update-key.pem` in the project folder, ignored by git like `.token`, so it is in no commit and no clone: keep a copy somewhere safe (`git clean -x` would delete it). Without it no further release can be signed for the devices that carry its public half, and they need one update over USB to firmware built with a new key.
 
-`publish` keeps the `updates` branch at a single commit holding the latest release. For a private GitHub repository the device needs a token: a fine-grained one with read-only **Contents** access to that one repository. `netupdate token` reads it from a file or asks for it without showing it, and the device never says it back. It is sent only over HTTPS and only to the host of the address that was set, never to a host that a redirection or the description leads to. It is kept in the device's settings memory, which is not encrypted, so someone who holds the device and reads its flash can read the token: that is why it should open nothing but those files. `.token` is ignored by git.
+`publish` keeps the `updates` branch at a single commit holding the latest release. For a private GitHub repository use a fine-grained token with read-only **Contents** access to that repository. Set the HTTPS source before supplying the token. Daylight sends the token only to the same HTTPS host and port. Changing or clearing that origin forgets the token. This release also discards legacy tokens that were saved without an origin, so a private update source needs its token entered again once. The device stores it in unencrypted settings memory, which is why it should open only the release repository. `.token` is ignored by git.
 
-A release older than the last one installed over Wi-Fi is refused. An `http://` address works on a home network and is shown as NOT ENCRYPTED. The device never looks for releases by itself. `netupdate` alone says how things stand; `netupdate reinstall` fetches the release that is already running into the other copy, as a repair or a test of the whole path. Fetching the 2.2 MB image takes about a minute and a half.
+After startup, Daylight checks for a release once when it joins Wi-Fi. It downloads the image after you approve the offer. For a different build, the signed release serial must be greater than the newest serial the device has installed over Wi-Fi or matched to its running build. An unpublished USB build has no signed release serial, so a previously unseen release can still be offered alongside it. `netupdate` reports update status. `netupdate reinstall` writes the signed release for the running build into the other slot. An `http://` address works on a home network and is shown as NOT ENCRYPTED.
 
-Without a running Daylight, write the first copy with esptool and blank the choice of copy so that it starts:
+**Recovering without a running Daylight.** Use the merged `dist/daylight-cores3.bin` at address `0x0` for initial installation when there is no existing flash data to preserve. For an older single-slot Daylight device (notes at `0x410000`), use the migration below. If the layout is unknown, read the existing table before writing anything:
 
 ```sh
-esptool --chip esp32s3 --port PORT --before usb-reset write-flash 0x10000 dist/daylight-app.bin
+esptool --chip esp32s3 --port PORT --before usb-reset read-flash 0x8000 0xc00 daylight-partitions.bin
+python3 -c 'from pathlib import Path; from tools.two_slots import partitions; print(*partitions(Path("daylight-partitions.bin").read_bytes()), sep="\n")'
+```
+
+The following recovery commands require the two-slot Daylight layout with `ota_0` at `0x10000`, `ota_1` at `0x280000`, `otadata` at `0x4f0000` with size `0x2000`, and `notes` at `0x500000`. On that layout the commands replace the first firmware slot and reset the boot selection:
+
+```sh
+esptool --chip esp32s3 --port PORT --before usb-reset --after no-reset write-flash 0x10000 dist/daylight-app.bin
 esptool --chip esp32s3 --port PORT --before usb-reset erase-region 0x4f0000 0x2000
 ```
 
-**A device installed before there were two copies** (one 4 MB copy, notes at 0x410000) is moved once with `python3 tools/two_slots.py --port PORT --build BUILD_DIR`. It reads the whole flash into a backup file first (about 25 minutes over USB), stops if the device is not what it expects, then writes the boot loader, the new table and firmware, and the notes partition, unchanged, at its new place. Settings are not touched.
+**Migrating a single-slot Daylight device.** Run `python3 tools/two_slots.py --port PORT --build BUILD_DIR`. It backs up the whole flash before checking the old layout, then moves the notes intact and installs the new boot loader, table and firmware. Keep the backup until you have checked the notes on the device.
 
 ## Texts and languages
 
@@ -118,7 +129,7 @@ A text without Russian is shown in English. The simulator's Russian run (`--lang
 
 ## Desktop simulator and checks
 
-Install CMake, SDL2 development files, libpng, and the LVGL 9.4.0 sources. The simulator compiles the same UI, bitmap font, and session logic as the device. Audio and power readings require hardware.
+Install CMake, pkg-config, SDL2 development files, libpng, libwebp, and the LVGL 9.4.0 sources. The simulator compiles the same UI, bitmap font, and session logic as the device. Audio and power readings require hardware.
 
 ```sh
 cmake -S desktop -B build/desktop -DLVGL_DIR=/path/to/lvgl-9.4.0

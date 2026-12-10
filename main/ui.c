@@ -56,7 +56,7 @@ enum {
     NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO, NAV_PIN, NAV_LOCK,
     NAV_LANGUAGE, NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME,
     NAV_UPDATE, NAV_UPDATE_CHECK, NAV_UPDATE_INSTALL, NAV_UPDATE_CANCEL, NAV_UPDATE_LATER, NAV_UPDATE_NOW,
-    NAV_DOCK_FIRST, NAV_DOCK_LAST = NAV_DOCK_FIRST + 4
+    NAV_DOCK_FIRST, NAV_DOCK_LAST = NAV_DOCK_FIRST + 4, NAV_SIDE_BUTTON
 };
 
 /* The pages the shell draws itself, by Library number. Every other app
@@ -124,6 +124,7 @@ static void open_docked(int place);
 #endif
 static void close_drawer(void);
 static void close_controls(void);
+static void open_controls(void);
 static void controls_values(void);
 static void open_time_pad(void);
 static void time_pad_values(void);
@@ -209,6 +210,19 @@ static void activate(int id)
     if(ui.view.alarm_ringing && id != ACT_ALARM_DISMISS) return;
     /* Behind the lock screen only a ringing alarm can be answered. */
     if(lock_locked() && id != ACT_ALARM_DISMISS) return;
+    const bool side_button = id == NAV_SIDE_BUTTON;
+    if(side_button) id = NAV_BACK;
+    if(id == NAV_BACK) {
+        if(ui.offer_overlay) id = NAV_UPDATE_LATER;
+        else if(ui.discard_overlay) id = NAV_KEEP_EDITS;
+        else if(ui.power_overlay) id = NAV_CANCEL_POWER;
+        else if(ui.delete_overlay) id = NAV_KEEP;
+        else if(keyboard_cancel()) return;
+        else if(!ui.controls && !ui.drawer) {
+            if(ui.time_pad) id = NAV_TIME_CANCEL;
+            else if(ui.brightness_panel) id = NAV_BRIGHT_CANCEL;
+        }
+    }
     if(id == ACT_FOCUS_RESET && (ui.view.focus_state == FOCUS_RUNNING || ui.view.focus_state == FOCUS_PAUSED)) {
         if(!ui.reset_armed || lv_tick_elaps(ui.focus_reset_tick) >= 4000) {
             ui.reset_armed = true;
@@ -366,9 +380,10 @@ static void activate(int id)
                 return;
             }
             if(ui.controls) { close_controls(); return; }
-            #if DAYLIGHT_STAGE >= 4
+#if DAYLIGHT_STAGE >= 4
             if(ui.page == HOME && home_launcher_back()) return;
 #endif
+            if(ui.page == HOME && side_button) { open_controls(); return; }
             if(ui.page == PROGRAM && back_in_program()) return;
             if(ui.page == PROGRAM && ui.active_id == CLOCK_SYNC && ui.app_origin == CLOCK) {
                 ui.app_origin = ui.sync_origin;
@@ -1368,7 +1383,7 @@ static void controls_values(void)
     text_if_changed(ui.volume, percent);
     disabled(ui.volume_down, ui.view.volume <= 0);
     disabled(ui.volume_up, ui.view.volume >= 100);
-    text_if_changed(ui.controls_caption, ui.view.system_error[0] ? tr(ui.view.system_error) : tr("PRESS PWR AGAIN FOR HOME"));
+    text_if_changed(ui.controls_caption, ui.view.system_error[0] ? tr(ui.view.system_error) : tr("PRESS PWR AGAIN TO GO BACK"));
 }
 
 static void open_controls(void)
@@ -1578,6 +1593,7 @@ static void paint_page(void)
                 worker_unseen(NULL);
                 lv_obj_set_parent(ui.content, ui.screen);
                 lv_obj_remove_flag(ui.content, LV_OBJ_FLAG_HIDDEN);
+                if(ui.mounted->resume) ui.mounted->resume();
                 break;
             }
             /* One app at a time: another one opening ends the one that was kept. */
@@ -1907,40 +1923,13 @@ void ui_system_controls(void)
     }
     open_controls();
 }
-/* The side button. On Home it is the way to the controls. Everywhere else,
-   and on the screens Home opens over itself (its editor, the choice of
-   style), it is Back: it says no to a question on the screen, puts the
-   keyboard away without keeping what was typed, closes the controls or the
-   switcher, or goes back a step. */
+/* The side button follows Back, opening Quick controls on uncovered Home. */
 void ui_system_button(void)
 {
     lv_display_trigger_activity(NULL);
-    if(ui.view.alarm_ringing || ui.alarm_overlay) return;
-    if(lock_locked()) return;
-    bool home = ui.page == HOME;
-#if DAYLIGHT_STAGE >= 4
-    if(home && home_launcher_editing()) home = false;
-#endif
-    if(home) {
-        ui_system_controls();
-        return;
-    }
-    if(ui.offer_overlay) { /* the key answers Later */
-        activate(NAV_UPDATE_LATER);
-        return;
-    }
-    lv_obj_t **questions[] = {&ui.discard_overlay, &ui.power_overlay, &ui.delete_overlay};
-    for(unsigned n = 0; n < sizeof(questions) / sizeof(*questions); ++n)
-        if(*questions[n]) {
-            lv_obj_delete(*questions[n]);
-            *questions[n] = NULL;
-            return;
-        }
-    if(keyboard_is_open()) {
-        keyboard_close();
-        return;
-    }
-    activate(NAV_BACK);
+    if(ui.view.alarm_ringing || ui.alarm_overlay || lock_locked()) return;
+    ui_cancel_touch();
+    activate(NAV_SIDE_BUTTON);
 }
 
 static void alarm_alert(void)

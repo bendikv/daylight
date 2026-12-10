@@ -47,5 +47,7 @@
 #define LV_USE_FLEX 0
 #define LV_USE_GRID 0
 #define LV_USE_OBSERVER 0
+#define LV_USE_LODEPNG 1
+#define LV_USE_TJPGD 1
 
 #endif

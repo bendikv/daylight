@@ -160,6 +160,7 @@ bool wifi_app_selftest(void)
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "esp_wifi_default.h"
+#include "tls_clock.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -193,6 +194,7 @@ static void publish(void)
         view.saved[i] = profiles[i].network;
     if (!memcmp(&published, &view, sizeof(view)))
         return;
+    tls_clock_link(view.state == WF_READY);
     ++view.revision;
     portENTER_CRITICAL(&lock);
     published = view;

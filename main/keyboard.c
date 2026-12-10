@@ -506,7 +506,7 @@ static void touched(lv_event_t *event)
 }
 
 /* The bar above the field. */
-enum { CANCEL, ACCEPT, REVEAL };
+enum { CANCEL, ACCEPT, REVEAL, CLEAR_VALUE };
 static void bar_tap(lv_event_t *event)
 {
     int id = (int)(intptr_t)lv_event_get_user_data(event);
@@ -514,7 +514,9 @@ static void bar_tap(lv_event_t *event)
         bool masked = !lv_textarea_get_password_mode(kb.input);
         lv_textarea_set_password_mode(kb.input, masked);
         lv_label_set_text(lv_obj_get_child(kb.reveal, 0), masked ? tr("Show") : tr("Hide"));
-    } else finish(id == ACCEPT);
+    } else if (id == CLEAR_VALUE) lv_textarea_set_text(kb.input, "");
+    else if (id == CANCEL) keyboard_cancel();
+    else finish(true);
 }
 static lv_obj_t *plain(lv_obj_t *parent, int x, int y, int w, int h, int fill)
 {
@@ -570,6 +572,13 @@ static void owner_cleared(lv_event_t *event)
 void keyboard_close(void)
 {
     if (kb.root) lv_obj_delete(kb.root);
+}
+bool keyboard_cancel(void)
+{
+    if (!kb.root) return false;
+    if (kb.done) finish(false);
+    else keyboard_close();
+    return true;
 }
 bool keyboard_is_open(void) { return kb.root != NULL; }
 const char *keyboard_text(void) { return kb.input ? lv_textarea_get_text(kb.input) : ""; }
@@ -645,6 +654,9 @@ static lv_obj_t *build(lv_obj_t *owner, const keyboard_t *request, const char *v
     if (kb.secret) {
         right -= 50;
         kb.reveal = bar_button(right, 48, tr("Show"), &day_pixel_small, KIT_RAISED, REVEAL);
+    } else if (request->clear_button) {
+        right -= 50;
+        bar_button(right, 48, tr("Clear"), &day_pixel_small, KIT_RAISED, CLEAR_VALUE);
     }
     kb.title = caption(kb.root, 62, 4, kb.name, &day_pixel_small, KIT_MUTED);
     kb.count = caption(kb.root, 62, 16, "", &day_pixel_small, KIT_LINE);

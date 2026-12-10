@@ -140,6 +140,24 @@ static void paint(const looks_t *look, int starlight)
     range(near_range, 4, 94, 1, 3, 4, look->near, 0, 0, false, 0); /* at least a strip of ground along the foot */
 }
 
+static void include_area(lv_area_t *changes, lv_area_t here)
+{
+    if (changes->x2 < changes->x1) {
+        *changes = here;
+        return;
+    }
+    if (here.x1 < changes->x1) changes->x1 = here.x1;
+    if (here.y1 < changes->y1) changes->y1 = here.y1;
+    if (here.x2 > changes->x2) changes->x2 = here.x2;
+    if (here.y2 > changes->y2) changes->y2 = here.y2;
+}
+
+static lv_area_t light_area(int x, int y, int radius)
+{
+    /* Each scene cell occupies two pixels in each direction. */
+    return (lv_area_t){2 * (x - radius), 2 * (y - radius), 2 * (x + radius) + 1, 2 * (y + radius) + 1};
+}
+
 const lv_image_dsc_t *home_scene(int minute, const char *time, const char *date, const char *line, lv_area_t *changed)
 {
     lv_area_t none = {0, 0, -1, -1}, changes = none;
@@ -166,12 +184,7 @@ const lv_image_dsc_t *home_scene(int minute, const char *time, const char *date,
         if (!strncmp(said[n], wanted[n], sizeof(said[n]) - 1)) continue;
         snprintf(said[n], sizeof(said[n]), "%s", wanted[n]);
         /* The line, a letter's tail below it, and its shadow. */
-        lv_area_t here = {0, lines[n].y, 319, lines[n].y + 8 * lines[n].scale + lines[n].depth - 1};
-        if (changes.x2 < changes.x1) changes = here;
-        else {
-            if (here.y1 < changes.y1) changes.y1 = here.y1;
-            if (here.y2 > changes.y2) changes.y2 = here.y2;
-        }
+        include_area(&changes, (lv_area_t){0, lines[n].y, 319, lines[n].y + 8 * lines[n].scale + lines[n].depth - 1});
     }
     if (minute < 0 || minute >= 1440) minute = 600;
     unsigned part = 0;
@@ -180,13 +193,18 @@ const lv_image_dsc_t *home_scene(int minute, const char *time, const char *date,
     bool moon = minute < 360 || minute >= 1080;
     float along = (float)((minute + (moon ? 360 : 1080)) % 1440) / 720.0f;
     int x = 10 + (int)lroundf(along * 140), y = LOW - (int)lroundf(HIGH * sinf(3.14159265f * along));
-    int key = (int)part << 24 | step << 16 | x << 8 | (int)moon;
+    int key = (int)part * STEPS + step;
+    int radius = moon ? MOON_R : SUN_R;
     if (key != now.key) changes = (lv_area_t){0, 0, 319, HOME_SCENE_TALL - 1};
+    else if (x != now.x || y != now.y || moon != now.moon) {
+        include_area(&changes, light_area(now.x, now.y, now.r));
+        include_area(&changes, light_area(x, y, radius));
+    }
     if (changes.x2 < changes.x1) return &picture;
     now.key = key;
     now.x = x;
     now.y = y;
-    now.r = moon ? MOON_R : SUN_R;
+    now.r = radius;
     now.moon = moon;
     const looks_t *from = &looks[hours[part].look], *to = &looks[hours[part + 1].look];
     looks_t look;

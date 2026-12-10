@@ -1,4 +1,5 @@
 #include "console.h"
+#include "model.h"
 #include "lang.h"
 #include "netupdate.h"
 #include "esp_system.h"
@@ -14,6 +15,7 @@
 #include "diagnostics.h"
 #include "memos.h"
 #include "os_stage.h"
+#include "tls_clock.h"
 #if DAYLIGHT_STAGE >= 4
 #include "programs.h"
 #include "apps.h"
@@ -24,6 +26,7 @@
 #include "file_tools.h"
 #include "network_tools.h"
 #include "ble_service.h"
+#include "browser.h"
 #include "instruments.h"
 #include "organizer.h"
 #include "keyboard.h"
@@ -54,6 +57,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -174,7 +178,7 @@ bool console_busy(void) { return atomic_load(&busy); }
    shows what is on the device or acts on it. */
 static bool open_while_locked(const char *line)
 {
-    return !*line || !strcmp(line, "status") || !strncmp(line, "update", 6) || !strcmp(line, "crashes") ||
+    return !*line || !strcmp(line, "status") || !strcmp(line, "update") || !strcmp(line, "crashes") ||
            !strcmp(line, "lock") || !strncmp(line, "unlock ", 7);
 }
 
@@ -229,6 +233,24 @@ static void interpret_line(const char *line)
         else puts("DL ERR wrong PIN");
         return;
     }
+#if DAYLIGHT_STAGE >= 2
+    if (!strcmp(line, "tls-clock") || !strncmp(line, "tls-clock set ", 14)) {
+        if (line[9]) {
+            const char *text = line + 14;
+            char *end;
+            errno = 0;
+            long long epoch = strtoll(text, &end, 10);
+            if (!isdigit((unsigned char)*text) || errno || *end || !tls_clock_set_utc(epoch)) {
+                puts("DL ERR Invalid UTC timestamp");
+                return;
+            }
+        }
+        char report[128];
+        tls_clock_report(report, sizeof(report));
+        printf("DL TLS CLOCK %s\n", report);
+        return;
+    }
+#endif
     if (!strcmp(line, "check netupdate")) {
         /* The rules for updates over Wi-Fi, against releases signed for the
            test. Nothing is fetched, written or kept. */
@@ -375,7 +397,9 @@ static void interpret_line(const char *line)
             for (int i = 0; i < 80 && standby_test_until(); ++i) vTaskDelay(pdMS_TO_TICKS(100));
             vTaskDelay(pdMS_TO_TICKS(400));
             shut = lock_locked() && !open_while_locked("screenshot") && !open_while_locked("get N0000002.WAV") &&
-                   !open_while_locked("check home") && open_while_locked("status");
+                   !open_while_locked("check home") && open_while_locked("status") && open_while_locked("update") &&
+                   !open_while_locked("update begin 65536") && !open_while_locked("update back") &&
+                   !open_while_locked("update restart");
             ok = false;
             for (int i = 0; i < 5 && !ok; ++i)
                 if (board_display_lock(2000)) {
@@ -484,7 +508,26 @@ static void interpret_line(const char *line)
              && organizer_selftest(msg,sizeof(msg)) && instruments_selftest(msg,sizeof(msg))
              && network_tools_selftest(msg,sizeof(msg)) && ble_selftest(msg,sizeof(msg))
              && keyboard_selftest(msg,sizeof(msg)) && apps_selftest(msg,sizeof(msg));
-        printf("DL CHECK %s %s\n",ok ? "ok" : "failed",ok?"31-ID catalog, calculator, file tools, organizer, media, network and Bluetooth fixtures passed":msg);
+        printf("DL CHECK %s %s\n",ok ? "ok" : "failed",ok?"App catalog, calculator, file tools, organizer, media, network and Bluetooth fixtures passed":msg);
+    } else if (!strcmp(line,"check browser-scroll")) {
+        char msg[180] = "Display busy";
+        bool ok = board_display_lock(2000);
+        if (ok) {
+            snprintf(msg, sizeof(msg), "Browser could not open");
+            ok = ui_check_launch(BROWSER_APP_ID) && browser_check_scroll(msg, sizeof(msg));
+            board_display_unlock();
+        }
+        printf("DL CHECK %s %s\n", ok ? "ok" : "failed", msg);
+    } else if (!strcmp(line, "check browser-viewer") || !strcmp(line, "check browser-slide")) {
+        char msg[180] = "Display busy";
+        bool ok = board_display_lock(2000);
+        if (ok) {
+            snprintf(msg, sizeof(msg), "Could not exercise image controls");
+            ok = !strcmp(line, "check browser-slide") ? browser_check_slide(msg, sizeof(msg)) :
+                 browser_check_viewer(msg, sizeof(msg));
+            board_display_unlock();
+        }
+        printf("DL CHECK %s %s\n", ok ? "ok" : "failed", msg);
     } else if (!strcmp(line,"check sd-pin")) {
         char msg[144]="Package unavailable";
         bool ok=guest_check_pinned("org.example.counter",msg,sizeof(msg));
@@ -509,7 +552,8 @@ static void interpret_line(const char *line)
             }
             board_display_unlock();
         }
-        printf("DL CHECK %s icons=%u double_size=%u %s\n",ok && icons==31 && doubled==31?"ok":"failed",icons,doubled,msg);
+        printf("DL CHECK %s icons=%u double_size=%u %s\n",
+               ok && icons==library_count() && doubled==library_count()?"ok":"failed",icons,doubled,msg);
     } else if (!strcmp(line,"check lang")) {
         /* The test reads in each language in turn, so the display waits for it. */
         char msg[160]="Display busy";
@@ -598,7 +642,7 @@ static void interpret_line(const char *line)
             vTaskDelay(pdMS_TO_TICKS(200));
         }
         if(board_display_lock(2000)){ui_check_launch(1);board_display_unlock();}
-        printf("DL CHECK %s opened=%u first_failure=%u\n",opened==31?"ok":"failed",opened,failure);
+        printf("DL CHECK %s opened=%u first_failure=%u\n",opened==library_count()?"ok":"failed",opened,failure);
     } else if (!strcmp(line,"check ble")) {
         char msg[200]="";
         bool ok=ble_devicecheck(msg,sizeof(msg));
@@ -607,6 +651,37 @@ static void interpret_line(const char *line)
         static char reply[720];
         ble_console(line+4,reply,sizeof(reply));
         printf("DL BLE %s\n",reply);
+    } else if (!strcmp(line, "browser") || !strncmp(line, "browser ", 8)) {
+        if (!board_display_lock(2000)) {
+            puts("DL ERR Display busy");
+            return;
+        }
+        const char *word = line + (line[7] ? 8 : 7);
+        bool ok = !*word;
+        if (!strncmp(word, "open ", 5)) ok = ui_check_launch(BROWSER_APP_ID) && browser_open_address(word + 5);
+        else if (!strncmp(word, "query ", 6)) ok = ui_check_launch(BROWSER_APP_ID) && browser_submit_address(word + 6);
+        else if (!strcmp(word, "sample")) ok = ui_check_launch(BROWSER_APP_ID) && browser_open_sample();
+        else if (!strcmp(word, "mark")) ok = browser_toggle_bookmark();
+        else if (!strcmp(word, "save")) ok = browser_save_current();
+        else if (!strncmp(word, "saved ", 6)) ok = browser_open_saved(word + 6);
+        else if (!strcmp(word, "view back")) ok = browser_check_close_viewer();
+        else if (!strcmp(word, "swipe left")) ok = browser_check_swipe_viewer(1);
+        else if (!strcmp(word, "swipe right")) ok = browser_check_swipe_viewer(-1);
+        else if (!strncmp(word, "reveal ", 7) || !strncmp(word, "view ", 5)) {
+            bool viewing = word[0] == 'v';
+            const char *ordinal = word + (viewing ? 5 : 7);
+            size_t digits = strspn(ordinal, "0123456789");
+            if (digits && digits <= 2 && !ordinal[digits]) {
+                unsigned image = (unsigned)atoi(ordinal);
+                ok = viewing ? browser_check_open_viewer(image) : browser_reveal_image(image);
+            }
+        }
+        char reply[384];
+        browser_report(reply, sizeof(reply));
+        board_display_unlock();
+        for (char *at = reply; *at; ++at)
+            if ((unsigned char)*at < 32 || (unsigned char)*at > 126) *at = '?';
+        printf(ok ? "DL BROWSER %s\n" : "DL ERR Browser request refused. %s\n", reply);
     }
 #endif
     else if (!strcmp(line, "audio-test")) memos_test_audio();
@@ -623,21 +698,23 @@ static void interpret_line(const char *line)
         /* With the date: clock YYYY-MM-DD HH:MM:SS, local time, 2000 to 2067. */
         int year, month, day, h, m, s;
         char end;
-        if (sscanf(line + 6, "%4d-%2d-%2d %2d:%2d:%2d%c", &year, &month, &day, &h, &m, &s, &end) != 6 || year < 2000 || year > 2067 ||
-            month < 1 || month > 12 || day < 1 || day > 31 || h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) {
+        if (sscanf(line + 6, "%4d-%2d-%2d %2d:%2d:%2d%c", &year, &month, &day, &h, &m, &s, &end) != 6 ||
+            year > 2067 || h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) {
             puts("DL ERR invalid date or time");
             return;
         }
-        /* Days from the first of January 2000; every fourth year of these is a leap year. */
-        static const int before[] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
-        int years = year - 2000, days = years * 365 + (years + 3) / 4 + before[month - 1] + (month > 2 && years % 4 == 0) + day - 1;
+        const int days = model_calendar_days(year, month, day);
+        if (days < 0) {
+            puts("DL ERR invalid date or time");
+            return;
+        }
         command(-4, days * 86400 + h * 3600 + m * 60 + s);
     } else if (*line) puts("DL ERR commands: status, clock HH:MM, clock YYYY-MM-DD HH:MM:SS, audio-test, files, level NAME, get NAME");
 }
 
 static void run(void *unused)
 {
-    static char line[288]; /* the longest command: "netupdate source " and an address of 200 bytes */
+    static char line[416]; /* Room for browser open/query and a 383-byte address. */
     size_t length = 0;
     bool overflow = false;
     for (;;) {
