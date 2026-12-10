@@ -176,10 +176,11 @@ bool home_launcher_set_style(int style)
 }
 void home_launcher_on_hold(bool (*held)(lv_point_t point)) { home.held=held; }
 void home_launcher_cards_only(bool on) { initialize(); if(on!=home.cards_only){home.cards_only=on;if(home.mode==VIEW)home.page=0;} }
+static const char *const days[]={N_("SUN"),N_("MON"),N_("TUE"),N_("WED"),N_("THU"),N_("FRI"),N_("SAT")};
+
 /* "WED 9 DEC": the day comes from a count of days, so there is no calendar to ask. */
 void home_launcher_date(const view_t *view,char *out,size_t capacity)
 {
-    static const char *const days[]={N_("SUN"),N_("MON"),N_("TUE"),N_("WED"),N_("THU"),N_("FRI"),N_("SAT")};
     static const char *const months[]={N_("JAN"),N_("FEB"),N_("MAR"),N_("APR"),N_("MAY"),N_("JUN"),N_("JUL"),N_("AUG"),N_("SEP"),N_("OCT"),N_("NOV"),N_("DEC")};
     out[0]=0;
     if(!view || !view->clock_valid || view->day<0)return;
@@ -256,8 +257,16 @@ static void widget_read(unsigned id,const view_t *v,char *value,size_t n,char *d
     case W_ALARM:
         if(v->alarm_enabled) {
             snprintf(value,n,"%02d:%02d",v->alarm_hour,v->alarm_minute);
-            if(v->clock_valid){int minutes=(v->alarm_hour-v->hour)*60+v->alarm_minute-v->minute;
-                snprintf(detail,d,"%s",v->alarm_ringing?tr("Ringing"):minutes>0?tr("Today"):tr("Tomorrow"));}
+            if(v->alarm_ringing) snprintf(detail,d,"%s",tr("Ringing"));
+            else if(v->clock_valid) {
+                int64_t now = (int64_t)v->day * 86400 + v->hour * 3600 + v->minute * 60 + v->second;
+                int64_t at = model_next_alarm(now, v->alarm_hour, v->alarm_minute, v->alarm_repeat);
+                if(at >= 0) {
+                    int64_t day = at / 86400;
+                    snprintf(detail,d,"%s",day == v->day ? tr("Today") : day == v->day + 1 ?
+                             tr("Tomorrow") : tr(days[(day + 4) % 7]));
+                }
+            }
         } else {snprintf(value,n,tr("Off"));snprintf(detail,d,tr("Set a daily alarm"));} break;
     case W_FOCUS:
         if(v->focus_state==FOCUS_RUNNING || v->focus_state==FOCUS_PAUSED) {

@@ -8,6 +8,7 @@
 enum {
     FT_DOWN = 0, FT_UP = 1, FT_CONTACT = 2, FT_RESERVED = 3, FT6336U_ADDRESS = 0x38,
     FT_FIRST_POINT = 3, FT_SECOND_POINT = 9, FT_REPORT_SIZE = 13,
+    FT_INTERRUPT_MODE = 0xa4, FT_TRIGGER_MODE = 1,
 };
 
 typedef struct {
@@ -220,6 +221,11 @@ lv_indev_t *daylight_add_touch(lv_display_t *display, esp_lcd_touch_handle_t han
     if (i2c_master_bus_add_device(bus, &cfg, &touch->i2c) != ESP_OK) {
         free(touch);
         return NULL;
+    }
+    if (bezel) {
+        // Polling still works in trigger mode and remains the IRQ fallback.
+        const uint8_t trigger[] = {FT_INTERRUPT_MODE, FT_TRIGGER_MODE};
+        i2c_master_transmit(touch->i2c, trigger, sizeof(trigger), 40);
     }
     lv_indev_t *pointer = lv_indev_create();
     if (!pointer || !lv_indev_get_read_timer(pointer)) {

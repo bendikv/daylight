@@ -32,6 +32,34 @@ msgid "Restart failed"
 msgstr "Перезапуск не удался"
 
 #: main/app.c
+msgid "Set the clock and turn an alarm on"
+msgstr "Установите часы и включите будильник"
+
+#: main/app.c
+msgid "Timed sleep is for the CoreS3 SE"
+msgstr "Сон по таймеру доступен на CoreS3 SE"
+
+#: main/app.c
+msgid "Use a wall charger or battery"
+msgstr "Подключите зарядку или аккумулятор"
+
+#: main/app.c
+msgid "Connect power before timed sleep"
+msgstr "Подключите питание перед сном"
+
+#: main/app.c
+msgid "Finish active work before timed sleep"
+msgstr "Завершите активные операции"
+
+#: main/app.c
+msgid "Turn off Wi-Fi and Bluetooth first"
+msgstr "Выключите Wi-Fi и Bluetooth"
+
+#: main/app.c
+msgid "Could not arm the wake alarm"
+msgstr "Не удалось настроить пробуждение"
+
+#: main/app.c
 msgid "Safe start: card, Wi-Fi and Home layout are off"
 msgstr "Безопасный старт: карта, Wi-Fi и раскладка выкл."
 
@@ -2216,15 +2244,15 @@ msgstr "Короткое имя без / и особых знаков"
 # ---- main/files_store.c ----
 
 #: main/files_store.c
-msgid "Incomplete copy %.8s"
-msgstr "Неполная копия %.8s"
-
-#: main/files_store.c
 msgid "%u entry unavailable"
 msgid_plural "%u entries unavailable"
 msgstr[0] "%u запись недоступна"
 msgstr[1] "%u записи недоступны"
 msgstr[2] "%u записей недоступно"
+
+#: main/files_store.c
+msgid "Incomplete copy %.8s"
+msgstr "Неполная копия %.8s"
 
 #: main/files_store.c
 msgid "Binary preview - first %u bytes"
@@ -2443,7 +2471,7 @@ msgstr "Wi-Fi"
 msgid "Packing"
 msgstr "Сборы"
 
-#: main/home_launcher.c
+#: main/home_launcher.c main/ui.c
 msgid "Speaker volume"
 msgstr "Громкость"
 
@@ -5046,6 +5074,10 @@ msgid "MINUTES"
 msgstr "МИНУТЫ"
 
 #: main/ui.c
+msgid "Every day"
+msgstr "Каждый день"
+
+#: main/ui.c
 msgid "Save alarm"
 msgstr "Сохранить"
 
@@ -5270,6 +5302,22 @@ msgid "Update now"
 msgstr "Обновить"
 
 #: main/ui.c
+msgid "Standby"
+msgstr "Ожидание"
+
+#: main/ui.c
+msgid "Desk standby"
+msgstr "Экономия на столе"
+
+#: main/ui.c
+msgid "Less power while the screen is off"
+msgstr "Экономия при выключенном экране"
+
+#: main/ui.c
+msgid "Sleep until alarm"
+msgstr "Спать до будильника"
+
+#: main/ui.c
 msgid "PICK LEVEL >"
 msgstr "ВЫБРАТЬ >"
 
@@ -5472,12 +5520,24 @@ msgid "Tap Record to begin"
 msgstr "Нажмите Запись, чтобы начать"
 
 #: main/ui.c
+msgid "Weekdays"
+msgstr "По будням"
+
+#: main/ui.c
+msgid "Weekends"
+msgstr "По выходным"
+
+#: main/ui.c
 msgid "SET LOCAL CLOCK FIRST"
 msgstr "СНАЧАЛА ПОСТАВЬТЕ ЧАСЫ"
 
 #: main/ui.c
 msgid "ALARM OFF"
 msgstr "БУДИЛЬНИК ВЫКЛЮЧЕН"
+
+#: main/ui.c
+msgid "No upcoming alarm"
+msgstr "Нет ближайшего будильника"
 
 #: main/ui.c
 msgid "%s %dH %02dM"
@@ -5504,8 +5564,8 @@ msgid "Set and enable"
 msgstr "Сохранить и вкл."
 
 #: main/ui.c
-msgid "Revert time"
-msgstr "Вернуть время"
+msgid "Revert edits"
+msgstr "Отменить"
 
 #: main/ui.c
 msgid "Clock write failed - retry"
@@ -5514,6 +5574,14 @@ msgstr "Часы не записаны - ещё раз"
 #: main/ui.c
 msgid "Time saved"
 msgstr "Время сохранено"
+
+#: main/ui.c
+msgid "Enable Auto dim and turn off Stay awake."
+msgstr "Включите автозатемнение и отключите постоянный свет."
+
+#: main/ui.c
+msgid "Timed sleep uses the next enabled alarm."
+msgstr "Устройство проснётся по ближайшему будильнику."
 
 #: main/ui.c
 msgid "Discard edits?"
@@ -5540,6 +5608,10 @@ msgid "SYSTEM POWER"
 msgstr "ПИТАНИЕ СИСТЕМЫ"
 
 #: main/ui.c
+msgid "Sleep until alarm?"
+msgstr "Спать до будильника?"
+
+#: main/ui.c
 msgid "Power off CoreS3?"
 msgstr "Выключить CoreS3?"
 
@@ -5550,6 +5622,14 @@ msgstr "Перезапустить?"
 #: main/ui.c
 msgid "Active tasks may stop."
 msgstr "Задачи могут прерваться."
+
+#: main/ui.c
+msgid "Reset wakes it sooner."
+msgstr "Reset разбудит раньше."
+
+#: main/ui.c
+msgid "Sleep"
+msgstr "Спать"
 
 #: main/ui.c
 msgid "DAILY ALARM"

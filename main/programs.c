@@ -503,6 +503,15 @@ void programs_close(void)
     if(p.clock)lv_timer_delete(p.clock);
     p.clock=NULL;p.parent=NULL;p.live=NULL;p.input=NULL;p.active=0;p.editing=false;
 }
+bool programs_timer_active(void)
+{
+    if (p.started) return true;
+    for (unsigned i = 0; i < TIMERS; ++i) {
+        if (p.timers[i].end) return true;
+    }
+    return false;
+}
+
 void programs_update(const view_t *v)
 {
     uint64_t now=now_ms();

@@ -56,6 +56,7 @@ enum {
     NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO, NAV_PIN, NAV_LOCK,
     NAV_LANGUAGE, NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME,
     NAV_UPDATE, NAV_UPDATE_CHECK, NAV_UPDATE_INSTALL, NAV_UPDATE_CANCEL, NAV_UPDATE_LATER, NAV_UPDATE_NOW,
+    NAV_STANDBY, NAV_SLEEP_UNTIL_ALARM,
     NAV_DOCK_FIRST, NAV_DOCK_LAST = NAV_DOCK_FIRST + 4, NAV_SIDE_BUTTON
 };
 
@@ -98,12 +99,13 @@ static struct {
     uint32_t glint_tick;
     bool loaded, awaiting_clock_save, power_wide;
     bool cat_page; /* Settings is showing its Cat page */
-    bool update_page; /* or its Update page */
+    bool update_page, standby_page;
     int offer;        /* the update looked for at start: one of OFFER_... */
     lv_obj_t *offer_overlay;
     bool restart_when_ready; /* Update now was chosen: the new firmware starts once it has arrived */
     int update_state;
     lv_obj_t *update_title, *update_detail, *update_bar, *awake_value;
+    lv_obj_t *alarm_repeat_text, *desk_value, *standby_message;
     bool lamps; /* the Settings tiles show On and Off as a lamp: the words have no room */
     uint32_t focus_reset_tick;
     bool reset_armed, time_edited;
@@ -205,6 +207,12 @@ static void on_off_set(lv_obj_t *mark, bool on)
     if(core && !lv_color_eq(lv_obj_get_style_bg_color(core, LV_PART_MAIN), ink)) lv_obj_set_style_bg_color(core, ink, 0);
 }
 
+static bool alarm_edited(const view_t *v)
+{
+    return v->edit_hour != v->alarm_hour || v->edit_minute != v->alarm_minute ||
+           v->edit_repeat != v->alarm_repeat;
+}
+
 static void activate(int id)
 {
     if(ui.view.alarm_ringing && id != ACT_ALARM_DISMISS) return;
@@ -263,7 +271,7 @@ static void activate(int id)
     if(id < NAV_HOME) {
         if((id == ACT_MEMO_RECORD && ui.view.memo_state == MEMO_RECORDING) ||
            (id == ACT_MEMO_PLAY && ui.view.memo_state == MEMO_PLAYING)) id = ACT_MEMO_STOP;
-        if(id == ACT_HOUR_DOWN || id == ACT_HOUR_UP || id == ACT_MIN_DOWN || id == ACT_MIN_UP)
+        if(id == ACT_HOUR_DOWN || id == ACT_HOUR_UP || id == ACT_MIN_DOWN || id == ACT_MIN_UP || id == ACT_ALARM_REPEAT)
             ui.time_edited = true;
         if(id == ACT_ALARM_SAVE || id == ACT_ALARM_EDIT) ui.time_edited = false;
         if(ui.page == CLOCK && id != ACT_VOLUME_DOWN && id != ACT_VOLUME_UP)
@@ -309,6 +317,8 @@ static void activate(int id)
         case NAV_BRIGHT_LEVELS: brightness_levels(); return;
         case NAV_PIN: ask_pin(); return;
         case NAV_CAT: ui.cat_page = true; break;
+        case NAV_STANDBY: ui.standby_page = true; break;
+        case NAV_SLEEP_UNTIL_ALARM: confirm_power(ACT_SLEEP_UNTIL_ALARM); return;
         case NAV_LANGUAGE:
             lang_set(lang() == LANG_RUSSIAN ? LANG_ENGLISH : LANG_RUSSIAN);
             keyboard_letters(lang() == LANG_RUSSIAN);
@@ -355,7 +365,7 @@ static void activate(int id)
             return;
 #endif
         case NAV_ALARM_ALTERNATE:
-            if(ui.view.edit_hour != ui.view.alarm_hour || ui.view.edit_minute != ui.view.alarm_minute) {
+            if(alarm_edited(&ui.view)) {
                 ui.time_edited = false;
                 ui.dispatch(ACT_ALARM_EDIT);
             } else ui.dispatch(ACT_ALARM_TOGGLE);
@@ -398,8 +408,8 @@ static void activate(int id)
                 open_drawer();
                 return;
             }
-            if(ui.page == SETTINGS && (ui.cat_page || ui.update_page)) { /* from one of its pages back to Settings */
-                ui.cat_page = ui.update_page = false;
+            if(ui.page == SETTINGS && (ui.cat_page || ui.update_page || ui.standby_page)) {
+                ui.cat_page = ui.update_page = ui.standby_page = false;
                 break;
             }
             if(ui.from_finder) {
@@ -446,7 +456,7 @@ static void activate(int id)
             break;
         case NAV_SETTINGS:
             ui.page = SETTINGS;
-            ui.cat_page = ui.update_page = false;
+            ui.cat_page = ui.update_page = ui.standby_page = false;
             break;
         case NAV_SUGGESTION:
             if(ui.view.focus_state == FOCUS_IDLE) ui.dispatch(ACT_RECOMMENDED);
@@ -1009,7 +1019,9 @@ static void repeat_step(lv_event_t *event)
 
 static void clock_step(int x, const char *name, action_t action)
 {
-    lv_obj_t *step = button(ui.screen, x, 138, 68, 42, KIT_PANEL, KIT_PAPER, name, action, NULL);
+    bool alarm = ui.page == ALARM;
+    lv_obj_t *step = button(ui.screen, x, alarm ? 124 : 138, 68, alarm ? 35 : 42,
+                            KIT_PANEL, KIT_PAPER, name, action, NULL);
     lv_obj_add_event_cb(step, repeat_step, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)action);
     lv_obj_add_event_cb(step, repeat_step, LV_EVENT_LONG_PRESSED_REPEAT, (void *)(intptr_t)action);
 }
@@ -1023,7 +1035,7 @@ static void clock_page(void)
     if (!alarm) top.action[0] = (header_action_t)ACTION(tr("Sync"), KIT_DEEP, KIT_PAPER, NAV_CLOCK_SYNC);
 #endif
     page_header(ui.screen, top);
-    lv_obj_t *fields = box(ui.screen, 12, 45, 296, 89, KIT_ROYAL, 1);
+    lv_obj_t *fields = box(ui.screen, 12, 45, 296, alarm ? 75 : 89, KIT_ROYAL, 1);
     clickable(fields, NAV_TYPE_TIME);
     label(fields, 242, 14, tr("TYPE >"), small_font, KIT_YELLOW);
     if (alarm) ui.extra = label(fields, 16, 14, "", small_font, KIT_YELLOW);
@@ -1031,17 +1043,20 @@ static void clock_page(void)
         label(fields, 19, 14, tr("HOURS"), small_font, KIT_MUTED);
         label(fields, 165, 14, tr("MINUTES"), small_font, KIT_MUTED);
     }
-    ui.value = label(fields, 16, 32, "", value_font, KIT_PAPER);
-    label(fields, 132, 30, ":", value_font, KIT_YELLOW);
-    ui.secondary = label(fields, 162, 32, "", value_font, KIT_PAPER);
+    int digits_y = alarm ? 27 : 32;
+    ui.value = label(fields, 16, digits_y, "", value_font, KIT_PAPER);
+    label(fields, 132, digits_y - 2, ":", value_font, KIT_YELLOW);
+    ui.secondary = label(fields, 162, digits_y, "", value_font, KIT_PAPER);
     clock_step(12, "-", ACT_HOUR_DOWN);
     clock_step(87, "+", ACT_HOUR_UP);
     clock_step(165, "-", ACT_MIN_DOWN);
     clock_step(240, "+", ACT_MIN_UP);
     if(alarm) {
-        ui.primary = button(ui.screen, 12, 187, 165, 44, KIT_PAPER, KIT_INK,
+        button(ui.screen, 12, 163, 296, 32, KIT_PANEL, KIT_SKY,
+               tr("Every day"), ACT_ALARM_REPEAT, &ui.alarm_repeat_text);
+        ui.primary = button(ui.screen, 12, 199, 165, 35, KIT_PAPER, KIT_INK,
                             tr("Save alarm"), ACT_ALARM_SAVE, &ui.primary_text);
-        ui.alternate = button(ui.screen, 185, 187, 123, 44, KIT_RAISED, KIT_PAPER,
+        ui.alternate = button(ui.screen, 185, 199, 123, 35, KIT_RAISED, KIT_PAPER,
                               "", NAV_ALARM_ALTERNATE, &ui.alternate_text);
     } else {
         ui.primary = button(ui.screen, 12, 187, 296, 44, KIT_PAPER, KIT_INK,
@@ -1305,6 +1320,23 @@ static void update_changed(unsigned which, void *user)
     text_if_changed(ui.update_detail, detail);
     lv_obj_set_width(ui.update_bar, update_bar_width(&v));
 }
+static void standby_settings(void)
+{
+    page_header(ui.screen, (header_t){.title = tr("Standby")});
+    lv_obj_t *desk = box(ui.screen, 12, 45, 296, 59, KIT_PANEL, 10);
+    clickable(desk, ACT_DESK_STANDBY_TOGGLE);
+    label(desk, 11, 5, tr("Desk standby"), body_font, KIT_PAPER);
+    label(desk, 11, 30, tr("Less power while the screen is off"), small_font, KIT_MUTED);
+    ui.desk_value = label(desk, 0, 0, "", body_font, KIT_SKY);
+    lv_obj_align(ui.desk_value, LV_ALIGN_TOP_RIGHT, -11, 5);
+
+    button(ui.screen, 12, 112, 296, 43, KIT_ROYAL, KIT_PAPER, tr("Sleep until alarm"),
+           NAV_SLEEP_UNTIL_ALARM, NULL);
+    ui.standby_message = label(ui.screen, 15, 169, "", small_font, KIT_MUTED);
+    lv_obj_set_width(ui.standby_message, 290);
+    lv_label_set_long_mode(ui.standby_message, LV_LABEL_LONG_WRAP);
+}
+
 static void settings_page(void)
 {
     if(ui.cat_page) {
@@ -1313,6 +1345,10 @@ static void settings_page(void)
     }
     if(ui.update_page) {
         update_settings();
+        return;
+    }
+    if(ui.standby_page) {
+        standby_settings();
         return;
     }
     page_header(ui.screen, (header_t){.title = tr("Settings"), .action = {
@@ -1367,12 +1403,16 @@ static void settings_page(void)
     label(speech, 11, 3, tr("Language"), body_font, KIT_PAPER);
     label(speech, 11, 24, "ENGLISH / РУССКИЙ", small_font, KIT_MUTED);
     lv_obj_align(label(speech, 0, 0, lang() == LANG_RUSSIAN ? "RU" : "EN", body_font, KIT_SKY), LV_ALIGN_TOP_RIGHT, -10, 3);
-    lv_obj_t *newer = box(ui.screen, 156, 192, 152, 41, KIT_PANEL, 10);
+    lv_obj_t *newer = box(ui.screen, 156, 192, 72, 41, KIT_PANEL, 10);
     clickable(newer, NAV_UPDATE);
-    label(newer, 11, 3, tr("Update"), body_font, KIT_PAPER);
+    kit_fitted(newer, 8, 5, 58, tr("Update"), small_font, KIT_PAPER);
     char installed[24];
     snprintf(installed, sizeof(installed), "%s >", update.version);
-    label(newer, 11, 24, fresh ? tr("NEW >") : installed, small_font, fresh ? KIT_YELLOW : KIT_MUTED);
+    kit_fitted(newer, 8, 24, 58, fresh ? tr("NEW >") : installed, small_font, fresh ? KIT_YELLOW : KIT_MUTED);
+    lv_obj_t *idle = box(ui.screen, 236, 192, 72, 41, KIT_PANEL, 10);
+    clickable(idle, NAV_STANDBY);
+    kit_fitted(idle, 8, 5, 58, tr("Standby"), small_font, KIT_PAPER);
+    label(idle, 8, 24, ">", small_font, KIT_SKY);
 }
 
 static void controls_values(void)
@@ -1783,17 +1823,21 @@ static void render_values(void)
             snprintf(buf, sizeof(buf), "%02d", v->edit_minute);
             text_if_changed(ui.secondary, buf);
             if(ui.page == ALARM) {
-                bool changed = v->edit_hour != v->alarm_hour || v->edit_minute != v->alarm_minute;
-                int minutes=(v->edit_hour*60+v->edit_minute-v->hour*60-v->minute+1440)%1440;
-                if (!minutes) minutes=1440;
+                static const char *const repeats[] = {N_("Every day"), N_("Weekdays"), N_("Weekends")};
+                bool changed = alarm_edited(v);
+                int64_t now = (int64_t)v->day * 86400 + v->hour * 3600 + v->minute * 60 + v->second;
+                int64_t due = model_next_alarm(now, v->edit_hour, v->edit_minute, v->edit_repeat);
+                int minutes = due >= now ? (int)((due - now + 59) / 60) : 0;
                 if(!v->clock_valid) snprintf(buf,sizeof(buf),"%s",tr("SET LOCAL CLOCK FIRST"));
                 else if(!changed && !v->alarm_enabled) snprintf(buf,sizeof(buf),"%s",tr("ALARM OFF"));
+                else if(due < 0) snprintf(buf,sizeof(buf),"%s",tr("No upcoming alarm"));
                 else snprintf(buf,sizeof(buf),tr("%s %dH %02dM"),changed ? tr("IF SET:") : tr("RINGS IN"),minutes/60,minutes%60);
                 text_if_changed(ui.extra, buf);
+                text_if_changed(ui.alarm_repeat_text, tr(repeats[v->edit_repeat]));
                 text_if_changed(ui.primary_text, !changed ? (v->alarm_enabled ? tr("Alarm set") : tr("Alarm off")) :
                                 v->alarm_enabled ? tr("Save alarm") : tr("Set and enable"));
                 disabled(ui.primary, !changed);
-                text_if_changed(ui.alternate_text, changed ? tr("Revert time") :
+                text_if_changed(ui.alternate_text, changed ? tr("Revert edits") :
                                 v->alarm_enabled ? tr("Turn off") : tr("Turn on"));
             } else {
                 bool saved = ui.awaiting_clock_save && v->clock_valid &&
@@ -1805,6 +1849,13 @@ static void render_values(void)
             break;
         case SETTINGS:
             if(ui.cat_page || ui.update_page) break;
+            if(ui.standby_page) {
+                text_if_changed(ui.desk_value, v->desk_standby ? tr("On") : tr("Off"));
+                text_if_changed(ui.standby_message, v->system_error[0] ? tr(v->system_error) :
+                    v->desk_standby && (!v->auto_dim || v->plugged_awake) ? tr("Enable Auto dim and turn off Stay awake.") :
+                    tr("Timed sleep uses the next enabled alarm."));
+                break;
+            }
             disabled(ui.previous, v->brightness <= 20);
             disabled(ui.next, v->brightness >= 100);
             snprintf(buf, sizeof(buf), "%d%%", v->brightness);
@@ -1849,16 +1900,23 @@ static void confirm_power(action_t action)
     if(ui.power_overlay) return;
     ui_cancel_touch();
     bool restart = action == ACT_REBOOT;
+    bool timed = action == ACT_SLEEP_UNTIL_ALARM;
     ui.pending_power = action;
     ui.power_overlay = box(lv_layer_top(), 0, 0, 320, 240, KIT_INK, 0);
     lv_obj_set_style_bg_opa(ui.power_overlay, LV_OPA_90, 0);
     lv_obj_add_flag(ui.power_overlay, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *panel = box(ui.power_overlay, 15, 37, 290, 166, KIT_PANEL, 12);
     label(panel, 14, 14, tr("SYSTEM POWER"), small_font, KIT_SKY);
-    label(panel, 13, 36, restart ? tr("Restart Daylight?") : tr("Power off CoreS3?"), title_font, KIT_PAPER);
-    label(panel, 14, 74, tr("Active tasks may stop."), body_font, KIT_MUTED);
+    label(panel, 13, 36, timed ? tr("Sleep until alarm?") :
+          restart ? tr("Restart Daylight?") : tr("Power off CoreS3?"), title_font, KIT_PAPER);
+    lv_obj_t *hint = label(panel, 14, 74, timed ? tr("Reset wakes it sooner.") : tr("Active tasks may stop."),
+                           body_font, KIT_MUTED);
+    if(timed) {
+        lv_obj_set_width(hint, 262);
+        lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+    }
     button(panel, 12, 108, 127, 44, KIT_RAISED, KIT_PAPER, tr("Cancel"), NAV_CANCEL_POWER, NULL);
-    button(panel, 147, 108, 131, 44, KIT_ROYAL, KIT_PAPER, restart ? tr("Restart") : tr("Power off"),
+    button(panel, 147, 108, 131, 44, KIT_ROYAL, KIT_PAPER, timed ? tr("Sleep") : restart ? tr("Restart") : tr("Power off"),
            NAV_CONFIRM_POWER, NULL);
 }
 

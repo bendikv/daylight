@@ -207,12 +207,17 @@ void model_action(model_t *m, action_t action, uint64_t now_ms)
     case ACT_ALARM_EDIT:
         v->edit_hour = v->alarm_hour;
         v->edit_minute = v->alarm_minute;
+        v->edit_repeat = v->alarm_repeat;
+        break;
+    case ACT_ALARM_REPEAT:
+        v->edit_repeat = (v->edit_repeat + 1) % ALARM_REPEATS;
         break;
     case ACT_ALARM_SAVE:
         if (v->alarm_hour != v->edit_hour || v->alarm_minute != v->edit_minute)
             m->last_alarm_day = -1;
         v->alarm_hour = v->edit_hour;
         v->alarm_minute = v->edit_minute;
+        v->alarm_repeat = v->edit_repeat;
         v->alarm_enabled = true;
         break;
     case ACT_ALARM_TOGGLE:
@@ -241,10 +246,35 @@ void model_action(model_t *m, action_t action, uint64_t now_ms)
     case ACT_PLUGGED_AWAKE_TOGGLE:
         v->plugged_awake = !v->plugged_awake;
         break;
+    case ACT_DESK_STANDBY_TOGGLE:
+        v->desk_standby = !v->desk_standby;
+        break;
     default:
         // Audio and RTC writes are performed by the board controller.
         break;
     }
+}
+
+static bool alarm_matches_day(int64_t day, alarm_repeat_t repeat)
+{
+    int weekday = ((day % 7) + 4) % 7; /* Unix day zero was a Thursday. */
+    bool workday = weekday >= 1 && weekday <= 5;
+    return repeat == ALARM_EVERY_DAY ||
+           (repeat == ALARM_WEEKDAYS && workday) || (repeat == ALARM_WEEKENDS && !workday);
+}
+
+int64_t model_next_alarm(int64_t now, int hour, int minute, alarm_repeat_t repeat)
+{
+    /* The board stores the local RTC calendar for the years 2000–2099. */
+    const int64_t calendar_end = 4102444800LL;
+    if (now < 0 || now >= calendar_end || hour < 0 || hour > 23 ||
+        minute < 0 || minute > 59 || (unsigned)repeat >= ALARM_REPEATS) return -1;
+    int64_t day = now / 86400;
+    int64_t candidate = day * 86400 + hour * 3600 + minute * 60;
+    for (unsigned i = 0; i <= 7 && candidate < calendar_end; ++i, ++day, candidate += 86400) {
+        if (candidate > now && alarm_matches_day(day, repeat)) return candidate;
+    }
+    return -1;
 }
 
 bool model_check_alarm(model_t *m, int64_t local_epoch_seconds)
@@ -253,7 +283,8 @@ bool model_check_alarm(model_t *m, int64_t local_epoch_seconds)
     if (!v->alarm_enabled || !v->clock_valid || local_epoch_seconds < 0) return false;
     int32_t day = (int32_t)(local_epoch_seconds / 86400);
     int minute = (int)(local_epoch_seconds % 86400) / 60;
-    if (m->last_alarm_day == day || minute != v->alarm_hour * 60 + v->alarm_minute) return false;
+    if (m->last_alarm_day == day || minute != v->alarm_hour * 60 + v->alarm_minute ||
+        !alarm_matches_day(day, v->alarm_repeat)) return false;
     m->last_alarm_day = day;
     v->alarm_ringing = true;
     return true;

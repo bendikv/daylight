@@ -4,6 +4,7 @@
 #include <stdatomic.h>
 #ifdef ESP_PLATFORM
 #include "core_touch.h"
+#include "io_wake.h"
 #endif
 
 // The CoreS3 has a single touch surface. Keep the first point for the entire
@@ -130,7 +131,13 @@ void ui_cancel_touch(void)
 
 static void set_poll_period(lv_indev_t *pointer, bool touched)
 {
-    uint32_t wanted = touched ? CONTACT_MS : atomic_load(&asleep) == 2 ? DARK_MS : IDLE_MS;
+    bool dark = atomic_load(&asleep) == 2;
+    uint32_t idle = dark ? DARK_MS : IDLE_MS;
+#ifdef ESP_PLATFORM
+    /* Keep the fast fallback until real input has proved the interrupt path. */
+    if (io_wake_touch_seen()) idle = dark ? 350 : 96;
+#endif
+    uint32_t wanted = touched ? CONTACT_MS : idle;
     if (wanted != period && lv_indev_get_mode(pointer) == LV_INDEV_MODE_TIMER) {
         lv_timer_set_period(lv_indev_get_read_timer(pointer), wanted);
         period = wanted;

@@ -1,4 +1,5 @@
 #include "board.h"
+#include "rtc_wake.h"
 #include "esp_rom_sys.h"
 #include "soc/io_mux_reg.h"
 #include "soc/gpio_periph.h"
@@ -143,6 +144,7 @@ esp_err_t board_init(void)
     i2c_master_bus_handle_t bus;
     ESP_RETURN_ON_ERROR(i2c_master_get_bus_handle(BSP_I2C_NUM, &bus), tag, "Board I2C");
     rtc = i2c_device(bus, 0x51);
+    rtc_wake_bind(rtc);
     pmic = i2c_device(bus, 0x34);
     esp_lcd_panel_handle_t panel = NULL;
     esp_lcd_panel_io_handle_t io = NULL;

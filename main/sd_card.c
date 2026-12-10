@@ -3,6 +3,7 @@
 #include "crashlog.h"
 #include "events.h"
 #include "board.h"
+#include "io_wake.h"
 #include "bsp/esp-bsp.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
@@ -431,11 +432,22 @@ esp_err_t sd_card_selftest(uint32_t generation)
     return ok ? ESP_OK : ESP_FAIL;
 }
 
+static TaskHandle_t detect_task;
+
+void sd_card_detect_event(void)
+{
+    if (detect_task) xTaskNotifyGive(detect_task);
+}
+
 static void monitor(void *arg)
 {
+    (void)arg;
     int prior = -2, stable = 0;
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(250));
+        /* Extra settling samples follow an edge. A slow poll also covers a
+           missed interrupt, expander errors and board variants. */
+        unsigned wait_ms = !io_wake_active() ? 250 : stable < 2 ? 100 : 1000;
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
         int now = presence();
         if (now != prior) { prior=now; stable=0; continue; }
         if (stable < 2) ++stable;
@@ -458,7 +470,7 @@ static void monitor(void *arg)
 
 void sd_card_monitor_start(void)
 {
-    if (xTaskCreate(monitor, "card-detect", 4608, NULL, 3, NULL) != pdPASS)
+    if (xTaskCreate(monitor, "card-detect", 4608, NULL, 3, &detect_task) != pdPASS)
         ESP_LOGE("sd", "Detection task unavailable; use explicit mount");
 }
 
@@ -534,6 +546,7 @@ esp_err_t sd_card_bus_init(void)
     board_pin_lock();
     bool input = reg_update(expander, 0x12, 0x10, 0x10) && reg_update(expander, 0x04, 0x10, 0x10);
     board_pin_unlock();
+    if (input) io_wake_bind(expander);
     const spi_bus_config_t bus = {.sclk_io_num=BSP_LCD_PCLK, .mosi_io_num=BSP_LCD_MOSI,
         .miso_io_num=BSP_LCD_DC, .quadwp_io_num=-1, .quadhd_io_num=-1, .max_transfer_sz=320*48*2};
     esp_err_t err = spi_bus_initialize(BSP_LCD_SPI_NUM, &bus, SPI_DMA_CH_AUTO);

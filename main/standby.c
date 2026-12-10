@@ -1,7 +1,11 @@
 #include "standby.h"
 #include "board.h"
+#include "io_wake.h"
+#include "rtc_wake.h"
+#include "settings.h"
 #include "touch_input.h"
 #include "esp_pm.h"
+#include "esp_sleep.h"
 #include "esp_timer.h"
 #include <stdatomic.h>
 #include <stdio.h>
@@ -14,6 +18,9 @@ static atomic_uint_fast32_t sleeps, passes, key_polls, offs;
 static atomic_uint_fast64_t slept_us, test_until;
 static atomic_bool test_sleeps;
 static uint64_t counted_from;
+static atomic_int wake_cause;
+static atomic_bool wake_recorded, wake_rtc;
+static atomic_int_fast64_t wake_offset;
 
 static uint64_t millis(void) { return (uint64_t)esp_timer_get_time() / 1000; }
 
@@ -102,11 +109,68 @@ uint64_t standby_test_until(void)
 
 bool standby_test_sleeps(void) { return atomic_load(&test_sleeps); }
 
+static const char sleep_area[] = "standby", alarm_key[] = "wake_alarm_v1";
+
+static void retire_alarm(void)
+{
+    if (rtc_wake_disarm(NULL)) settings_erase(sleep_area, alarm_key);
+}
+
+void standby_cancel_alarm(void)
+{
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+    retire_alarm();
+}
+
+bool standby_arm_alarm(int64_t when)
+{
+    int64_t now;
+    if (!board_rtc_epoch(&now) || when < now + 3 || when - now > 604800 ||
+        !settings_write(sleep_area, alarm_key, &when, sizeof(when))) return false;
+    if (!settings_flush()) {
+        settings_erase(sleep_area, alarm_key);
+        return false;
+    }
+
+    /* The on-chip timer still wakes the CPU if the AXP2101 does not act on
+       the BM8563 pin. Clear the light-sleep wake sources before deep sleep. */
+    if (!rtc_wake_arm(now, when) || !board_rtc_epoch(&now) || when <= now ||
+        esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL) != ESP_OK ||
+        esp_sleep_enable_timer_wakeup((uint64_t)(when - now + 1) * 1000000) != ESP_OK) {
+        retire_alarm();
+        return false;
+    }
+    return true;
+}
+
+bool standby_take_alarm(int64_t now, int64_t *due)
+{
+    *due = -1;
+    int64_t planned;
+    if (!settings_read(sleep_area, alarm_key, &planned, sizeof(planned))) return true;
+    if (!atomic_load(&wake_recorded)) {
+        atomic_store(&wake_cause, esp_sleep_get_wakeup_cause());
+        atomic_store(&wake_recorded, true);
+    }
+    if (now < 946684800LL) return false;
+    bool fired = false;
+    if (!rtc_wake_disarm(&fired)) return false;
+    settings_erase(sleep_area, alarm_key);
+    atomic_store(&wake_rtc, fired);
+    if (planned >= 946684800LL && planned < 4102444800LL) atomic_store(&wake_offset, now - planned);
+    /* Allow a little time for cold boot and I/O, including a slow SD mount. */
+    if ((fired || atomic_load(&wake_cause) == ESP_SLEEP_WAKEUP_TIMER) && standby_recent_alarm(planned, now))
+        *due = planned;
+    return true;
+}
+
 void standby_report(char *out, size_t capacity)
 {
     static const char *const names[] = {"lit", "dim", "off"};
-    snprintf(out, capacity, "screen=%s offs=%lu sleep_allowed=%d over_ms=%llu passes=%lu key_polls=%lu touch_polls=%u sleeps=%lu slept_ms=%llu",
+    snprintf(out, capacity, "screen=%s offs=%lu sleep_allowed=%d over_ms=%llu passes=%lu key_polls=%lu touch_polls=%u sleeps=%lu slept_ms=%llu io_irq=%d io_events=%lu wake_record=%d wake=%d wake_rtc=%d wake_offset_s=%lld",
              names[screen], (unsigned long)atomic_load(&offs), sleeping_allowed, (unsigned long long)(millis() - counted_from),
              (unsigned long)atomic_load(&passes), (unsigned long)atomic_load(&key_polls), ui_touch_polls(false),
-             (unsigned long)atomic_load(&sleeps), (unsigned long long)(atomic_load(&slept_us) / 1000));
+             (unsigned long)atomic_load(&sleeps), (unsigned long long)(atomic_load(&slept_us) / 1000),
+             io_wake_active(), (unsigned long)io_wake_events(), atomic_load(&wake_recorded),
+             atomic_load(&wake_cause), atomic_load(&wake_rtc), (long long)atomic_load(&wake_offset));
 }

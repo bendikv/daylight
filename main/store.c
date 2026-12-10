@@ -22,6 +22,9 @@ void store_load(model_t *m, uint64_t now_ms, int64_t rtc)
     int32_t volume = settings_int(area, "volume", -1);
     if (volume >= 0 && volume <= 100) m->view.volume = volume;
     m->view.plugged_awake = settings_int(area, "awake_usb_v1", 0) == 1;
+    m->view.desk_standby = settings_int(area, "desk_sleep_v1", 0) == 1;
+    int32_t repeat = settings_int(area, "alarm_days_v1", ALARM_EVERY_DAY);
+    if (repeat >= 0 && repeat < ALARM_REPEATS) m->view.alarm_repeat = repeat;
     uint8_t order[6];
     if (settings_read(area, "app_order", order, sizeof(order)) && model_valid_order(order))
         memcpy(m->view.app_order, order, sizeof(order));
@@ -70,7 +73,7 @@ bool store_save(const model_t *m, uint64_t now_ms, int64_t rtc)
     /* Kept in memory and written once the taps have stopped (settings.h). */
     static record_t last;
     static uint8_t last_order[6];
-    static int last_volume = -1, last_awake = -1;
+    static int last_volume = -1, last_awake = -1, last_desk = -1, last_repeat = -1;
     bool ok = true;
     if (memcmp(&last, &r, sizeof(r))) {
         ok &= settings_write(area, "state_v1", &r, sizeof(r));
@@ -80,6 +83,11 @@ bool store_save(const model_t *m, uint64_t now_ms, int64_t rtc)
         ok &= settings_set_int(area, "awake_usb_v1", v->plugged_awake);
         last_awake = v->plugged_awake;
     }
+    if (last_desk != v->desk_standby && settings_set_int(area, "desk_sleep_v1", v->desk_standby))
+        last_desk = v->desk_standby;
+    if (last_repeat != (int)v->alarm_repeat && settings_set_int(area, "alarm_days_v1", v->alarm_repeat))
+        last_repeat = v->alarm_repeat;
+    ok &= last_desk == v->desk_standby && last_repeat == (int)v->alarm_repeat;
     if (last_volume != v->volume) {
         ok &= settings_set_int(area, "volume", v->volume);
         last_volume = v->volume;

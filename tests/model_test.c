@@ -129,6 +129,35 @@ static void daily_alarm_survives_restart(void)
     assert(!model_check_alarm(&restarted, at_alarm + 86400 * 2));
 }
 
+static void alarms_follow_the_local_week(void)
+{
+    /* 11 December 2026 was a Friday. Test midnight crossings on both presets. */
+    int64_t friday = (10957LL + model_calendar_days(2026, 12, 11)) * 86400;
+    int64_t at = friday + 7 * 3600;
+    assert(model_next_alarm(at - 1, 7, 0, ALARM_WEEKDAYS) == at);
+    assert(model_next_alarm(at, 7, 0, ALARM_WEEKDAYS) == at + 3 * 86400);
+    assert(model_next_alarm(at, 7, 0, ALARM_WEEKENDS) == at + 86400);
+    assert(model_next_alarm(at + 2 * 86400, 7, 0, ALARM_WEEKENDS) == at + 8 * 86400);
+    assert(model_next_alarm(4102444799LL, 0, 0, ALARM_EVERY_DAY) < 0);
+    assert(model_next_alarm(at, 24, 0, ALARM_EVERY_DAY) < 0);
+    assert(model_next_alarm(at, 7, 0, ALARM_REPEATS) < 0);
+
+    model_t m;
+    model_init(&m);
+    m.view.clock_valid = true;
+    model_action(&m, ACT_ALARM_EDIT, 0);
+    model_action(&m, ACT_ALARM_REPEAT, 0);
+    assert(m.view.edit_repeat == ALARM_WEEKDAYS && m.view.alarm_repeat == ALARM_EVERY_DAY);
+    model_action(&m, ACT_ALARM_SAVE, 0);
+    assert(m.view.alarm_repeat == ALARM_WEEKDAYS && m.view.alarm_enabled);
+    assert(!model_check_alarm(&m, at + 86400));
+    assert(model_check_alarm(&m, at + 3 * 86400));
+    model_action(&m, ACT_ALARM_REPEAT, 0);
+    assert(m.view.edit_repeat == ALARM_WEEKENDS);
+    model_action(&m, ACT_ALARM_EDIT, 0);
+    assert(m.view.edit_repeat == ALARM_WEEKDAYS);
+}
+
 static void local_habit_learning(void)
 {
     model_t m;
@@ -234,6 +263,11 @@ static void display_standby(void)
     assert(standby_refresh_ms(SCREEN_OFF, false, false, false, 59, 0) == 1030);
     assert(standby_refresh_ms(SCREEN_OFF, false, false, false, -1, 0) == 5000);
     assert(standby_refresh_ms(SCREEN_OFF, false, false, true, 30, 5) == 50);
+    const int64_t near_midnight = 1797033540;
+    assert(near_midnight % 86400 == 86340);
+    assert(standby_recent_alarm(near_midnight, near_midnight + 70));
+    assert(!standby_recent_alarm(near_midnight, near_midnight - 1));
+    assert(!standby_recent_alarm(near_midnight, near_midnight + 180));
 }
 
 static void calendar_dates(void)
@@ -258,6 +292,7 @@ int main(void)
     recommendation_and_overdue_completion();
     clock_and_preferences();
     daily_alarm_survives_restart();
+    alarms_follow_the_local_week();
     local_habit_learning();
     power_telemetry();
     reorder_apps();

@@ -22,14 +22,19 @@
 #include "ui.h"
 #include "touch_input.h"
 #include "standby.h"
+#include "io_wake.h"
+#include "worker.h"
 #if DAYLIGHT_STAGE >= 4
 #include "ble_service.h"
+#include "programs.h"
 #endif
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_sleep.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "driver/usb_serial_jtag.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "lvgl.h"
@@ -39,6 +44,7 @@
 
 typedef struct { action_t action; bool usb, wake; int hour, minute; } input_t;
 static QueueHandle_t inputs;
+static lv_indev_t *touch_pointer;
 static model_t model;
 static uint64_t next_clock_ms, clock_anchor_ms;
 static int64_t clock_anchor = -1;
@@ -55,6 +61,11 @@ static void wake_for_events(void)
     if (atomic_exchange(&wake_queued, true)) return;
     input_t wake = {.wake = true};
     if (xQueueSend(inputs, &wake, 0) != pdPASS) atomic_store(&wake_queued, false);
+}
+static void wake_for_io(BaseType_t *yield)
+{
+    input_t wake = {.wake = true};
+    xQueueSendFromISR(inputs, &wake, yield);
 }
 /* A touch landed on the dimmed display: brighten it now, not at the next tick. */
 static atomic_bool brighten;
@@ -132,6 +143,64 @@ static void request_power(bool restart)
     snprintf(model.view.system_error, sizeof(model.view.system_error), "%s", error ? error : N_("Restart failed"));
 }
 
+static bool radio_idle(void)
+{
+#if DAYLIGHT_STAGE >= 4
+    return dl_radio_owner() == DL_RADIO_FREE;
+#else
+    return false;
+#endif
+}
+
+static bool timed_sleep_busy(const view_t *v)
+{
+    if (v->focus_state == FOCUS_RUNNING || v->memo_state != MEMO_IDLE || files_app_busy() ||
+        netupdate_busy() || update_on_trial() || worker_backlog() || console_busy()) return true;
+#if DAYLIGHT_STAGE >= 4
+    if (!board_display_lock(30)) return true;
+    bool timing = programs_timer_active();
+    board_display_unlock();
+    return timing;
+#else
+    return false;
+#endif
+}
+
+static void sleep_until_alarm(uint64_t now)
+{
+    const view_t *v = &model.view;
+    int64_t time = wall_time(now);
+    int64_t due = v->alarm_enabled && v->clock_valid ?
+                  model_next_alarm(time, v->alarm_hour, v->alarm_minute, v->alarm_repeat) : -1;
+    const char *error;
+    if (due < 0) error = N_("Set the clock and turn an alarm on");
+    else if (!board_is_cores3se()) error = N_("Timed sleep is for the CoreS3 SE");
+    else if (v->power.usb_host || usb_serial_jtag_is_connected()) error = N_("Use a wall charger or battery");
+    else if (v->power.source != POWER_EXTERNAL && v->power.source != POWER_BATTERY)
+        error = N_("Connect power before timed sleep");
+    else if (timed_sleep_busy(v)) error = N_("Finish active work before timed sleep");
+    else if (!radio_idle()) error = N_("Turn off Wi-Fi and Bluetooth first");
+    else if (!memos_prepare_shutdown()) error = N_("Audio busy or note could not be saved");
+    else {
+        standby_allow_sleep(false);
+        bool armed = false;
+        if (store_save(&model, now, time)) {
+            io_wake_stop();
+            armed = standby_arm_alarm(due);
+        }
+        if (armed) {
+            standby_show(SCREEN_OFF, v->brightness);
+            esp_deep_sleep_try_to_start();
+            standby_cancel_alarm();
+            standby_show(SCREEN_LIT, v->brightness);
+        }
+        error = N_("Could not arm the wake alarm");
+        if (v->desk_standby && !crashlog_safe_start()) io_wake_init(wake_for_io);
+        memos_cancel_shutdown();
+    }
+    snprintf(model.view.system_error, sizeof(model.view.system_error), "%s", error);
+}
+
 static bool apply(input_t e, uint64_t now)
 {
     if (e.usb) {
@@ -203,6 +272,11 @@ static bool apply(input_t e, uint64_t now)
     case ACT_MEMO_NEXT: memos_select(1); break;
     case ACT_MEMO_LATEST: memos_latest(); break;
     case ACT_MEMO_DELETE: memos_delete_selected(); break;
+    case ACT_SLEEP_UNTIL_ALARM: sleep_until_alarm(now); break;
+    case ACT_DESK_STANDBY_TOGGLE:
+        if (model.view.desk_standby && !crashlog_safe_start()) io_wake_init(wake_for_io);
+        else io_wake_stop();
+        return true;
     case ACT_CLOCK_EDIT: model.view.clock_save_error = false; break;
     case ACT_CLOCK_SAVE:
         model.view.clock_save_error = !board_set_clock(model.view.edit_hour, model.view.edit_minute);
@@ -229,6 +303,13 @@ void app_main(void)
     uint64_t now = millis();
     update_clock(now, true);
     store_load(&model, now, wall_time(now));
+    int64_t wake_due;
+    bool check_wake = !standby_take_alarm(wall_time(now), &wake_due);
+    bool woke_to_alarm = model_check_alarm(&model, wake_due);
+    if (woke_to_alarm) {
+        store_save(&model, now, wall_time(now));
+        settings_flush();
+    }
     memos_set_volume(model.view.volume);
     power_key_ready = board_power_key_init();
     model.view.power = board_get_power();
@@ -236,7 +317,7 @@ void app_main(void)
     standby_init();
     standby_show(SCREEN_LIT, model.view.brightness);
     if (board_display_lock(0)) {
-        lv_indev_t *touch = lv_indev_get_next(NULL);
+        lv_indev_t *touch = touch_pointer = lv_indev_get_next(NULL);
         if (touch) {
             ui_configure_touch(touch);
             ui_touch_on_wake(wake_display);
@@ -255,6 +336,8 @@ void app_main(void)
         board_display_unlock();
     }
     memos_init();
+    if (woke_to_alarm) memos_chime();
+    if (model.view.desk_standby && !crashlog_safe_start()) io_wake_init(wake_for_io);
     netupdate_init();
     cat_set_voice(cat_speaks);
     peripherals = board_detect_peripherals();
@@ -292,6 +375,10 @@ void app_main(void)
             atomic_store(&wake_queued, false);
             have_input = false;
         }
+        if (io_wake_service() && touch_pointer && board_display_lock(10)) {
+            lv_indev_read(touch_pointer);
+            board_display_unlock();
+        }
         settings_service();
         if (events_pending() && board_display_lock(150)) {
             events_deliver();
@@ -310,7 +397,9 @@ void app_main(void)
         // Account for an expiration before applying any simultaneous input.
         bool finished = model_tick(&model, now);
         if (have_input) dirty = apply(input, now);
-        bool alarm = model_check_alarm(&model, wall_time(now));
+        wake_due = -1;
+        if (check_wake) check_wake = !standby_take_alarm(wall_time(now), &wake_due);
+        bool alarm = model_check_alarm(&model, wake_due) || model_check_alarm(&model, wall_time(now));
         if (dirty || finished || alarm) store_save(&model, now, wall_time(now));
         if (finished || alarm) memos_chime();
         model.view.uptime_seconds = (uint32_t)(now / 1000);
@@ -340,7 +429,7 @@ void app_main(void)
             bool plugged = model.view.power.source == POWER_USB || model.view.power.source == POWER_EXTERNAL;
             bool dims = standby_dims(model.view.auto_dim, model.view.plugged_awake, plugged);
             screen_state_t want = forced ? SCREEN_OFF :
-                standby_want(dims, inactive, model.view.alarm_ringing, audio || timing);
+                standby_want(dims, inactive, model.view.alarm_ringing, !model.view.desk_standby && (audio || timing));
             /* An app waiting out of sight is let go when the light goes out. */
             if (want == SCREEN_OFF) {
                 ui_release_kept();
@@ -351,15 +440,11 @@ void app_main(void)
             ui_render(&model.view);
             board_display_unlock();
             standby_show(want, model.view.brightness);
-            /* Between passes the processor may sleep: display off, no charger. */
-            bool quiet = !audio;
-#if DAYLIGHT_STAGE >= 4
-            quiet = quiet && dl_radio_owner() == DL_RADIO_FREE;
-#else
-            quiet = false;
-#endif
-            standby_allow_sleep(want == SCREEN_OFF && quiet &&
-                                (model.view.power.source == POWER_BATTERY || (forced && standby_test_sleeps())));
+            bool desk_power = model.view.desk_standby && model.view.power.source == POWER_EXTERNAL;
+            bool sleep_power = ((model.view.power.source == POWER_BATTERY || desk_power) &&
+                                !usb_serial_jtag_is_connected()) || (forced && standby_test_sleeps());
+            bool quiet = !audio && radio_idle() && !files_app_busy() && !worker_backlog() && !netupdate_busy();
+            standby_allow_sleep(want == SCREEN_OFF && quiet && sleep_power);
             uint32_t finish = timing && model.deadline_ms > now ? (uint32_t)(model.deadline_ms - now) : 0;
             uint32_t wait_ms = standby_refresh_ms(want, audio, model.view.alarm_ringing, timing,
                                                   model.view.clock_valid ? model.view.second : -1, finish);

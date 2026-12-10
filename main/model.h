@@ -4,6 +4,7 @@
 
 typedef enum { FOCUS_IDLE, FOCUS_RUNNING, FOCUS_PAUSED, FOCUS_DONE } focus_state_t;
 typedef enum { MEMO_IDLE, MEMO_RECORDING, MEMO_PLAYING } memo_state_t;
+typedef enum { ALARM_EVERY_DAY, ALARM_WEEKDAYS, ALARM_WEEKENDS, ALARM_REPEATS } alarm_repeat_t;
 typedef enum { BATTERY_UNKNOWN, BATTERY_ABSENT, BATTERY_PRESENT } battery_presence_t;
 typedef enum { POWER_UNKNOWN, POWER_USB, POWER_EXTERNAL, POWER_BATTERY } power_source_t;
 typedef enum { CHARGE_UNKNOWN, CHARGE_IDLE, CHARGE_CHARGING, CHARGE_FULL, CHARGE_DISCHARGING } charge_state_t;
@@ -30,6 +31,7 @@ typedef enum {
     ACT_MEMO_PREV, ACT_MEMO_NEXT, ACT_MEMO_DELETE,
     ACT_VOLUME_DOWN, ACT_VOLUME_UP, ACT_REBOOT, ACT_POWER_OFF,
     ACT_MEMO_LATEST, ACT_BRIGHT_SET_20, ACT_BRIGHT_SET_100 = ACT_BRIGHT_SET_20 + 4,
+    ACT_ALARM_REPEAT, ACT_DESK_STANDBY_TOGGLE, ACT_SLEEP_UNTIL_ALARM,
     ACT_MOVE_FIRST = 1000, ACT_MOVE_LAST = ACT_MOVE_FIRST + 35,
     ACT_EDIT_TIME_FIRST = 2000, ACT_EDIT_TIME_LAST = ACT_EDIT_TIME_FIRST + 1439
 } action_t;
@@ -52,7 +54,9 @@ typedef struct {
     power_state_t power;
     bool auto_dim;
     bool plugged_awake; /* with auto_dim: the display stays lit while power comes in from outside */
+    bool desk_standby;
     int alarm_hour, alarm_minute;
+    alarm_repeat_t alarm_repeat, edit_repeat;
     bool alarm_enabled, alarm_ringing;
     uint32_t uptime_seconds;
 } view_t;
@@ -71,5 +75,7 @@ action_t model_order_action(const uint8_t before[6], const uint8_t after[6]);
 void model_action(model_t *m, action_t action, uint64_t now_ms);
 bool model_tick(model_t *m, uint64_t now_ms);  // true once on focus completion
 bool model_check_alarm(model_t *m, int64_t local_epoch_seconds);
+/* The next occurrence strictly after now, in the same local epoch as the RTC. */
+int64_t model_next_alarm(int64_t now, int hour, int minute, alarm_repeat_t repeat);
 /* Calendar date as days since 1 January 2000, or -1 outside 2000–2099 or if invalid. */
 int model_calendar_days(int year, int month, int day);

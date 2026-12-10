@@ -32,3 +32,5 @@ esp_err_t sd_card_lcd_io(esp_lcd_panel_io_handle_t *out);
    after each strip whether another strip of the same frame follows. */
 void sd_card_lcd_pipeline(bool (*more)(void));
 void sd_card_monitor_start(void);
+/* Called in task context after an expander card switch edge. */
+void sd_card_detect_event(void);
