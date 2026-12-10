@@ -1932,6 +1932,40 @@ void ui_system_button(void)
     activate(NAV_SIDE_BUTTON);
 }
 
+static void bezel_action_taken(bezel_action_t action)
+{
+    if(ui.view.alarm_ringing || ui.alarm_overlay || lock_locked()) return;
+    if(action == BEZEL_BACK) {
+        activate(NAV_BACK);
+        return;
+    }
+    if(action == BEZEL_QUIETER || action == BEZEL_LOUDER) {
+        if(ui.time_pad && !ui.controls && !ui.drawer) return;
+        int next = ui.view.volume + (action == BEZEL_QUIETER ? -10 : 10);
+        if(next < 0) next = 0;
+        if(next > 100) next = 100;
+        if(next == ui.view.volume) return;
+        activate(action == BEZEL_QUIETER ? ACT_VOLUME_DOWN : ACT_VOLUME_UP);
+        if(!ui.controls) {
+            char line[64];
+            snprintf(line, sizeof(line), "%s  %d%%", tr("Speaker volume"), next);
+            toast_show(TOAST_NOTE, line);
+        }
+        return;
+    }
+    if(ui.power_overlay || ui.delete_overlay || ui.discard_overlay || ui.offer_overlay ||
+       ui.time_pad || ui.brightness_panel || keyboard_is_open()) return;
+#if DAYLIGHT_STAGE >= 4
+    if(ui.page == HOME && home_launcher_editing()) return;
+#endif
+    if(action == BEZEL_HOME && ui.time_edited && (ui.page == CLOCK || ui.page == ALARM)) {
+        confirm_discard(NAV_HOME);
+        return;
+    }
+    if(action == BEZEL_HOME) activate(NAV_HOME);
+    if(action == BEZEL_SWITCH) activate(NAV_SWITCHER);
+}
+
 static void alarm_alert(void)
 {
     if(!ui.view.alarm_ringing) {
@@ -2055,6 +2089,7 @@ void ui_init(void (*dispatch)(action_t))
 {
     static const ui_edge_t edge = {edge_begin, edge_track, edge_end};
     ui_touch_edge(&edge);
+    ui_touch_on_bezel(bezel_action_taken);
     ui.dispatch = dispatch;
     events_watch(EVENT_WIFI | EVENT_BLUETOOTH, radios_changed, NULL);
     events_watch(EVENT_UPDATE, update_changed, NULL);

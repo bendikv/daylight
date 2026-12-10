@@ -172,7 +172,7 @@ static bool apply(input_t e, uint64_t now)
         printf("DL STATUS app=%s version=%s uptime=%" PRIu32 " display=320x240 ui_ready_ms=%" PRIu32 " clock=%s time=%02d:%02d focus=%d "
                "remaining=%d sessions=%d heap_kib=%d psram_kib=%u internal_notes=%d panel=0x%02x optional_probes=0x%x stack_free=%u touch_actions=%lu "
                "source=%s battery=%s battery_pct=%d charge=%s pmu1=%d pmu2=%d gauge=%d pmu_modules=%d battery_detector=%d usb_host=%d "
-               "power_key=%d power_clicks=%lu volume=%d app_order=%u%u%u%u%u%u notes=%s\n",
+               "power_key=%d power_clicks=%lu volume=%d app_order=%u%u%u%u%u%u board=%s notes=%s\n",
                esp_app_get_description()->project_name, esp_app_get_description()->version, v->uptime_seconds, first_paint_ms,
                v->clock_valid ? "set" : "unset", v->hour, v->minute, (int)v->focus_state,
                v->focus_seconds, v->session_count, v->heap_kb,
@@ -183,7 +183,8 @@ static bool apply(input_t e, uint64_t now)
                charge_state_name(v->power.charge), v->power.pmu_status1, v->power.pmu_status2, v->power.gauge_raw,
                v->power.modules_raw, v->power.detector_raw, v->power.usb_host, power_key_ready,
                (unsigned long)power_clicks, v->volume, v->app_order[0], v->app_order[1], v->app_order[2],
-               v->app_order[3], v->app_order[4], v->app_order[5], v->memo_status);
+               v->app_order[3], v->app_order[4], v->app_order[5],
+               board_is_cores3se() ? "cores3-se" : "cores3", v->memo_status);
         return false;
     }
     if (e.action == ACT_NONE) return false;

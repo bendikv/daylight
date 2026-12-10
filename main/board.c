@@ -64,6 +64,15 @@ static bool write_reg(i2c_master_dev_handle_t device, uint8_t address, uint8_t v
 static int panel_id;
 int board_panel_id(void) { return panel_id; }
 
+bool board_is_cores3se(void)
+{
+#ifdef CONFIG_DAYLIGHT_CORES3_SE
+    return true;
+#else
+    return false;
+#endif
+}
+
 static int detect_panel(esp_lcd_touch_handle_t touch)
 {
     uint8_t id = 0;
@@ -173,7 +182,7 @@ esp_err_t board_init(void)
     if (!display) return ESP_ERR_NO_MEM;
     sd_card_lcd_pipeline(more_strips);
     if (!board_display_lock(0)) return ESP_ERR_TIMEOUT;
-    lv_indev_t *pointer = daylight_add_touch(display, touch);
+    lv_indev_t *pointer = daylight_add_touch(display, touch, board_is_cores3se());
     board_display_unlock();
     if (!pointer) return ESP_FAIL;
     /* In light sleep the SDK lets every pin go, which is right for unused
@@ -346,6 +355,7 @@ bool board_set_clock(int hour, int minute)
 
 unsigned board_detect_peripherals(void)
 {
+    if (board_is_cores3se()) return 0;
     i2c_master_bus_handle_t bus;
     if (i2c_master_get_bus_handle(BSP_I2C_NUM, &bus) != ESP_OK) return 0;
     unsigned detected = 0;

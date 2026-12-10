@@ -14,9 +14,10 @@ typedef struct {
     i2c_master_dev_handle_t i2c;
     const uint8_t *check_report;
     lv_point_t last;
+    bezel_t bezel;
     uint16_t width, height, pair_ids;
     uint8_t id, previous_event;
-    bool tracking, wait_for_clear;
+    bool tracking, wait_for_clear, bezel_enabled;
 } core_touch_t;
 
 typedef struct {
@@ -45,6 +46,7 @@ static void cancel_contact(lv_indev_t *pointer, core_touch_t *touch)
         lv_indev_wait_release(pointer);
     }
     touch->pair_ids = 0;
+    touch->bezel.zone = BEZEL_NONE;
     touch->wait_for_clear = true;
 }
 
@@ -96,6 +98,29 @@ static void read_touch(lv_indev_t *pointer, lv_indev_data_t *data)
         return;
     }
     ft_contact_t first = decode_contact(frame + FT_FIRST_POINT);
+    if (touch->bezel.zone) {
+        // The strip owns this contact until all fingers lift. Even an invalid
+        // report or a second finger can't turn it into a display gesture.
+        if (frame[2] == 2 ||
+            (frame[2] == 1 && (first.event == FT_RESERVED ||
+             (first.event == FT_DOWN && touch->previous_event == FT_CONTACT) ||
+             !bezel_matches(&touch->bezel, first.id, first.point.x, first.point.y)))) {
+            reject_report(pointer, touch);
+            return;
+        }
+        if (!frame[2] && first.event == FT_UP && first.id != 0x0f &&
+            !bezel_matches(&touch->bezel, first.id, first.point.x, first.point.y)) {
+            reject_report(pointer, touch);
+            return;
+        }
+        bool pressed = frame[2] && first.event != FT_UP;
+        bezel_action_t action = pressed ? bezel_hold(&touch->bezel, lv_tick_get()) : bezel_release(&touch->bezel);
+        touch->previous_event = first.event;
+        ui_touch_note_contacts(NULL, frame[2]);
+        ui_touch_note_bezel(pressed, action);
+        touch->wait_for_clear = frame[2] != 0;
+        return;
+    }
     if (frame[2] == 2) {
         read_pair(pointer, touch, first, decode_contact(frame + FT_SECOND_POINT));
         return;
@@ -121,6 +146,13 @@ static void read_touch(lv_indev_t *pointer, lv_indev_data_t *data)
         ui_touch_note_contacts(NULL, 1);
         return;
     }
+    if (!inside && !touch->tracking && touch->bezel_enabled && (event == FT_DOWN || event == FT_CONTACT) &&
+        bezel_begin(&touch->bezel, id, point.x, point.y, lv_tick_get())) {
+        touch->previous_event = event;
+        ui_touch_note_contacts(NULL, 1);
+        ui_touch_note_bezel(true, BEZEL_NONE);
+        return;
+    }
     if (!inside || id == 0x0f || event == FT_RESERVED ||
         (touch->tracking && (id != touch->id || (touch->previous_event == FT_CONTACT && event == FT_DOWN)))) {
         reject_report(pointer, touch);
@@ -144,7 +176,7 @@ static void reset_touch(lv_event_t *event)
 {
     lv_indev_t *pointer = lv_event_get_current_target(event);
     core_touch_t *touch = lv_indev_get_driver_data(pointer);
-    if (touch->tracking || touch->pair_ids) cancel_contact(pointer, touch);
+    if (touch->tracking || touch->pair_ids || touch->bezel.zone) cancel_contact(pointer, touch);
 }
 
 void daylight_check_touch_contacts(lv_indev_t *pointer, const lv_point_t points[2], unsigned count)
@@ -171,7 +203,7 @@ static void delete_touch(lv_event_t *event)
     free(touch);
 }
 
-lv_indev_t *daylight_add_touch(lv_display_t *display, esp_lcd_touch_handle_t handle)
+lv_indev_t *daylight_add_touch(lv_display_t *display, esp_lcd_touch_handle_t handle, bool bezel)
 {
     if (!display || !handle) return NULL;
     i2c_master_bus_handle_t bus;
@@ -199,6 +231,7 @@ lv_indev_t *daylight_add_touch(lv_display_t *display, esp_lcd_touch_handle_t han
     // The CoreS3 BSP's native coordinate system is 320×240 without mirroring.
     touch->width = handle->config.x_max;
     touch->height = handle->config.y_max;
+    touch->bezel_enabled = bezel && touch->width == 320 && touch->height == 240;
     touch->wait_for_clear = true;
     lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
     lv_indev_set_mode(pointer, LV_INDEV_MODE_TIMER);

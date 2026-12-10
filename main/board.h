@@ -6,6 +6,7 @@
 #include "model.h"
 
 esp_err_t board_init(void);
+bool board_is_cores3se(void);
 void board_pin_lock(void);
 void board_pin_unlock(void);
 bool board_display_lock(uint32_t timeout_ms);

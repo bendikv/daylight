@@ -1,4 +1,5 @@
 #pragma once
+#include "bezel.h"
 #include "lvgl.h"
 
 #ifdef __cplusplus
@@ -17,6 +18,9 @@ void ui_touch_bind_pinch(lv_obj_t *canvas, void (*handler)(const lv_point_t poin
    An invalid report never stands in for a confirmed release. */
 enum { UI_TOUCH_CONTACTS_INVALID = 3 };
 void ui_touch_note_contacts(const lv_point_t points[2], unsigned count);
+/* Only the board's separate off-screen strip supplies these samples. */
+void ui_touch_note_bezel(bool pressed, bezel_action_t action);
+void ui_touch_on_bezel(void (*handler)(bezel_action_t action));
 /* A stroke that starts at the left edge and runs right, as a way Back. begin
    is asked when a finger lands there; false leaves the touch alone. Once the
    stroke is under way nothing on the page is pressed any more, and track

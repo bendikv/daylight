@@ -2,7 +2,11 @@
 
 Daylight 0.9.0 is standalone firmware for the M5Stack CoreS3. It runs a 32-app library, exFAT/FAT file management, Wi-Fi, Bluetooth Low Energy and sandboxed SD apps on the ESP32-S3. The Home screen uses the original royal-blue, black, white and yellow bitmap UI.
 
+The firmware build defaults to the **CoreS3 SE (K128-SE)** hardware profile. For another CoreS3 variant, disable `CONFIG_DAYLIGHT_CORES3_SE` in the project configuration before building. `daylightctl status` reports which profile is running.
+
 ## Using the device
+
+On the SE, tap the left, middle, or right part of the touch strip below the screen for **Back**, **Home**, or **Switch app**. Hold the left or right part to change speaker volume. A touch while the screen is dim or off wakes it first.
 
 Open **Library → Network → Browser** to read websites over Wi-Fi. Enter a URL or search words in the address bar, tap highlighted links, and swipe to scroll. Tap a picture to open it full screen. Pinch to zoom, double-tap to zoom in, or use **Zoom +** and **Zoom −**. Drag to move around the image. Use **Bookmark** to keep a page’s address and **Save page** to keep its text, links, and images on the SD card. Find both under **My pages**.
 

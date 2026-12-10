@@ -1,0 +1,10 @@
+menu "Daylight hardware"
+
+config DAYLIGHT_CORES3_SE
+    bool "CoreS3 SE (K128-SE)"
+    default y
+    help
+        Select the CoreS3 SE profile and enable its below-screen touch strip.
+        Disable for firmware intended for other CoreS3 variants.
+
+endmenu

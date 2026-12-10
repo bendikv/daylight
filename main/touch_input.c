@@ -22,11 +22,27 @@ static unsigned wakes;
 static atomic_uint polls;
 static uint32_t period = IDLE_MS;
 static void (*woken)(void);
+static void (*bezel_handler)(bezel_action_t action);
+static bool bezel_pressed;
+static bezel_action_t bezel_action;
 
 int ui_touch_set_asleep(int level) { return atomic_exchange(&asleep, level); }
 unsigned ui_touch_polls(bool reset) { return reset ? atomic_exchange(&polls, 0) : atomic_load(&polls); }
 void ui_touch_on_wake(void (*callback)(void)) { woken = callback; }
 unsigned ui_touch_wakes(void) { return wakes; }
+
+void ui_touch_on_bezel(void (*handler)(bezel_action_t action)) { bezel_handler = handler; }
+
+void ui_touch_note_bezel(bool pressed, bezel_action_t action)
+{
+    bezel_pressed = pressed;
+    bezel_action = action;
+}
+
+static void bezel_dispatch(void *value)
+{
+    if (bezel_handler && !down && !waking && !atomic_load(&asleep)) bezel_handler((bezel_action_t)(intptr_t)value);
+}
 
 static const ui_edge_t *edge;
 static enum { EDGE_NONE, EDGE_MAYBE, EDGE_HELD } edging;
@@ -156,6 +172,7 @@ static bool route_pinch(lv_indev_t *pointer, lv_indev_data_t *data, bool awake_o
 static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
 {
     contact_count = CONTACTS_UNREPORTED;
+    ui_touch_note_bezel(false, BEZEL_NONE);
     read_pointer(pointer, data);
     atomic_fetch_add(&polls, 1);
     bool touched = data->state == LV_INDEV_STATE_PRESSED;
@@ -163,7 +180,8 @@ static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
     bool awake_only = waking;
     /* A pair may wake a sleeping display just like a single finger. Neither
        finger can start a gesture until both lift. */
-    if ((touched || contact_count == 2) && !down && !waking && edging != EDGE_HELD && atomic_exchange(&asleep, 0)) {
+    if ((touched || bezel_pressed || contact_count == 2) && !down && !waking && edging != EDGE_HELD &&
+        atomic_exchange(&asleep, 0)) {
         awake_only = waking = true;
         ++wakes;
         lv_display_trigger_activity(lv_indev_get_display(pointer));
@@ -171,6 +189,9 @@ static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
     }
     if (waking) waking = contact_count != 0;
     if (route_pinch(pointer, data, awake_only)) return;
+    if (bezel_action && !awake_only && !down && edging == EDGE_NONE && bezel_handler)
+        lv_async_call(bezel_dispatch, (void *)(intptr_t)bezel_action);
+    if (bezel_pressed) lv_display_trigger_activity(lv_indev_get_display(pointer));
 
     bool pressed = touched;
     if (edging == EDGE_HELD) {
@@ -218,7 +239,7 @@ static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
         }
     }
     /* Read often under a finger, less often without one, seldom in the dark. */
-    set_poll_period(pointer, touched);
+    set_poll_period(pointer, touched || bezel_pressed);
     down = pressed;
     // A page that follows the finger needs every sample; LVGL only reports
     // press and release at the input-device level.
