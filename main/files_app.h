@@ -18,6 +18,9 @@ bool files_app_back(void);
 void files_app_close(void);
 bool files_app_busy(void);
 bool files_app_selftest(char *result, size_t capacity);
+#ifdef ESP_PLATFORM
+bool files_app_check_index(char *result, size_t capacity);
+#endif
 #ifdef __cplusplus
 }
 #endif

@@ -33,19 +33,25 @@ typedef struct {
 typedef struct {
     files_entry_t entries[FILES_PAGE];
     int count;
-    bool ok, before, after, editable;
+    bool ok, before, after, editable, indexed;
     char message[128], text[FILES_TEXT + 1];
 } files_result_t;
+
+typedef struct files_index files_index_t;
 
 typedef struct {
     const char *roots[2];
     bool (*canceled)(void *context);
     void *context;
+    // Optional index. Use only while holding the volume lock for this generation and revision.
+    files_index_t **index;
+    uint32_t card_revision;
 } files_store_t;
 
 bool files_join(char *out, size_t cap, const char *parent, const char *name);
 bool files_resolve(const char *root,const char *rel,char out[272]);
 void files_store_run(const files_store_t *store, const files_job_t *job, files_result_t *result);
+void files_index_clear(files_index_t **index);
 bool files_store_selftest(const char *root, char *result, size_t cap);
 bool files_state_directory(const char *root,const char *name,char *path,size_t capacity,bool create);
 bool files_private_test_dir(const char *root,const char *prefix,char *path,size_t capacity);

@@ -435,6 +435,16 @@ static void interpret_line(const char *line)
         printf("DL CHECK %s state=%u generation=%lu capacity=%llu detail=%s test=%s\n",
                err==ESP_OK ? "ok" : "failed", sd.state, (unsigned long)sd.generation,
                (unsigned long long)sd.capacity_bytes, sd.detail, test ? esp_err_to_name(err) : "read-only");
+    } else if (!strcmp(line,"check sd-index")) {
+        char result[150];
+        bool ok = files_app_check_index(result, sizeof(result));
+        printf("DL CHECK %s %s\n", ok ? "ok" : "failed", result);
+    } else if (!strcmp(line,"check sd-rate")) {
+        sd_info_t sd;
+        sd_card_status(&sd);
+        char result[180];
+        esp_err_t err = sd_card_check_rate(sd.generation, result, sizeof(result));
+        printf("DL CHECK %s %s\n", err == ESP_OK ? "ok" : "failed", result);
     } else if (!strcmp(line,"check sd-files")) {
         char msg[128]="Card unavailable";
         uint32_t gen=files_app_card_generation(NULL);

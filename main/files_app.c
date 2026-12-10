@@ -21,6 +21,8 @@
 #ifdef ESP_PLATFORM
 #include "memos.h"
 #include "sd_card.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #else
@@ -43,6 +45,8 @@ typedef struct { bool mounted, identified; uint32_t generation, serial; uint64_t
 typedef struct { files_job_t job; files_result_t result; atomic_bool cancel; } work_t;
 static work_t *active;
 static atomic_bool exclusive;
+// An active Files job owns this index until its UI-thread completion is delivered.
+static files_index_t *directory_index;
 static struct {
     lv_obj_t *parent, *field;
     bool sd_manager,card_trash;
@@ -69,7 +73,7 @@ static char host_root[]="/tmp/daylight-files-XXXXXX";
 static char host_internal[96], host_sd[96];
 static pthread_once_t host_once=PTHREAD_ONCE_INIT;
 static atomic_bool host_ready, host_mounted;
-static atomic_uint host_generation=1;
+static atomic_uint host_generation=1, host_revision;
 static void init_host(void)
 {
     if (!mkdtemp(host_root)) return;
@@ -134,7 +138,7 @@ void files_access_end(unsigned volume)
 #ifdef ESP_PLATFORM
     if (volume==1) sd_card_release();
 #else
-    (void)volume;
+    if (volume==1) atomic_fetch_add(&host_revision,1);
 #endif
     atomic_store(&exclusive,false);
 }
@@ -142,12 +146,58 @@ void files_access_end(unsigned volume)
 static bool was_canceled(void *ctx) { return atomic_load(&((work_t *)ctx)->cancel); }
 bool files_app_busy(void) { return atomic_load(&exclusive); }
 
+#ifdef ESP_PLATFORM
+bool files_app_check_index(char *result, size_t capacity)
+{
+    uint32_t generation = files_app_card_generation(NULL);
+    const char *root;
+    if (!files_access_begin(1, generation, &root)) {
+        snprintf(result, capacity, "Card unavailable");
+        return false;
+    }
+    struct {
+        files_job_t job;
+        files_result_t cold, warm;
+    } *test = heap_caps_calloc(1, sizeof(*test), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!test) {
+        files_access_end(1);
+        snprintf(result, capacity, "Index test needs PSRAM");
+        return false;
+    }
+    files_index_t *index = NULL;
+    files_store_t env = {.roots = {NULL, root}, .index = &index, .card_revision = sd_card_write_revision()};
+    test->job = (files_job_t){.op = FS_LIST, .volume = 1, .card_generation = generation};
+    int64_t start = esp_timer_get_time();
+    files_store_run(&env, &test->job, &test->cold);
+    int64_t cold = esp_timer_get_time() - start;
+    start = esp_timer_get_time();
+    files_store_run(&env, &test->job, &test->warm);
+    int64_t warm = esp_timer_get_time() - start;
+    bool stable = sd_card_write_revision() == env.card_revision;
+    bool same = test->cold.ok && test->warm.ok && test->cold.count == test->warm.count &&
+                test->cold.before == test->warm.before && test->cold.after == test->warm.after;
+    for (int i = 0; same && i < test->cold.count; ++i) {
+        const files_entry_t *a = &test->cold.entries[i], *b = &test->warm.entries[i];
+        same = !strcmp(a->name, b->name) && a->bytes == b->bytes && a->modified == b->modified &&
+               a->folder == b->folder;
+    }
+    bool ok = same && stable && test->warm.indexed;
+    snprintf(result, capacity, "read-only cold_us=%" PRId64 " warm_us=%" PRId64 " count=%d index_hit=%d same=%d write_epoch_stable=%d",
+             cold, warm, test->warm.count, test->warm.indexed, same, stable);
+    files_index_clear(&index);
+    free(test);
+    files_access_end(1);
+    return ok;
+}
+#endif
+
 static void execute(work_t *w)
 {
     files_job_t *j=&w->job; files_result_t *r=&w->result;
     bool uses_sd=j->volume==1 || ((j->op==FS_MOVE || j->op==FS_COPY) && j->destination==1);
     if (was_canceled(w)) { snprintf(r->message,sizeof(r->message),"%s",tr("Canceled")); return; }
     if (j->op==FS_SD_MOUNT || j->op==FS_SD_EJECT) {
+        files_index_clear(&directory_index);
 #ifdef ESP_PLATFORM
         esp_err_t err=j->op==FS_SD_MOUNT ? sd_card_mount() :
             sd_card_eject(j->card_generation);
@@ -164,16 +214,22 @@ static void execute(work_t *w)
     if (uses_internal && !prepare_internal()) {
         snprintf(r->message,sizeof(r->message),"%s",tr("Internal volume unavailable")); return;
     }
+    files_store_t env={.roots={roots[0],roots[1]},.canceled=was_canceled,.context=w,.index=&directory_index};
     if (uses_sd) {
 #ifdef ESP_PLATFORM
         if (!sd_card_acquire(j->card_generation,1500)) {
 #else
         card_t card=read_card(); if (!card.mounted || card.generation!=j->card_generation) {
 #endif
+            files_index_clear(&directory_index);
             snprintf(r->message,sizeof(r->message),"%s",tr("Card changed, removed or busy")); return;
         }
+#ifdef ESP_PLATFORM
+        env.card_revision=sd_card_write_revision();
+#else
+        env.card_revision=atomic_load(&host_revision);
+#endif
     }
-    files_store_t env={.roots={roots[0],roots[1]},.canceled=was_canceled,.context=w};
     files_store_run(&env,j,r);
 #ifdef ESP_PLATFORM
     if (uses_sd) sd_card_release();
@@ -218,6 +274,7 @@ static void finished(void *job)
             toast_show(w->result.ok?TOAST_NOTE:TOAST_WARN,w->result.message);
     }
     if (left) {
+        files_index_clear(&directory_index);
         if(ui.parent && ui.page==WORKING) {ui.page=VOLUMES;draw();}
         return;
     }
@@ -555,7 +612,9 @@ static void action(command_t command)
             submit(ui.trash?FS_TRASH_LIST:FS_LIST,ui.path,NULL,
                    &ui.listing->entries[command==ACT_PREV?0:ui.listing->count-1],command==ACT_PREV);
         break;
-    case ACT_REFRESH:browse(false);break;
+    case ACT_REFRESH:
+        if(!active) files_index_clear(&directory_index);
+        browse(false);break;
     case ACT_MENU:ui.page=MENU;draw();break;
     case ACT_FOLDER:enter(NAME_FOLDER);break;
     case ACT_FILE:enter(NAME_FILE);break;
@@ -625,6 +684,7 @@ void files_app_close(void)
     free(ui.retry_value);ui.retry_value=NULL;
     ++ui.session;ui.parent=NULL;ui.field=NULL;ui.picked=NULL;
     free(ui.reader);ui.reader=NULL;free(ui.listing);ui.listing=NULL;
+    if(!active) files_index_clear(&directory_index);
     // Returning to the shell leaves accepted work running. Its completion is
     // reaped on the UI thread even when a different program is visible.
 }
@@ -632,8 +692,10 @@ void files_app_close(void)
 static void watch_card(unsigned which,void *user)
 {
     (void)which;(void)user;
-    if(!ui.parent || (ui.page!=CARD && ui.page!=VOLUMES))return;
+    if(!ui.parent)return;
     card_t current=read_card();
+    if(!active && current.generation!=ui.card.generation) files_index_clear(&directory_index);
+    if(ui.page!=CARD && ui.page!=VOLUMES)return;
     if(current.generation!=ui.card.generation || current.mounted!=ui.card.mounted ||
        strcmp(current.detail,ui.card.detail))draw();
 }

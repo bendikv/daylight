@@ -11,9 +11,81 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+#endif
 
-enum { LOCAL_PATH = 272, CHUNK = 2048, MAX_DEPTH = 12 };
+enum { LOCAL_PATH = 272, CHUNK = 2048, MAX_DEPTH = 12, INDEX_ENTRIES = 4096, INDEX_NAMES = 256 * 1024 };
 #define SERVICE_DIRECTORY "DLFM.SYS"
+
+typedef struct {
+    uint64_t bytes;
+    int64_t modified;
+    uint32_t name;
+    bool folder;
+} index_entry_t;
+
+struct files_index {
+    index_entry_t *entries;
+    char *names;
+    size_t count, capacity, used, names_capacity;
+    uint32_t generation, revision;
+    char path[LOCAL_PATH];
+};
+
+void files_index_clear(files_index_t **index)
+{
+    if (!*index) return;
+    free((*index)->entries);
+    free((*index)->names);
+    free(*index);
+    *index = NULL;
+}
+
+static void *index_resize(void *buffer, size_t bytes)
+{
+#ifdef ESP_PLATFORM
+    return heap_caps_realloc(buffer, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    return realloc(buffer, bytes);
+#endif
+}
+
+static files_index_t *index_create(const char *path, uint32_t generation, uint32_t revision)
+{
+    files_index_t *index = index_resize(NULL, sizeof(*index));
+    if (!index) return NULL;
+    *index = (files_index_t){.generation = generation, .revision = revision};
+    strcpy(index->path, path);
+    return index;
+}
+
+static bool index_append(files_index_t *index, const files_entry_t *entry)
+{
+    size_t length = strlen(entry->name) + 1;
+    if (index->count == INDEX_ENTRIES || length > INDEX_NAMES - index->used) return false;
+    if (index->count == index->capacity) {
+        size_t capacity = index->capacity ? index->capacity * 2 : 32;
+        index_entry_t *entries = index_resize(index->entries, capacity * sizeof(*entries));
+        if (!entries) return false;
+        index->entries = entries;
+        index->capacity = capacity;
+    }
+    if (index->used + length > index->names_capacity) {
+        size_t capacity = index->names_capacity ? index->names_capacity * 2 : 1024;
+        while (capacity < index->used + length) capacity *= 2;
+        char *names = index_resize(index->names, capacity);
+        if (!names) return false;
+        index->names = names;
+        index->names_capacity = capacity;
+    }
+    memcpy(index->names + index->used, entry->name, length);
+    index->entries[index->count++] = (index_entry_t){
+        .bytes = entry->bytes, .modified = entry->modified, .name = (uint32_t)index->used, .folder = entry->folder,
+    };
+    index->used += length;
+    return true;
+}
 
 static bool component_ok(const char *s)
 {
@@ -204,10 +276,47 @@ static void page_insert(const files_job_t *j, files_result_t *r, const files_ent
     r->entries[pos] = *e;
 }
 
+static void finish_page(const files_job_t *j, files_result_t *r, unsigned skipped)
+{
+    if (j->backwards) for (int i = 0; i < r->count / 2; ++i) {
+        files_entry_t tmp = r->entries[i];
+        r->entries[i] = r->entries[r->count - i - 1];
+        r->entries[r->count - i - 1] = tmp;
+    }
+    if (skipped) snprintf(r->message, sizeof(r->message), tr_n(skipped, "%u entry unavailable", "%u entries unavailable"), skipped);
+}
+
+static bool indexed_page(const files_index_t *index, const files_store_t *s, const files_job_t *j, files_result_t *r)
+{
+    files_entry_t entry = {0};
+    for (size_t i = 0; i < index->count; ++i) {
+        if (canceled(s)) return false;
+        const index_entry_t *row = &index->entries[i];
+        const char *name = index->names + row->name;
+        if (!contains_text(name, j->filter)) continue;
+        strcpy(entry.name, name);
+        strcpy(entry.label, name);
+        entry.bytes = row->bytes;
+        entry.modified = row->modified;
+        entry.folder = row->folder;
+        page_insert(j, r, &entry);
+    }
+    finish_page(j, r, 0);
+    r->indexed = true;
+    return true;
+}
+
 static bool list_dir(const files_store_t *s, const files_job_t *j, files_result_t *r,
                      const char *root, const char *path)
 {
     bool trash = j->op == FS_TRASH_LIST;
+    files_index_t **cache = !trash && j->volume == 1 ? s->index : NULL;
+    if (cache && *cache) {
+        const files_index_t *index = *cache;
+        if (index->generation == j->card_generation && index->revision == s->card_revision && !strcmp(index->path, path))
+            return indexed_page(index, s, j, r);
+        files_index_clear(cache);
+    }
     char dir[LOCAL_PATH];
     if (trash) {
         if (!managed(root, dir, false)) return errno == ENOENT;
@@ -215,6 +324,8 @@ static bool list_dir(const files_store_t *s, const files_job_t *j, files_result_
     }
     DIR *d = opendir(path);
     if (!d) return false;
+    /* A too-large folder keeps streaming later pages without rebuilding the index. */
+    files_index_t *index = cache && !j->cursor.name[0] ? index_create(path, j->card_generation, s->card_revision) : NULL;
     bool ok = true; unsigned skipped = 0;
     for (;;) {
         errno = 0; struct dirent *de = readdir(d);
@@ -238,17 +349,22 @@ static bool list_dir(const files_store_t *s, const files_job_t *j, files_result_
             if (!component_ok(de->d_name) || !compose(full, path, de->d_name)) { ++skipped; continue; }
             strcpy(e.name, de->d_name); strcpy(e.label, de->d_name);
         }
-        if (!contains_text(e.label, j->filter)) continue;
+        bool matches = contains_text(e.label, j->filter);
+        if (!matches && !index) continue;
         struct stat st;
-        if (entry_stat(full, &st)) { ++skipped; continue; }
+        if (entry_stat(full, &st)) {
+            if (matches) ++skipped;
+            files_index_clear(&index);
+            continue;
+        }
         e.folder = S_ISDIR(st.st_mode); e.bytes = st.st_size; e.modified = st.st_mtime;
-        page_insert(j, r, &e);
+        if (index && !index_append(index, &e)) files_index_clear(&index);
+        if (matches) page_insert(j, r, &e);
     }
     int err = errno; closedir(d); errno = err;
-    if (j->backwards) for (int i = 0; i < r->count/2; ++i) {
-        files_entry_t tmp = r->entries[i]; r->entries[i] = r->entries[r->count-i-1]; r->entries[r->count-i-1] = tmp;
-    }
-    if (skipped) snprintf(r->message, sizeof(r->message), tr_n(skipped, "%u entry unavailable", "%u entries unavailable"), skipped);
+    if (index && ok && !skipped) *cache = index;
+    else files_index_clear(&index);
+    finish_page(j, r, skipped);
     return ok;
 }
 
@@ -416,6 +532,8 @@ void files_store_run(const files_store_t *s, const files_job_t *j, files_result_
     bool ok = false;
     errno = EINVAL;
     if (j->volume > 1 || j->destination > 1 || canceled(s)) goto done;
+    if (s->index && j->op != FS_LIST && j->op != FS_TRASH_LIST && j->op != FS_READ)
+        files_index_clear(s->index);
     root = s->roots[j->volume];
     if (!files_resolve(root,j->path,src)) goto done;
     if (j->op != FS_LIST && j->op != FS_TRASH_LIST && !*j->path) { errno = EACCES; goto done; }
@@ -451,6 +569,7 @@ void files_store_run(const files_store_t *s, const files_job_t *j, files_result_
         default: break;
     }
 done:
+    if (!ok && j->volume == 1 && s->index) files_index_clear(s->index);
     r->ok = ok;
     if (!ok && !r->message[0]) snprintf(r->message,sizeof(r->message),"%s (%d)",reason(errno),errno);
 }

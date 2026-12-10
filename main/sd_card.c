@@ -10,9 +10,12 @@
 #include "driver/spi_master.h"
 #include "esp_lcd_panel_io_interface.h"
 #include "esp_lcd_io_spi.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_rom_crc.h"
 #include "esp_rom_gpio.h"
+#include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -24,11 +27,15 @@
 #include "soc/spi_periph.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+enum { SD_SAFE_KHZ = 4000, RATE_SECTOR = 512, RATE_BURST = 8, RATE_SPAN = 128 };
+_Static_assert(RATE_SPAN % RATE_BURST == 0, "The card sample uses complete bursts");
 
 static SemaphoreHandle_t bus_lock, volume_lock;
 static i2c_master_dev_handle_t pmic, expander;
@@ -40,7 +47,9 @@ static BYTE drive = FF_DRV_NOT_USED;
 static char volume[3];
 static FATFS *fs;
 static uint32_t mounted_cid[4];
+static atomic_uint_fast32_t write_revision;
 static bool detected_fault, verify_media;
+static bool qualifying_rate;
 static esp_lcd_panel_io_handle_t raw_lcd;
 static esp_lcd_panel_io_t lcd_io;
 
@@ -66,6 +75,11 @@ void sd_card_status(sd_info_t *out)
     portENTER_CRITICAL(&info_guard);
     *out = info;
     portEXIT_CRITICAL(&info_guard);
+}
+
+uint32_t sd_card_write_revision(void)
+{
+    return (uint32_t)atomic_load_explicit(&write_revision, memory_order_relaxed);
 }
 
 static bool reg_update(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t mask, uint8_t bits)
@@ -111,8 +125,14 @@ static esp_err_t sd_command(int handle, sdmmc_command_t *cmd)
         uint32_t cid[4];
         if (raw_cid(handle, cid) != ESP_OK || memcmp(cid, mounted_cid, sizeof(cid))) err = ESP_ERR_INVALID_STATE;
     }
-    if (err == ESP_OK) err = sdspi_host_do_transaction(handle, cmd);
-    if (verify_media && err != ESP_OK && !detected_fault) {
+    if (err == ESP_OK) {
+        /* A partially failed write can change metadata too. All FatFs writers
+           use this path, including apps sharing the Files volume lock. */
+        if (verify_media && SCF_CMD(cmd->flags) == SCF_CMD_ADTC && !(cmd->flags & SCF_CMD_READ))
+            atomic_fetch_add_explicit(&write_revision, 1, memory_order_relaxed);
+        err = sdspi_host_do_transaction(handle, cmd);
+    }
+    if (verify_media && err != ESP_OK && !detected_fault && !qualifying_rate) {
         detected_fault = true;
         publish(SD_FAULT, N_("Card I/O failed or media changed"), true);
     }
@@ -211,7 +231,7 @@ static esp_err_t mount_locked(void)
     if (err != ESP_OK) goto fail;
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = slot;
-    host.max_freq_khz = 4000;
+    host.max_freq_khz = SD_SAFE_KHZ;
     host.command_timeout_ms = 500;
     host.do_transaction = sd_command;
     err = sdmmc_card_init(&host, &card);
@@ -302,6 +322,80 @@ esp_err_t sd_card_format(uint32_t generation, uint32_t serial)
     (void)generation;
     (void)serial;
     return ESP_ERR_NOT_SUPPORTED;
+}
+
+static esp_err_t set_rate(unsigned khz, int *actual)
+{
+    if (xSemaphoreTakeRecursive(bus_lock, pdMS_TO_TICKS(1500)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    /* The SDK removes and re-adds the SPI device when its clock changes. */
+    esp_err_t err = sdspi_host_set_card_clk(slot, khz);
+    if (err == ESP_OK && actual) err = sdspi_host_get_real_freq(slot, actual);
+    xSemaphoreGiveRecursive(bus_lock);
+    return err;
+}
+
+static esp_err_t timed_read(uint8_t *buffer, unsigned burst, uint32_t *crc, unsigned *elapsed)
+{
+    *crc = 0;
+    int64_t start = esp_timer_get_time();
+    /* Sample the same two areas at each speed. One burst holds the bus at a
+       time, making a concurrent LCD scroll part of the qualification. */
+    size_t starts[] = {0, card.csd.capacity / 2};
+    esp_err_t err = ESP_OK;
+    for (unsigned i = 0; i < sizeof(starts) / sizeof(*starts) && err == ESP_OK; ++i) {
+        for (unsigned done = 0; done < RATE_SPAN && err == ESP_OK; done += burst) {
+            err = sdmmc_read_sectors(&card, buffer, starts[i] + done, burst);
+            if (err == ESP_OK) *crc = esp_rom_crc32_le(*crc, buffer, burst * RATE_SECTOR);
+        }
+    }
+    *elapsed = (unsigned)(esp_timer_get_time() - start);
+    return err;
+}
+
+esp_err_t sd_card_check_rate(uint32_t generation, char *message, size_t capacity)
+{
+    snprintf(message, capacity, "Card unavailable");
+    if (!sd_card_acquire(generation, 1000)) return ESP_ERR_INVALID_STATE;
+    if (card.csd.sector_size != RATE_SECTOR || card.csd.capacity < 2 * RATE_SPAN) {
+        snprintf(message, capacity, "Unsupported card geometry");
+        sd_card_release();
+        return ESP_ERR_INVALID_SIZE;
+    }
+    uint8_t *buffer = heap_caps_malloc(RATE_BURST * RATE_SECTOR, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    if (!buffer) {
+        snprintf(message, capacity, "No DMA memory for card read samples");
+        sd_card_release();
+        return ESP_ERR_NO_MEM;
+    }
+
+    unsigned elapsed[4] = {0};
+    int clock[4] = {0}, restored = 0;
+    uint32_t baseline = 0;
+    static const unsigned clocks[] = {SD_SAFE_KHZ, SD_SAFE_KHZ, 8000, 10000};
+    esp_err_t err = ESP_OK;
+    qualifying_rate = true;
+    for (unsigned i = 0; i < sizeof(clocks) / sizeof(*clocks) && err == ESP_OK; ++i) {
+        uint32_t crc;
+        err = set_rate(clocks[i], &clock[i]);
+        if (err != ESP_OK) break;
+        err = timed_read(buffer, i ? RATE_BURST : 1, &crc, &elapsed[i]);
+        if (!i) baseline = crc;
+        else if (err == ESP_OK && crc != baseline) err = ESP_ERR_INVALID_CRC;
+    }
+    esp_err_t restore = set_rate(SD_SAFE_KHZ, &restored);
+    qualifying_rate = false;
+    if (restore != ESP_OK) {
+        detected_fault = true;
+        publish(SD_FAULT, N_("Card I/O failed or media changed"), true);
+    } else if (!current_card(generation, true)) restore = ESP_ERR_INVALID_STATE;
+    sd_card_release();
+    free(buffer);
+    if (restore != ESP_OK) err = restore;
+    snprintf(message, capacity,
+             "read-only bytes=%u single=%d/%u batch=%d/%u fast1=%d/%u fast2=%d/%u khz/us restored_khz=%d result=%s",
+             2u * RATE_SPAN * RATE_SECTOR, clock[0], elapsed[0], clock[1], elapsed[1],
+             clock[2], elapsed[2], clock[3], elapsed[3], restored, esp_err_to_name(err));
+    return err;
 }
 
 esp_err_t sd_card_selftest(uint32_t generation)

@@ -19,8 +19,11 @@ esp_err_t sd_card_mount(void);
 esp_err_t sd_card_eject(uint32_t generation);
 esp_err_t sd_card_format(uint32_t generation, uint32_t serial);
 esp_err_t sd_card_selftest(uint32_t generation);
+esp_err_t sd_card_check_rate(uint32_t generation, char *message, size_t capacity);
 bool sd_card_acquire(uint32_t generation, uint32_t timeout_ms);
 void sd_card_release(void);
+// Capture under the volume lock to validate cached directory metadata.
+uint32_t sd_card_write_revision(void);
 
 // Board initialization only. This owner retains SPI3 throughout the device lifetime.
 esp_err_t sd_card_bus_init(void);
