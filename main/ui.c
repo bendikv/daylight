@@ -57,7 +57,7 @@ enum {
     NAV_LANGUAGE, NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME,
     NAV_UPDATE, NAV_UPDATE_CHECK, NAV_UPDATE_INSTALL, NAV_UPDATE_CANCEL, NAV_UPDATE_LATER, NAV_UPDATE_NOW,
     NAV_STANDBY, NAV_SLEEP_UNTIL_ALARM,
-    NAV_DOCK_FIRST, NAV_DOCK_LAST = NAV_DOCK_FIRST + 4, NAV_SIDE_BUTTON
+    NAV_DOCK_FIRST, NAV_DOCK_LAST = NAV_DOCK_FIRST + 4, NAV_SIDE_BUTTON, NAV_ALARM_SOUND, NAV_ALARM_SOUND_BACK
 };
 
 /* The pages the shell draws itself, by Library number. Every other app
@@ -88,6 +88,9 @@ static struct {
     lv_obj_t *screen, *clock, *tag, *value, *secondary, *caption, *art, *extra;
     lv_obj_t *primary, *primary_text, *alternate, *alternate_text, *presets[3];
     lv_obj_t *alarm_overlay, *delete_overlay, *previous, *next, *delete_button, *edge_mark;
+    lv_obj_t *memo_storage, *memo_storage_text, *memo_track, *memo_meter;
+    unsigned memo_meter_width;
+    bool memo_meter_clipping;
     lv_obj_t *power_readout, *power_detail, *status, *radio_zone, *glint, *power_overlay;
     lv_obj_t *scene; /* the scenic Home's landscape */
     bool horizon;    /* and whether its page is there */
@@ -105,7 +108,8 @@ static struct {
     bool restart_when_ready; /* Update now was chosen: the new firmware starts once it has arrived */
     int update_state;
     lv_obj_t *update_title, *update_detail, *update_bar, *awake_value;
-    lv_obj_t *alarm_repeat_text, *desk_value, *standby_message;
+    lv_obj_t *alarm_repeat_text, *alarm_sound_text, *desk_value, *standby_message;
+    lv_obj_t *alarm_sound_panel, *alarm_sound_choices[ALARM_VOLUME_LEVELS];
     bool lamps; /* the Settings tiles show On and Off as a lamp: the words have no room */
     uint32_t focus_reset_tick;
     bool reset_armed, time_edited;
@@ -136,6 +140,7 @@ static void render_values(void);
 enum { OFFER_WAITS, OFFER_ASKED, OFFER_FOUND, OFFER_OVER };
 static void confirm_delete(void);
 static void brightness_levels(void);
+static void alarm_sound_levels(void);
 static void confirm_power(action_t action);
 static void confirm_discard(int route);
 static void ask_pin(void);
@@ -229,6 +234,7 @@ static void activate(int id)
         else if(!ui.controls && !ui.drawer) {
             if(ui.time_pad) id = NAV_TIME_CANCEL;
             else if(ui.brightness_panel) id = NAV_BRIGHT_CANCEL;
+            else if(ui.alarm_sound_panel) id = NAV_ALARM_SOUND_BACK;
         }
     }
     if(id == ACT_FOCUS_RESET && (ui.view.focus_state == FOCUS_RUNNING || ui.view.focus_state == FOCUS_PAUSED)) {
@@ -315,6 +321,11 @@ static void activate(int id)
             return;
         case NAV_TYPE_TIME: open_time_pad(); return;
         case NAV_BRIGHT_LEVELS: brightness_levels(); return;
+        case NAV_ALARM_SOUND: alarm_sound_levels(); return;
+        case NAV_ALARM_SOUND_BACK:
+            if (ui.alarm_sound_panel) lv_obj_delete(ui.alarm_sound_panel);
+            ui.alarm_sound_panel = NULL;
+            return;
         case NAV_PIN: ask_pin(); return;
         case NAV_CAT: ui.cat_page = true; break;
         case NAV_STANDBY: ui.standby_page = true; break;
@@ -957,8 +968,13 @@ static void notes_page(void)
     lv_obj_t *hero = box(ui.screen, 12, 45, 296, 91, KIT_ROYAL, 1);
     ui.tag = label(hero, 13, 13, tr("MICROPHONE"), small_font, KIT_MUTED);
     lv_obj_set_style_text_letter_space(ui.tag, 1, 0);
+    ui.memo_storage = button(hero, 12, 6, 171, 30, KIT_PANEL, KIT_PAPER, "", ACT_MEMO_STORAGE, &ui.memo_storage_text);
     ui.value = label(hero, 12, 40, "", title_font, KIT_PAPER);
     ui.art = art(hero, 197, 17, 92, 60, ART_WAVE);
+    ui.memo_track = box(hero, 13, 75, 165, 5, KIT_DEEP, 0);
+    ui.memo_meter = box(ui.memo_track, 0, 0, 0, 5, KIT_SKY, 0);
+    ui.memo_meter_width = 0;
+    ui.memo_meter_clipping = false;
     ui.previous = button(ui.screen, 12, 140, 39, 41, KIT_PANEL, KIT_PAPER,
                          "<", ACT_MEMO_PREV, NULL);
     ui.next = button(ui.screen, 269, 140, 39, 41, KIT_PANEL, KIT_PAPER,
@@ -970,6 +986,27 @@ static void notes_page(void)
     lv_obj_align(ui.caption, LV_ALIGN_CENTER, 0, 40);
     ui.primary = button(ui.screen, 12, 187, 144, 44, KIT_PAPER, KIT_INK, "", ACT_MEMO_RECORD, &ui.primary_text);
     ui.alternate = button(ui.screen, 164, 187, 144, 44, KIT_RAISED, KIT_PAPER, tr("Play"), ACT_MEMO_PLAY, &ui.alternate_text);
+}
+
+static void note_capture_values(const view_t *v)
+{
+    bool recording = v->memo_state == MEMO_RECORDING;
+    bool idle = v->memo_state == MEMO_IDLE;
+    lv_obj_set_flag(ui.tag, LV_OBJ_FLAG_HIDDEN, idle);
+    lv_obj_set_flag(ui.memo_storage, LV_OBJ_FLAG_HIDDEN, !idle);
+    lv_obj_set_flag(ui.memo_track, LV_OBJ_FLAG_HIDDEN, !recording);
+    if (idle) text_if_changed(ui.memo_storage_text, v->memo_on_sd ? tr("SD card / 30 min >") : tr("Internal / 1 min >"));
+    else text_if_changed(ui.tag, recording ? (v->memo_clipping ? tr("MICROPHONE CLIPPING") : tr("MICROPHONE ON")) : tr("SPEAKER ON"));
+    if (!recording) return;
+    unsigned width = (unsigned)v->memo_level * 165 / 100;
+    if (ui.memo_meter_width != width) {
+        lv_obj_set_width(ui.memo_meter, width);
+        ui.memo_meter_width = width;
+    }
+    if (ui.memo_meter_clipping != v->memo_clipping) {
+        lv_obj_set_style_bg_color(ui.memo_meter, colour(v->memo_clipping ? KIT_YELLOW : KIT_SKY), 0);
+        ui.memo_meter_clipping = v->memo_clipping;
+    }
 }
 
 static bool valid_digit(unsigned digit)
@@ -1052,8 +1089,10 @@ static void clock_page(void)
     clock_step(165, "-", ACT_MIN_DOWN);
     clock_step(240, "+", ACT_MIN_UP);
     if(alarm) {
-        button(ui.screen, 12, 163, 296, 32, KIT_PANEL, KIT_SKY,
+        button(ui.screen, 12, 163, 144, 32, KIT_PANEL, KIT_SKY,
                tr("Every day"), ACT_ALARM_REPEAT, &ui.alarm_repeat_text);
+        button(ui.screen, 164, 163, 144, 32, KIT_PANEL, KIT_PAPER,
+               "", NAV_ALARM_SOUND, &ui.alarm_sound_text);
         ui.primary = button(ui.screen, 12, 199, 165, 35, KIT_PAPER, KIT_INK,
                             tr("Save alarm"), ACT_ALARM_SAVE, &ui.primary_text);
         ui.alternate = button(ui.screen, 185, 199, 123, 35, KIT_RAISED, KIT_PAPER,
@@ -1062,6 +1101,41 @@ static void clock_page(void)
         ui.primary = button(ui.screen, 12, 187, 296, 44, KIT_PAPER, KIT_INK,
                             tr("Save time"), ACT_CLOCK_SAVE, &ui.primary_text);
     }
+}
+
+static void select_alarm_sound(void)
+{
+    if (!ui.alarm_sound_panel) return;
+    for (int i = 0; i < ALARM_VOLUME_LEVELS; ++i) {
+        if (model_alarm_volumes[i] == ui.view.alarm_volume)
+            lv_obj_add_state(ui.alarm_sound_choices[i], LV_STATE_CHECKED);
+        else
+            lv_obj_remove_state(ui.alarm_sound_choices[i], LV_STATE_CHECKED);
+    }
+}
+
+static void alarm_sound_levels(void)
+{
+    if (ui.alarm_sound_panel) return;
+    ui_cancel_touch();
+    lv_obj_t *panel = ui.alarm_sound_panel = box(ui.screen, 0, 0, 320, 240, KIT_INK, 0);
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
+    button(panel, 8, 3, 66, 40, KIT_PANEL, KIT_PAPER, tr("Back"), NAV_ALARM_SOUND_BACK, NULL);
+    label(panel, 86, 9, tr("Alarm sound"), title_font, KIT_PAPER);
+    for (int i = 0; i < ALARM_VOLUME_LEVELS; ++i) {
+        char level[8];
+        unsigned percent = model_alarm_volumes[i];
+        snprintf(level, sizeof(level), "%u%%", percent);
+        int x = i ? 12 + ((i - 1) % 2) * 152 : 12;
+        int y = i ? 111 + ((i - 1) / 2) * 58 : 53;
+        lv_obj_t *item = button(panel, x, y, i ? 144 : 296, 50, KIT_PANEL, KIT_PAPER,
+                                percent ? level : tr_at("alarm sound", "Silent"), ACT_ALARM_VOLUME_SILENT + i, NULL);
+        lv_obj_set_style_bg_color(item, colour(KIT_ROYAL), LV_STATE_CHECKED);
+        lv_obj_set_style_border_color(item, colour(KIT_YELLOW), LV_STATE_CHECKED);
+        lv_obj_set_style_border_width(item, 2, LV_STATE_CHECKED);
+        ui.alarm_sound_choices[i] = item;
+    }
+    select_alarm_sound();
 }
 
 static void brightness_levels(void)
@@ -1602,7 +1676,7 @@ static void paint_page(void)
     ui.scene = ui.status_zone = NULL;
     ui.horizon = false;
     ui.mounted_id = 0;
-    ui.time_pad = NULL;
+    ui.time_pad = ui.alarm_sound_panel = NULL;
     ui.time_edited = false;
     ui.reset_armed = false;
     /* The page is built first and refreshed once (kit_hold). */
@@ -1803,11 +1877,11 @@ static void render_values(void)
             else if(v->has_memo && v->memo_index) snprintf(buf, sizeof(buf), tr("Note %d of %d"), v->memo_index, v->memo_count);
             else snprintf(buf, sizeof(buf), "%s", v->has_memo ? tr("Saved note") : tr("No notes yet"));
             text_if_changed(ui.value, buf);
-            text_if_changed(ui.tag, v->memo_state == MEMO_RECORDING ? tr("MICROPHONE ON") :
-                                    v->memo_state == MEMO_PLAYING ? tr("SPEAKER ON") : tr("INTERNAL / 60 SEC MAX"));
+            note_capture_values(v);
             text_if_changed(ui.primary_text, v->memo_state == MEMO_RECORDING ? tr("Stop + save") : tr("Record"));
             text_if_changed(ui.alternate_text, v->memo_state == MEMO_PLAYING ? tr("Stop") : tr("Play"));
-            disabled(ui.primary, v->memo_state == MEMO_PLAYING);
+            disabled(ui.primary, v->memo_state == MEMO_PLAYING ||
+                     (v->memo_state == MEMO_IDLE && v->memo_on_sd && !v->memo_sd_ready));
             text_if_changed(ui.caption, v->memo_detail[0] ? tr(v->memo_detail) : v->memo_status[0] ? v->memo_status : tr("Tap Record to begin"));
             disabled(ui.alternate, v->memo_state == MEMO_RECORDING || (!v->has_memo && v->memo_state != MEMO_PLAYING));
             disabled(ui.previous, v->memo_count < 2 || v->memo_state != MEMO_IDLE);
@@ -1834,6 +1908,9 @@ static void render_values(void)
                 else snprintf(buf,sizeof(buf),tr("%s %dH %02dM"),changed ? tr("IF SET:") : tr("RINGS IN"),minutes/60,minutes%60);
                 text_if_changed(ui.extra, buf);
                 text_if_changed(ui.alarm_repeat_text, tr(repeats[v->edit_repeat]));
+                snprintf(buf, sizeof(buf), tr("Sound %u%%"), (unsigned)v->alarm_volume);
+                text_if_changed(ui.alarm_sound_text, v->alarm_volume ? buf : tr("Sound off"));
+                select_alarm_sound();
                 text_if_changed(ui.primary_text, !changed ? (v->alarm_enabled ? tr("Alarm set") : tr("Alarm off")) :
                                 v->alarm_enabled ? tr("Save alarm") : tr("Set and enable"));
                 disabled(ui.primary, !changed);
@@ -2012,7 +2089,7 @@ static void bezel_action_taken(bezel_action_t action)
         return;
     }
     if(ui.power_overlay || ui.delete_overlay || ui.discard_overlay || ui.offer_overlay ||
-       ui.time_pad || ui.brightness_panel || keyboard_is_open()) return;
+       ui.time_pad || ui.brightness_panel || ui.alarm_sound_panel || keyboard_is_open()) return;
 #if DAYLIGHT_STAGE >= 4
     if(ui.page == HOME && home_launcher_editing()) return;
 #endif

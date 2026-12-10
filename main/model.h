@@ -5,6 +5,8 @@
 typedef enum { FOCUS_IDLE, FOCUS_RUNNING, FOCUS_PAUSED, FOCUS_DONE } focus_state_t;
 typedef enum { MEMO_IDLE, MEMO_RECORDING, MEMO_PLAYING } memo_state_t;
 typedef enum { ALARM_EVERY_DAY, ALARM_WEEKDAYS, ALARM_WEEKENDS, ALARM_REPEATS } alarm_repeat_t;
+enum { ALARM_VOLUME_DEFAULT = 80, ALARM_VOLUME_LEVELS = 5 };
+extern const uint8_t model_alarm_volumes[ALARM_VOLUME_LEVELS];
 typedef enum { BATTERY_UNKNOWN, BATTERY_ABSENT, BATTERY_PRESENT } battery_presence_t;
 typedef enum { POWER_UNKNOWN, POWER_USB, POWER_EXTERNAL, POWER_BATTERY } power_source_t;
 typedef enum { CHARGE_UNKNOWN, CHARGE_IDLE, CHARGE_CHARGING, CHARGE_FULL, CHARGE_DISCHARGING } charge_state_t;
@@ -32,6 +34,8 @@ typedef enum {
     ACT_VOLUME_DOWN, ACT_VOLUME_UP, ACT_REBOOT, ACT_POWER_OFF,
     ACT_MEMO_LATEST, ACT_BRIGHT_SET_20, ACT_BRIGHT_SET_100 = ACT_BRIGHT_SET_20 + 4,
     ACT_ALARM_REPEAT, ACT_DESK_STANDBY_TOGGLE, ACT_SLEEP_UNTIL_ALARM,
+    ACT_MEMO_STORAGE,
+    ACT_ALARM_VOLUME_SILENT, ACT_ALARM_VOLUME_25, ACT_ALARM_VOLUME_50, ACT_ALARM_VOLUME_80, ACT_ALARM_VOLUME_100,
     ACT_MOVE_FIRST = 1000, ACT_MOVE_LAST = ACT_MOVE_FIRST + 35,
     ACT_EDIT_TIME_FIRST = 2000, ACT_EDIT_TIME_LAST = ACT_EDIT_TIME_FIRST + 1439
 } action_t;
@@ -46,6 +50,8 @@ typedef struct {
     const char *recommendation;
     memo_state_t memo_state;
     bool has_memo;
+    bool memo_on_sd, memo_sd_ready, memo_clipping;
+    uint8_t memo_level;
     int memo_index, memo_count;
     char memo_status[64], memo_detail[96];
     int brightness, heap_kb, volume;
@@ -58,6 +64,7 @@ typedef struct {
     int alarm_hour, alarm_minute;
     alarm_repeat_t alarm_repeat, edit_repeat;
     bool alarm_enabled, alarm_ringing;
+    uint8_t alarm_volume;
     uint32_t uptime_seconds;
 } view_t;
 

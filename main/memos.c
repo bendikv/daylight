@@ -1,8 +1,12 @@
 #include "memos.h"
 #include "lang.h"
+#include "memo_archive.h"
+#include "memo_alarm.h"
+#include "memo_capture.h"
 #include "esp_heap_caps.h"
 #include "settings.h"
 #include "board.h"
+#include "sd_card.h"
 
 #include <stdatomic.h>
 #include <dirent.h>
@@ -28,6 +32,8 @@
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 
 #define INTERNAL_MOUNT "/notes"
@@ -35,9 +41,8 @@
 
 #define NOTE_DIR INTERNAL_MOUNT "/DAYLIGHT"
 #define PENDING_PATH NOTE_DIR "/PENDING.TMP"
-#define RATE 22050u
-#define MAX_BYTES (60u * RATE * sizeof(int16_t))
-#define LAST_NUMBER 9999999
+#define CARD_NOTE_DIR SD_CARD_ROOT "/DAYMEMOS"
+#define RATE ((unsigned)MEMO_RATE)
 
 enum { SCAN = 1, RECORD = 2, PLAY = 4, CHIME = 8, BROWSE = 16, DELETE_NOTE = 32, AUDIO_TEST = 64, FLUSH = 128, STREAM = 256, LATEST = 512, SHORT = 1024 };
 static TaskHandle_t worker;
@@ -52,6 +57,13 @@ static memo_state_t state = MEMO_IDLE;
 static char message[64] = "Checking storage";
 static char visible_detail[96] = N_("Checking storage");
 static bool has_note, stop_requested, internal_ready, short_audio_busy;
+static memo_alarm_t daily_alarm;
+static int daily_alarm_volume;
+static int64_t daily_alarm_deadline;
+static bool selected_sd, shown_sd, storage_working;
+static uint32_t selection_generation, action_generation;
+static uint32_t catalog_generation;
+static memo_meter_t visible_meter;
 static int browse_steps;
 static int selected, visible_selection, delete_target;
 static int selected_rank, note_count;
@@ -77,40 +89,15 @@ static audio_buffers_t *audio_buffers;
 static int pll_status, class_d_status, pll_source;
 static bool amp_ready;
 
-typedef struct {
-    char riff[4]; uint32_t riff_size;
-    char wave_fmt[8]; uint32_t fmt_size;
-    uint16_t encoding, channels; uint32_t rate, byte_rate;
-    uint16_t alignment, bits;
-    char data[4]; uint32_t bytes;
-} wav_header_t;
-
-_Static_assert(sizeof(wav_header_t) == 44, "PCM WAV header");
-
-static wav_header_t header_for(uint32_t bytes)
-{
-    return (wav_header_t){
-        .riff = "RIFF", .riff_size = 36 + bytes, .wave_fmt = "WAVEfmt ",
-        .fmt_size = 16, .encoding = 1, .channels = 1,
-        .rate = RATE, .byte_rate = 2 * RATE, .alignment = 2, .bits = 16,
-        .data = "data", .bytes = bytes,
-    };
-}
-
-static bool is_our_format(wav_header_t header)
-{
-    wav_header_t expected = header_for(header.bytes);
-    return memcmp(&header, &expected, sizeof(header)) == 0;
-}
-
 /* text is English and goes to the status the USB port reports; shown is what
    the Notes page says, in the language of the screen (NULL: text, translated). */
 static void publish_shown(const char *text, const char *shown, bool available)
 {
     char next[sizeof(message)] = {0};
+    const char *storage = shown_sd ? "SD" : "Internal";
     if (available && note_count)
-        snprintf(next, sizeof(next), "Internal %d/%d  /  %s", selected_rank, note_count, text);
-    else snprintf(next, sizeof(next), "Internal  /  %s", text);
+        snprintf(next, sizeof(next), "%s %d/%d  /  %s", storage, selected_rank, note_count, text);
+    else snprintf(next, sizeof(next), "%s  /  %s", storage, text);
     char detail[sizeof(visible_detail)] = {0};
     snprintf(detail, sizeof(detail), "%s", shown ? shown : tr(text));
     portENTER_CRITICAL(&guard);
@@ -120,6 +107,7 @@ static void publish_shown(const char *text, const char *shown, bool available)
     visible_selection = available ? selected : 0;
     visible_rank = available ? selected_rank : 0;
     visible_count = available ? note_count : 0;
+    selection_generation = catalog_generation;
     portEXIT_CRITICAL(&guard);
 }
 
@@ -159,6 +147,7 @@ bool memos_prepare_shutdown(void)
         ++shutdown_generation;
         if (worker) {
             shutdown_state = DRAINING;
+            memo_alarm_cancel(&daily_alarm);
             if (state != MEMO_IDLE) stop_requested = true;
             pending_commands |= FLUSH;
         } else shutdown_state = DRAINED;
@@ -187,12 +176,20 @@ bool memos_prepare_shutdown(void)
 static void request_audio(unsigned cmd, memo_state_t next)
 {
     if (!worker) return;
+    sd_info_t card;
+    sd_card_status(&card);
     portENTER_CRITICAL(&guard);
-    bool accepted = shutdown_state == OPEN && state == MEMO_IDLE && !delete_target && !short_audio_busy;
+    bool accepted = shutdown_state == OPEN && state == MEMO_IDLE && !delete_target && !short_audio_busy &&
+                    !memo_alarm_busy(&daily_alarm) && (!selected_sd || (card.state == SD_MOUNTED &&
+                     (cmd != PLAY || selection_generation == card.generation)));
     if (accepted) {
         pending_commands |= cmd;
         state = next;
         stop_requested = false;
+        if (cmd == RECORD) daily_alarm.stopped_recording = false;
+        action_generation = card.generation;
+        visible_meter = (memo_meter_t){0};
+        visible_detail[0] = 0;
         strcpy(message, N_("Opening storage"));
     }
     portEXIT_CRITICAL(&guard);
@@ -201,11 +198,30 @@ static void request_audio(unsigned cmd, memo_state_t next)
 
 void memos_record(void) { request_audio(RECORD, MEMO_RECORDING); }
 void memos_play(void) { request_audio(PLAY, MEMO_PLAYING); }
+
+void memos_toggle_storage(void)
+{
+    if (!worker) return;
+    portENTER_CRITICAL(&guard);
+    bool accepted = shutdown_state == OPEN && state == MEMO_IDLE && !delete_target && !storage_working;
+    if (accepted) {
+        selected_sd = !selected_sd;
+        pending_commands = (pending_commands & ~BROWSE) | SCAN;
+        browse_steps = 0;
+        visible_selection = visible_rank = visible_count = 0;
+        has_note = false;
+        visible_detail[0] = 0;
+        strcpy(message, N_("Opening storage"));
+    }
+    portEXIT_CRITICAL(&guard);
+    if (accepted) xTaskNotify(worker, SCAN, eSetBits);
+}
 bool memos_stream_start(size_t (*block)(int16_t *, size_t), void (*ended)(bool))
 {
     if (!worker || !block || !ended) return false;
     portENTER_CRITICAL(&guard);
-    bool ok = shutdown_state == OPEN && state == MEMO_IDLE && !short_audio_busy && !delete_target;
+    bool ok = shutdown_state == OPEN && state == MEMO_IDLE && !short_audio_busy && !delete_target &&
+              !memo_alarm_busy(&daily_alarm);
     if (ok) {
         stream_block = block;
         stream_ended = ended;
@@ -259,11 +275,15 @@ void memos_latest(void)
 void memos_delete_selected(void)
 {
     if (!worker) return;
+    sd_info_t card;
+    sd_card_status(&card);
     portENTER_CRITICAL(&guard);
     bool accepted = shutdown_state == OPEN && state == MEMO_IDLE && visible_selection != 0 &&
-                    !delete_target && !short_audio_busy;
+                    !delete_target && !short_audio_busy && (!selected_sd || (card.state == SD_MOUNTED &&
+                    selection_generation == card.generation));
     if (accepted) {
         delete_target = visible_selection;
+        action_generation = card.generation;
         pending_commands |= DELETE_NOTE;
     }
     portEXIT_CRITICAL(&guard);
@@ -282,7 +302,8 @@ static bool request_short_audio(unsigned command)
 {
     if (!worker) return false;
     portENTER_CRITICAL(&guard);
-    bool accepted = shutdown_state == OPEN && state == MEMO_IDLE && !delete_target && !short_audio_busy;
+    bool accepted = shutdown_state == OPEN && state == MEMO_IDLE && !delete_target && !short_audio_busy &&
+                    !memo_alarm_busy(&daily_alarm);
     if (accepted) {
         short_audio_busy = true;
         pending_commands |= command;
@@ -294,6 +315,35 @@ static bool request_short_audio(unsigned command)
 
 void memos_chime(void) { request_short_audio(CHIME); }
 
+void memos_alarm_start(int volume_percent)
+{
+    if (!worker || volume_percent <= 0) return;
+    int64_t deadline = esp_timer_get_time() + MEMOS_ALARM_TIMEOUT_MS * 1000LL;
+    portENTER_CRITICAL(&guard);
+    bool accepted = shutdown_state == OPEN && memo_alarm_raise(&daily_alarm, state == MEMO_RECORDING, &stop_requested);
+    if (accepted) {
+        daily_alarm_volume = volume_percent;
+        daily_alarm_deadline = deadline;
+    }
+    portEXIT_CRITICAL(&guard);
+    if (accepted) xTaskNotify(worker, 1, eSetBits);
+}
+
+void memos_alarm_cancel(void)
+{
+    portENTER_CRITICAL(&guard);
+    memo_alarm_cancel(&daily_alarm);
+    portEXIT_CRITICAL(&guard);
+}
+
+static bool alarm_stopped_recording(void)
+{
+    portENTER_CRITICAL(&guard);
+    bool stopped_for_alarm = daily_alarm.stopped_recording;
+    portEXIT_CRITICAL(&guard);
+    return stopped_for_alarm;
+}
+
 static size_t (*short_block)(int16_t *, size_t, bool, int);
 static int short_request;
 static atomic_uint short_played;
@@ -302,7 +352,8 @@ bool memos_short_sound(size_t (*block)(int16_t *, size_t, bool, int), int reques
 {
     if (!worker || !block) return false;
     portENTER_CRITICAL(&guard);
-    bool accepted = shutdown_state == OPEN && state == MEMO_IDLE && !delete_target && !short_audio_busy;
+    bool accepted = shutdown_state == OPEN && state == MEMO_IDLE && !delete_target && !short_audio_busy &&
+                    !memo_alarm_busy(&daily_alarm);
     if (accepted) {
         short_audio_busy = true;
         short_block = block;
@@ -331,14 +382,25 @@ void memos_stop(void)
 
 void memos_status(view_t *view)
 {
+    sd_info_t card;
+    sd_card_status(&card);
     portENTER_CRITICAL(&guard);
+    bool valid = !selected_sd || (card.state == SD_MOUNTED && selection_generation == card.generation);
+    bool reload = worker && selected_sd && selection_generation != card.generation && !storage_working &&
+                  !(pending_commands & SCAN) && state == MEMO_IDLE && shutdown_state == OPEN;
+    if (reload) pending_commands |= SCAN;
     view->memo_state = state;
-    view->has_memo = has_note;
-    view->memo_index = visible_rank;
-    view->memo_count = visible_count;
+    view->has_memo = valid && has_note;
+    view->memo_index = valid ? visible_rank : 0;
+    view->memo_count = valid ? visible_count : 0;
+    view->memo_on_sd = selected_sd;
+    view->memo_sd_ready = card.state == SD_MOUNTED;
+    view->memo_level = visible_meter.level;
+    view->memo_clipping = visible_meter.clipping;
     memcpy(view->memo_status, message, sizeof(view->memo_status));
     memcpy(view->memo_detail, visible_detail, sizeof(view->memo_detail));
     portEXIT_CRITICAL(&guard);
+    if (reload) xTaskNotify(worker, SCAN, eSetBits);
 }
 
 // Set only the power and expander pins assigned to the CoreS3 audio path.
@@ -566,13 +628,33 @@ static bool read_mic(void)
     return true;
 }
 
-static bool write_mono(const int16_t *input, size_t count)
+typedef struct {
+    memo_mix_t mix;
+    unsigned clip_until;
+    uint8_t peak;
+} capture_meter_t;
+
+static bool read_voice(capture_meter_t *capture, unsigned blocks)
 {
-    // Perceptual volume affects only memo playback and the local alarm chime.
-    // The diagnostic waveform goes directly to write_frames at its reference level.
-    portENTER_CRITICAL(&guard);
-    int gain = output_gain;
-    portEXIT_CRITICAL(&guard);
+    if (!read_mic()) return false;
+    memo_meter_t meter = memo_capture_mix(&capture->mix, samples, right_mic, BLOCK);
+    /* Resampling can hide a brief overload. The indicator uses the original
+       I2S input as well as the mixed stream. */
+    for (size_t i = 0; !meter.clipping && i < 2 * BUS_BLOCK; ++i)
+        if (abs((int)stereo_in[i]) >= 32700) meter.clipping = true;
+    if (meter.clipping) capture->clip_until = blocks + 25;
+    if (meter.level > capture->peak) capture->peak = meter.level;
+    if (blocks % 5 == 0) {
+        portENTER_CRITICAL(&guard);
+        visible_meter = (memo_meter_t){.level = capture->peak, .clipping = blocks < capture->clip_until};
+        portEXIT_CRITICAL(&guard);
+        capture->peak = 0;
+    }
+    return true;
+}
+
+static bool write_scaled_mono(const int16_t *input, size_t count, int gain)
+{
     size_t frames = (count * BUS_BLOCK + BLOCK - 1) / BLOCK;
     for (size_t frame = 0; frame < frames; ++frame) {
         size_t pos = frame * BLOCK;
@@ -583,6 +665,14 @@ static bool write_mono(const int16_t *input, size_t count)
         stereo_out[2*frame] = stereo_out[2*frame+1] = (int16_t)((int)value * gain / 32768);
     }
     return write_frames(frames * 2 * sizeof(int16_t));
+}
+
+static bool write_mono(const int16_t *input, size_t count)
+{
+    portENTER_CRITICAL(&guard);
+    int gain = output_gain;
+    portEXIT_CRITICAL(&guard);
+    return write_scaled_mono(input, count, gain);
 }
 
 static bool close_speaker(bool drain)
@@ -598,12 +688,20 @@ static bool close_speaker(bool drain)
     return close_path(false) && ok;
 }
 
+static bool chime_permitted(void)
+{
+    portENTER_CRITICAL(&guard);
+    bool permitted = !memo_alarm_busy(&daily_alarm);
+    portEXIT_CRITICAL(&guard);
+    return permitted;
+}
+
 static bool completion_chime(void)
 {
-    if (!open_audio(false)) return false;
+    if (!chime_permitted() || !open_audio(false)) return false;
     if (!amp_ready) { close_speaker(false); return false; }
     bool ok = true;
-    for (int block = 0; block < 12 && ok; ++block) {
+    for (int block = 0; block < 12 && ok && chime_permitted(); ++block) {
         float hz = block < 6 ? 660.0f : 880.0f;
         for (int i = 0; i < BLOCK; ++i) {
             int j = (block % 6) * BLOCK + i;
@@ -612,7 +710,78 @@ static bool completion_chime(void)
         }
         ok = write_mono(samples, BLOCK);
     }
-    return close_speaker(ok) && ok;
+    bool completed = ok && chime_permitted();
+    return close_speaker(completed) && completed;
+}
+
+static bool alarm_audible(int64_t deadline)
+{
+    if (esp_timer_get_time() >= deadline) return false;
+    portENTER_CRITICAL(&guard);
+    bool audible = memo_alarm_audible(&daily_alarm);
+    portEXIT_CRITICAL(&guard);
+    return audible;
+}
+
+static void play_alarm_burst(int peak, int64_t deadline)
+{
+    enum { PULSES = 3, PULSE_BLOCKS = 14, TONE_BLOCKS = 9, FADE = BLOCK / 2 };
+    if (!alarm_audible(deadline) || !open_audio(false)) return;
+    bool ok = amp_ready;
+    for (unsigned block = 0; block < PULSES * PULSE_BLOCKS && ok && alarm_audible(deadline); ++block) {
+        unsigned slot = block % PULSE_BLOCKS;
+        if (slot < TONE_BLOCKS) {
+            float hz = block / PULSE_BLOCKS == 1 ? 740.0f : 1040.0f;
+            for (unsigned i = 0; i < BLOCK; ++i) {
+                unsigned j = slot * BLOCK + i;
+                float envelope = fminf(1.0f, fminf(j, TONE_BLOCKS * BLOCK - 1 - j) / FADE);
+                samples[i] = (int16_t)(peak * envelope * sinf(j * hz * 6.2831853f / RATE));
+            }
+        } else memset(samples, 0, sizeof(samples));
+        /* The selected alarm level already sets a bounded peak. Media volume
+           applies only to write_mono(), and amplifier settings stay fixed. */
+        ok = write_scaled_mono(samples, BLOCK, 32768);
+    }
+    close_speaker(ok && alarm_audible(deadline));
+}
+
+static bool play_pending_alarm(void)
+{
+    int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&guard);
+    if (daily_alarm.pending && now >= daily_alarm_deadline) memo_alarm_cancel(&daily_alarm);
+    bool claimed = shutdown_state == OPEN && memo_alarm_claim(&daily_alarm, state == MEMO_RECORDING);
+    int volume = daily_alarm_volume;
+    int64_t deadline = daily_alarm_deadline;
+    portEXIT_CRITICAL(&guard);
+    if (!claimed) return false;
+    for (unsigned burst = 0; alarm_audible(deadline); ++burst) {
+        int64_t next = esp_timer_get_time() + MEMO_ALARM_BURST_INTERVAL_MS * 1000LL;
+        play_alarm_burst(memo_alarm_peak(volume, burst), deadline);
+        /* Sleep with the codec off. Leave task notifications for actual audio
+           and shutdown commands when the worker returns to its mailbox. */
+        while (esp_timer_get_time() < next && alarm_audible(deadline)) vTaskDelay(pdMS_TO_TICKS(40));
+    }
+    portENTER_CRITICAL(&guard);
+    memo_alarm_finish(&daily_alarm);
+    portEXIT_CRITICAL(&guard);
+    return true;
+}
+
+/* Leave the existing read cursor or stream generator in place. Draining the
+   current output first preserves submitted blocks across the codec switch. */
+static bool pause_playback_for_alarm(bool *opened)
+{
+    portENTER_CRITICAL(&guard);
+    bool pending = daily_alarm.pending;
+    portEXIT_CRITICAL(&guard);
+    if (!pending) return true;
+    bool closed = !*opened || close_speaker(true);
+    *opened = false;
+    play_pending_alarm();
+    if (!closed || stopped()) return closed;
+    *opened = open_audio(false);
+    return *opened && amp_ready;
 }
 
 /* A sound of a few seconds at most, made block by block by whoever asked. */
@@ -622,16 +791,17 @@ static bool short_sound(void)
     size_t (*block)(int16_t *, size_t, bool, int) = short_block;
     int request = short_request;
     portEXIT_CRITICAL(&guard);
-    if (!block || !open_audio(false)) return false;
+    if (!block || !chime_permitted() || !open_audio(false)) return false;
     if (!amp_ready) { close_speaker(false); return false; }
     bool ok = true;
     size_t made = block(samples, BLOCK, true, request);
-    for (int blocks = 0; made && ok && blocks < 250; ++blocks) {
+    for (int blocks = 0; made && ok && blocks < 250 && chime_permitted(); ++blocks) {
         if (made < BLOCK) memset(samples + made, 0, (BLOCK - made) * sizeof(samples[0]));
         ok = write_mono(samples, BLOCK);
         made = made < BLOCK ? 0 : block(samples, BLOCK, false, request);
     }
-    return close_speaker(ok) && ok;
+    bool completed = ok && chime_permitted();
+    return close_speaker(completed) && completed;
 }
 
 static float tone_amplitude(const int16_t *input, float coefficient)
@@ -758,9 +928,9 @@ static void test_audio_paths(void)
     fflush(stdout);
 }
 
-static void note_path(char *path, size_t capacity, int number)
+static void note_path(char *path, size_t capacity, const char *directory, int number)
 {
-    snprintf(path, capacity, NOTE_DIR "/N%07d.WAV", number);
+    snprintf(path, capacity, "%s/N%07d.WAV", directory, number);
 }
 
 typedef struct {
@@ -768,10 +938,10 @@ typedef struct {
     bool found;
 } catalog_t;
 
-static bool scan_notes(int selected, catalog_t *index)
+static bool scan_notes(const char *directory, int selected, catalog_t *index)
 {
     *index = (catalog_t){0};
-    DIR *dir = opendir(NOTE_DIR);
+    DIR *dir = opendir(directory);
     if (!dir) return errno == ENOENT;
     struct dirent *file;
     errno = 0;
@@ -806,7 +976,7 @@ static int reserve_number(int floor)
 {
     int32_t high = settings_int("daylight_memos", "highest", 0);
     if (high < floor) high = floor;
-    if (high < 0 || high >= LAST_NUMBER) return 0;
+    if (high < 0 || high >= MEMO_LAST_NUMBER) return 0;
     ++high;
     /* The number must be on the flash before a file takes it. */
     return settings_set_int("daylight_memos", "highest", high) && settings_flush() ? high : 0;
@@ -814,14 +984,14 @@ static int reserve_number(int floor)
 
 static bool finish_file(FILE *file, uint32_t bytes, int *latest)
 {
-    wav_header_t header = header_for(bytes);
+    memo_wav_t header = memo_wav_header(bytes);
     bool ok = fseek(file, 0, SEEK_SET) == 0 &&
               fwrite(&header, sizeof(header), 1, file) == 1 && sync_stream(file);
     if (fclose(file) != 0 || !ok) return false;
     char path[96];
     int number = reserve_number(*latest);
     if (!number) return false;
-    note_path(path, sizeof(path), number);
+    note_path(path, sizeof(path), NOTE_DIR, number);
     if (rename(PENDING_PATH, path) != 0) return false;
     *latest = number;
     return true;
@@ -856,7 +1026,7 @@ static bool recover_pending(int *latest)
 {
     FILE *file = fopen(PENDING_PATH, "rb+");
     if (!file) return errno == ENOENT;
-    wav_header_t header;
+    memo_wav_t header;
     struct stat info;
     if (stat(PENDING_PATH, &info) != 0) { fclose(file); return false; }
     if (info.st_size <= sizeof(header)) {
@@ -864,8 +1034,8 @@ static bool recover_pending(int *latest)
         return unlink(PENDING_PATH) == 0;
     }
     uint32_t bytes = info.st_size - sizeof(header);
-    if (info.st_size > sizeof(header) + MAX_BYTES || fread(&header, sizeof(header), 1, file) != 1 ||
-        !is_our_format(header)) {
+    if (info.st_size > sizeof(header) + MEMO_INTERNAL_BYTES || fread(&header, sizeof(header), 1, file) != 1 ||
+        !memo_wav_valid(header)) {
         fclose(file);
         return quarantine_partial();
     }
@@ -881,24 +1051,25 @@ static bool recover_pending(int *latest)
 
 static const char *record_note(int *latest)
 {
-    if (*latest >= LAST_NUMBER) return N_("Note directory is full");
+    if (*latest >= MEMO_LAST_NUMBER) return N_("Note directory is full");
     if (mkdir(NOTE_DIR, 0777) != 0 && errno != EEXIST) return N_("Cannot create note directory");
     if (stopped()) return N_("Recording canceled");
     uint64_t total, free_bytes;
     if (esp_vfs_fat_info(INTERNAL_MOUNT, &total, &free_bytes) != ESP_OK) return N_("Cannot check free space");
     if (free_bytes < RESERVED_BYTES + sizeof(samples)) return N_("Storage full");
-    uint32_t limit = free_bytes - RESERVED_BYTES < MAX_BYTES ? free_bytes - RESERVED_BYTES : MAX_BYTES;
+    uint32_t limit = free_bytes - RESERVED_BYTES < MEMO_INTERNAL_BYTES ? free_bytes - RESERVED_BYTES : MEMO_INTERNAL_BYTES;
     limit -= limit % sizeof(samples);
     if (!open_audio(true)) return N_("Microphone unavailable");
-    wav_header_t header = header_for(0);
+    memo_wav_t header = memo_wav_header(0);
     FILE *file = fopen(PENDING_PATH, "wb");
     bool ok = file && fwrite(&header, sizeof(header), 1, file) == 1;
     if (file && !ok) storage_write_failed = true;
     uint32_t bytes = 0;
     unsigned blocks = 0;
+    capture_meter_t capture = {0};
     show_progress(N_("Rec"), 0, limit / (2*RATE), *latest > 0);
     while (ok && !stopped() && bytes < limit) {
-        ok = read_mic();
+        ok = read_voice(&capture, blocks);
         if (ok && fwrite(samples, sizeof(samples), 1, file) != 1) {
             storage_write_failed = true;
             ok = false;
@@ -913,6 +1084,7 @@ static const char *record_note(int *latest)
             }
         }
     }
+    bool alarm_saved = bytes < limit && alarm_stopped_recording();
     close_path(true);
     if (!file) return N_("Cannot create note");
     if (!ok || !bytes) {
@@ -924,12 +1096,157 @@ static const char *record_note(int *latest)
         storage_write_failed = true;
         return N_("Could not finish note");
     }
-    return bytes == limit && limit < MAX_BYTES ? N_("Note saved; storage nearly full") : N_("Note saved");
+    if (alarm_saved) return N_("Alarm stopped recording. Note saved.");
+    return bytes == limit && limit < MEMO_INTERNAL_BYTES ? N_("Note saved; storage nearly full") : N_("Note saved");
+}
+
+enum { CAPTURE_BYTES = BLOCK * sizeof(int16_t), CARD_BATCH = CAPTURE_BYTES * 8, CARD_QUEUE = CAPTURE_BYTES * 50 + 1 };
+typedef struct {
+    StaticSemaphore_t started, finished;
+    SemaphoreHandle_t start_signal, finish_signal;
+    StaticStreamBuffer_t buffer;
+    StreamBufferHandle_t pcm;
+    atomic_bool capture_ended, writer_ended;
+    uint32_t generation, limit;
+    int floor, saved;
+    const char *result;
+    uint8_t *batch;
+} card_capture_t;
+
+static FILE *card_capture_open(card_capture_t *capture, int *number)
+{
+    if (stopped()) return NULL;
+    memo_archive_state_t archive = memo_archive_open(CARD_NOTE_DIR, true);
+    if (archive != MEMO_ARCHIVE_READY) {
+        capture->result = archive == MEMO_ARCHIVE_OCCUPIED ? N_("SD folder DAYMEMOS is already in use") : N_("Cannot open SD note folder");
+        return NULL;
+    }
+    uint64_t total, free_bytes;
+    if (esp_vfs_fat_info(SD_CARD_ROOT, &total, &free_bytes) != ESP_OK) {
+        capture->result = N_("Cannot check free space");
+        return NULL;
+    }
+    if (free_bytes < RESERVED_BYTES + CAPTURE_BYTES) {
+        capture->result = N_("Storage full");
+        return NULL;
+    }
+    uint32_t limit = free_bytes - RESERVED_BYTES < MEMO_CARD_BYTES ? free_bytes - RESERVED_BYTES : MEMO_CARD_BYTES;
+    FILE *file = memo_archive_begin(CARD_NOTE_DIR, capture->floor, number);
+    if (file && sync_stream(file)) {
+        capture->limit = limit - limit % CAPTURE_BYTES;
+        return file;
+    }
+    if (file) { fclose(file); storage_write_failed = true; }
+    capture->result = N_("Cannot create SD note");
+    return NULL;
+}
+
+static void card_capture_write(void *context)
+{
+    card_capture_t *capture = context;
+    capture->result = N_("Recording canceled");
+    bool locked = sd_card_acquire(capture->generation, 1500);
+    if (!locked) capture->result = N_("Card changed, removed or busy");
+    int number;
+    FILE *file = locked ? card_capture_open(capture, &number) : NULL;
+    xSemaphoreGive(capture->start_signal);
+    if (file) {
+        uint32_t bytes = 0, committed = 0;
+        bool ok = true;
+        while (ok) {
+            bool ended = atomic_load(&capture->capture_ended);
+            size_t count = xStreamBufferReceive(capture->pcm, capture->batch, CARD_BATCH,
+                                                ended ? 0 : pdMS_TO_TICKS(100));
+            if (!count && ended) break;
+            if (!count) continue;
+            ok = fwrite(capture->batch, 1, count, file) == count;
+            if (!ok) break;
+            bytes += count;
+            if (bytes - committed >= 4 * RATE) {
+                ok = sync_stream(file);
+                if (ok) committed = bytes;
+            }
+        }
+        if (ok) ok = memo_archive_finish(CARD_NOTE_DIR, file, number, bytes);
+        else fclose(file);
+        if (ok && bytes) {
+            capture->saved = number;
+            capture->result = bytes == capture->limit && bytes < MEMO_CARD_BYTES - CAPTURE_BYTES ?
+                    N_("Note saved; storage nearly full") : N_("Note saved");
+        } else if (!ok) {
+            storage_write_failed = true;
+            capture->result = N_("SD note interrupted; reopen SD to recover");
+        }
+    }
+    if (locked) sd_card_release();
+    atomic_store(&capture->writer_ended, true);
+    xSemaphoreGive(capture->finish_signal);
+    vTaskDelete(NULL);
+}
+
+static const char *record_card_note(uint32_t generation, int *latest)
+{
+    if (stopped()) return N_("Recording canceled");
+    uint8_t *buffer = heap_caps_malloc(CARD_QUEUE + CARD_BATCH, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!buffer) return N_("SD audio buffer unavailable");
+    /* Keep scheduler objects and cross-core flags in the internal task stack.
+       Only sample data lives in PSRAM. */
+    card_capture_t recording = {0};
+    card_capture_t *capture = &recording;
+    capture->batch = buffer + CARD_QUEUE;
+    capture->generation = generation;
+    capture->floor = *latest;
+    capture->start_signal = xSemaphoreCreateBinaryStatic(&capture->started);
+    capture->finish_signal = xSemaphoreCreateBinaryStatic(&capture->finished);
+    capture->pcm = xStreamBufferCreateStatic(CARD_QUEUE, CAPTURE_BYTES * 4, buffer, &capture->buffer);
+    if (xTaskCreate(card_capture_write, "memo-sd-write", 5120, capture, 4, NULL) != pdPASS) {
+        free(buffer);
+        return N_("SD audio writer unavailable");
+    }
+    xSemaphoreTake(capture->start_signal, portMAX_DELAY);
+    const char *interruption = NULL;
+    bool alarm_saved = false;
+    if (capture->limit && !stopped()) {
+        if (!open_audio(true)) interruption = N_("Microphone unavailable");
+        else {
+            capture_meter_t meter = {0};
+            uint32_t bytes = 0;
+            unsigned blocks = 0;
+            show_progress(N_("Rec"), 0, capture->limit / (2 * RATE), *latest > 0);
+            while (!stopped() && bytes < capture->limit && !atomic_load(&capture->writer_ended)) {
+                if (!read_voice(&meter, blocks)) {
+                    interruption = N_("Microphone interrupted");
+                    break;
+                }
+                /* A blocked SD write must never silently drop PCM samples. */
+                if (xStreamBufferSpacesAvailable(capture->pcm) < CAPTURE_BYTES ||
+                    xStreamBufferSend(capture->pcm, samples, CAPTURE_BYTES, 0) != CAPTURE_BYTES) {
+                    interruption = N_("SD card too slow");
+                    break;
+                }
+                bytes += CAPTURE_BYTES;
+                if (++blocks % 50 == 0)
+                    show_progress(N_("Rec"), bytes / (2 * RATE), capture->limit / (2 * RATE), *latest > 0);
+            }
+            alarm_saved = !interruption && bytes < capture->limit && alarm_stopped_recording();
+            if (!close_path(true) && !interruption) interruption = N_("Microphone interrupted");
+        }
+    }
+    atomic_store(&capture->capture_ended, true);
+    xSemaphoreTake(capture->finish_signal, portMAX_DELAY);
+    const char *result = capture->result;
+    if (capture->saved) {
+        *latest = capture->saved;
+        if (alarm_saved) result = N_("Alarm stopped recording. Note saved.");
+        else if (interruption) result = N_("Recording stopped early; note saved");
+    } else if (interruption && !storage_write_failed) result = interruption;
+    free(buffer);
+    return result;
 }
 
 bool memos_pcm_levels(FILE *file, uint32_t bytes, unsigned *peak, unsigned *rms)
 {
-    if (!file || !peak || !rms || !bytes || bytes > MAX_BYTES || bytes % sizeof(int16_t)) return false;
+    if (!file || !peak || !rms || !bytes || bytes > MEMO_CARD_BYTES || bytes % sizeof(int16_t)) return false;
     long start = ftell(file);
     if (start < 0) return false;
     int16_t scan[256];
@@ -956,10 +1273,20 @@ bool memos_pcm_levels(FILE *file, uint32_t bytes, unsigned *peak, unsigned *rms)
 bool memos_measure_file(FILE *file, uint32_t *duration_ms, unsigned *peak, unsigned *rms)
 {
     if (!file || !duration_ms || fseek(file, 0, SEEK_SET) != 0) return false;
-    wav_header_t h;
-    if (fread(&h, sizeof(h), 1, file) != 1 || !is_our_format(h) ||
+    memo_wav_t h;
+    if (fread(&h, sizeof(h), 1, file) != 1 || !memo_wav_valid(h) ||
         !memos_pcm_levels(file, h.bytes, peak, rms)) return false;
     *duration_ms = (uint32_t)((uint64_t)h.bytes * 1000 / (2*RATE));
+    return true;
+}
+
+static bool note_size(FILE *file, bool sd, uint32_t *bytes)
+{
+    if (sd) return memo_archive_read_header(file, bytes) && *bytes != 0;
+    memo_wav_t header;
+    if (fread(&header, sizeof(header), 1, file) != 1 || !memo_wav_valid(header) ||
+        header.bytes == 0 || header.bytes > MEMO_INTERNAL_BYTES || (header.bytes & 1)) return false;
+    *bytes = header.bytes;
     return true;
 }
 
@@ -976,42 +1303,47 @@ static void amplify_voice(int16_t *pcm, size_t count, float gain)
     }
 }
 
-static const char *play_note(int number)
+static const char *play_note(const char *directory, int number, bool sd)
 {
     if (number <= 0) return N_("No recordings yet");
     if (stopped()) return N_("Playback stopped");
     char path[96];
-    note_path(path, sizeof(path), number);
+    note_path(path, sizeof(path), directory, number);
     FILE *file = fopen(path, "rb");
     if (!file) return N_("Cannot open note");
-    wav_header_t h;
-    if (fread(&h, sizeof(h), 1, file) != 1 || !is_our_format(h) ||
-        h.bytes == 0 || h.bytes > MAX_BYTES || (h.bytes & 1)) {
+    uint32_t bytes;
+    if (!note_size(file, sd, &bytes)) {
         fclose(file);
         return N_("Unsupported or damaged note");
     }
     unsigned peak, rms;
-    if (!memos_pcm_levels(file, h.bytes, &peak, &rms)) { fclose(file); return N_("Cannot read note audio"); }
-    if (peak < 4) { fclose(file); return N_("Recording is silent"); }
+    uint32_t probe_bytes = sd && bytes > 2 * RATE ? 2 * RATE : bytes;
+    if (!memos_pcm_levels(file, probe_bytes, &peak, &rms)) { fclose(file); return N_("Cannot read note audio"); }
+    if (peak < 4 && probe_bytes == bytes) { fclose(file); return N_("Recording is silent"); }
     if (stopped()) { fclose(file); return N_("Playback stopped"); }
     // Static gain keeps room noise steady during pauses. The soft knee preserves
     // headroom on occasional loud peaks without making normal speech pump.
     float gain = rms >= 10 ? fminf(12.0f, fmaxf(1.0f, 4000.0f / rms)) : 1.0f;
-    if (!open_audio(false)) { fclose(file); return N_("Speaker unavailable"); }
+    play_pending_alarm();
+    if (stopped()) { fclose(file); return N_("Playback stopped"); }
+    bool opened = open_audio(false);
+    if (!opened) { fclose(file); return N_("Speaker unavailable"); }
     if (!amp_ready) { close_speaker(false); fclose(file); return N_("Speaker clock/power unavailable"); }
-    show_progress(N_("Play"), 0, h.bytes / (2*RATE), true);
+    show_progress(N_("Play"), 0, bytes / (2*RATE), true);
     bool ok = true;
-    uint32_t remaining = h.bytes;
+    uint32_t remaining = bytes;
     while (remaining && ok && !stopped()) {
+        ok = pause_playback_for_alarm(&opened);
+        if (!ok || stopped()) break;
         size_t n = remaining < sizeof(samples) ? remaining : sizeof(samples);
         if (fread(samples, 1, n, file) != n) { ok = false; break; }
         amplify_voice(samples, n / sizeof(samples[0]), gain);
         ok = write_mono(samples, n / sizeof(samples[0]));
         remaining -= n;
-        if ((h.bytes - remaining) % (2*RATE) == 0)
-            show_progress(N_("Play"), (h.bytes - remaining) / (2*RATE), h.bytes / (2*RATE), true);
+        if ((bytes - remaining) % (2*RATE) == 0)
+            show_progress(N_("Play"), (bytes - remaining) / (2*RATE), bytes / (2*RATE), true);
     }
-    ok = close_speaker(ok && !stopped()) && ok;
+    if (opened) ok = close_speaker(ok && !stopped()) && ok;
     fclose(file);
     if (!ok) return N_("Playback interrupted");
     return stopped() ? N_("Playback stopped") : N_("Playback finished");
@@ -1052,16 +1384,25 @@ static bool mount_internal(void)
     return true;
 }
 
-static const char *run_note_action(unsigned commands, int steps)
+static const char *run_note_action(unsigned commands, int steps, bool sd, uint32_t generation, bool *held)
 {
+    const char *directory = sd ? CARD_NOTE_DIR : NOTE_DIR;
+    unsigned recovered_count = 0;
+    if (sd) {
+        memo_archive_state_t archive = memo_archive_open(directory, false);
+        if (archive == MEMO_ARCHIVE_OCCUPIED) return N_("SD folder DAYMEMOS is already in use");
+        if (archive == MEMO_ARCHIVE_IO) return N_("Cannot open SD note folder");
+        if (archive == MEMO_ARCHIVE_READY && (commands & (SCAN | RECORD)) && !memo_archive_recover(directory, &recovered_count))
+            return N_("Could not recover SD note");
+    }
     catalog_t index;
-    if (!scan_notes(selected, &index)) return N_("Cannot read note directory");
+    if (!scan_notes(directory, selected, &index)) return N_("Cannot read note directory");
     int last = index.last;
-    bool recovered = recover_pending(&last);
+    bool recovered = sd || recover_pending(&last);
     if (!recovered && (commands & RECORD)) return N_("Check DAYLIGHT/PENDING.TMP");
     if (!index.found || index.last != last || (commands & LATEST)) {
         selected = last;
-        if (!scan_notes(selected, &index)) return N_("Cannot read note directory");
+        if (!scan_notes(directory, selected, &index)) return N_("Cannot read note directory");
     }
     while (steps && index.count > 1) {
         if (steps > 0) {
@@ -1071,7 +1412,7 @@ static const char *run_note_action(unsigned commands, int steps)
             selected = index.previous ? index.previous : index.last;
             ++steps;
         }
-        if (!scan_notes(selected, &index)) return N_("Cannot read note directory");
+        if (!scan_notes(directory, selected, &index)) return N_("Cannot read note directory");
     }
     selected_rank = index.rank;
     note_count = index.count;
@@ -1081,13 +1422,21 @@ static const char *run_note_action(unsigned commands, int steps)
         portEXIT_CRITICAL(&guard);
         if (!target || target != selected) return N_("Selection changed");
         char path[96];
-        note_path(path, sizeof(path), target);
+        note_path(path, sizeof(path), directory, target);
+        if (sd) {
+            uint32_t bytes;
+            FILE *file = fopen(path, "rb");
+            if (!file) return N_("Cannot open note");
+            bool owned = note_size(file, true, &bytes);
+            fclose(file);
+            if (!owned) return N_("Unsupported or damaged note");
+        }
         if (unlink(path) != 0) {
             if (errno == EIO) storage_write_failed = true;
             return N_("Note busy or unavailable");
         }
         selected = index.previous ? index.previous : index.next;
-        if (scan_notes(selected, &index)) {
+        if (scan_notes(directory, selected, &index)) {
             selected_rank = index.rank;
             note_count = index.count;
         } else {
@@ -1095,9 +1444,14 @@ static const char *run_note_action(unsigned commands, int steps)
         }
         return N_("Note deleted");
     }
-    if (commands & PLAY) return play_note(selected);
+    if (commands & PLAY) return play_note(directory, selected, sd);
     if (commands & RECORD) {
-        const char *result = record_note(&last);
+        if (sd) {
+            /* The writer takes its own card lock for the full recording. */
+            sd_card_release();
+            *held = false;
+        }
+        const char *result = sd ? record_card_note(generation, &last) : record_note(&last);
         if (last > index.last) {
             selected = last;
             selected_rank = ++note_count;
@@ -1105,31 +1459,44 @@ static const char *run_note_action(unsigned commands, int steps)
         return result;
     }
     if (!recovered) return N_("Check DAYLIGHT/PENDING.TMP");
+    if (recovered_count) return N_("Incomplete SD note recovered");
     if (!note_count) return N_("Ready to record");
     char path[96];
-    note_path(path, sizeof(path), selected);
+    note_path(path, sizeof(path), directory, selected);
     FILE *file = fopen(path, "rb");
     if (!file) return N_("Cannot open selected note");
-    wav_header_t header;
-    bool valid = fread(&header, 1, sizeof(header), file) == sizeof(header) && is_our_format(header);
+    uint32_t bytes;
+    bool valid = note_size(file, sd, &bytes);
     fclose(file);
     if (!valid) return N_("Unreadable WAV header");
     static char summary[42];
-    unsigned seconds = (header.bytes / 2u + RATE - 1) / RATE;
+    unsigned seconds = (bytes / 2u + RATE - 1) / RATE;
     snprintf(summary,sizeof(summary),"N%07d.WAV / %u:%02u",selected,seconds/60,seconds%60);
     return summary;
 }
 
 static void service_storage(unsigned commands)
 {
+    sd_info_t card;
+    sd_card_status(&card);
     portENTER_CRITICAL(&guard);
     int steps = browse_steps;
     browse_steps = 0;
+    bool sd = selected_sd;
+    uint32_t generation = (commands & (RECORD | PLAY | DELETE_NOTE)) ? action_generation : card.generation;
     portEXIT_CRITICAL(&guard);
+    if (sd != shown_sd || (sd && catalog_generation != generation)) selected = steps = 0;
+    shown_sd = sd;
+    catalog_generation = sd ? generation : 0;
     note_count = selected_rank = 0;
-    // The BSP uses GPIO35 for both LCD D/C and SD MISO and cannot operate
-    // them concurrently. Internal flash keeps capture independent of display traffic.
-    const char *result = mount_internal() ? run_note_action(commands, steps) : N_("Storage unavailable");
+    bool held = false;
+    const char *result;
+    if (!sd) result = mount_internal() ? run_note_action(commands, steps, false, 0, &held) : N_("Storage unavailable");
+    else if (card.state != SD_MOUNTED) result = N_("Mount an SD card");
+    else if (generation != card.generation || !(held = sd_card_acquire(generation, 1500)))
+        result = N_("Card changed, removed or busy");
+    else result = run_note_action(commands, steps, true, generation, &held);
+    if (held) sd_card_release();
     publish(result, note_count > 0);
 }
 
@@ -1143,12 +1510,23 @@ static void audio_task(void *arg)
         unsigned commands = pending_commands;
         unsigned generation = shutdown_generation;
         pending_commands = 0;
+        storage_working = (commands & (RECORD | PLAY | SCAN | BROWSE | DELETE_NOTE | LATEST)) != 0;
         portEXIT_CRITICAL(&guard);
-        if (commands & (RECORD | PLAY | SCAN | BROWSE | DELETE_NOTE | LATEST)) service_storage(commands);
+        /* Finish an interrupted recording before the alarm uses its codec.
+           Other queued work can wait while the alarm uses the idle speaker. */
+        bool played_alarm = !(commands & RECORD) && play_pending_alarm();
+        if (storage_working) {
+            service_storage(commands);
+            portENTER_CRITICAL(&guard);
+            storage_working = false;
+            portEXIT_CRITICAL(&guard);
+        }
         if (commands & STREAM) {
             bool opened = !stopped() && open_audio(false);
             bool ok = opened && amp_ready;
             while (ok && !stopped()) {
+                ok = pause_playback_for_alarm(&opened);
+                if (!ok || stopped()) break;
                 size_t n = stream_block(samples, BLOCK);
                 if (n > BLOCK) { ok = false; break; }
                 if (!n) break;
@@ -1170,12 +1548,14 @@ static void audio_task(void *arg)
         if (commands & (RECORD | PLAY)) {
             portENTER_CRITICAL(&guard);
             state = MEMO_IDLE;
+            visible_meter = (memo_meter_t){0};
             portEXIT_CRITICAL(&guard);
         }
+        played_alarm = play_pending_alarm() || played_alarm;
         if (commands & (AUDIO_TEST | CHIME | SHORT)) {
             if (commands & AUDIO_TEST) test_audio_paths();
-            else if (commands & CHIME) completion_chime();
-            else if (short_sound()) atomic_fetch_add(&short_played, 1);
+            else if (!played_alarm && (commands & CHIME)) completion_chime();
+            else if (!played_alarm && short_sound()) atomic_fetch_add(&short_played, 1);
             portENTER_CRITICAL(&guard);
             short_audio_busy = false;
             portEXIT_CRITICAL(&guard);
@@ -1188,7 +1568,7 @@ static void audio_task(void *arg)
             struct stat info;
             if (internal_ready && stat(PENDING_PATH, &info) == 0) {
                 catalog_t index;
-                if (!scan_notes(selected, &index) || !recover_pending(&index.last)) ok = false;
+                if (!scan_notes(NOTE_DIR, 0, &index) || !recover_pending(&index.last)) ok = false;
             } else if (internal_ready && errno != ENOENT) ok = false;
             portENTER_CRITICAL(&guard);
             if (generation == shutdown_generation && shutdown_state == DRAINING)

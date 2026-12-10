@@ -116,6 +116,8 @@ void dispatch(action_t action)
         clock_set_ms = now_ms;
     } else if (action == ACT_MEMO_RECORD || action == ACT_MEMO_PLAY) {
         std::snprintf(model.view.memo_status, sizeof(model.view.memo_status), "Audio needs the device");
+    } else if (action == ACT_MEMO_STORAGE) {
+        model.view.memo_on_sd = !model.view.memo_on_sd;
     }
 }
 
@@ -2912,6 +2914,13 @@ void screenshots(const std::filesystem::path &directory)
     tap(240, 210);
     expect_text("Note 2 of 2");
     expect(last_action == ACT_MEMO_REFRESH, "Entering notes refreshes storage");
+    tap_label("Internal / 1 min >");
+    expect(last_action == ACT_MEMO_STORAGE && model.view.memo_on_sd, "Choose SD storage for Voice Notes");
+    expect_text("SD card / 30 min >");
+    tap(86, 207);
+    expect(last_action == ACT_MEMO_STORAGE, "Recording stays disabled until the SD card is mounted");
+    tap_label("SD card / 30 min >");
+    expect(!model.view.memo_on_sd, "Return to internal Voice Notes storage");
     save_png(directory / "notes.png");
     model.view.memo_index=1;
     step(40);tap_label("Latest");
@@ -2948,11 +2957,16 @@ void screenshots(const std::filesystem::path &directory)
     tap(86, 207);
     expect(last_action == ACT_MEMO_RECORD, "Record action");
     model.view.memo_state = MEMO_RECORDING;
+    model.view.memo_level = 76;
+    model.view.memo_clipping = true;
     step(40);
     expect_text("Stop + save");
+    expect_text("MICROPHONE CLIPPING");
+    save_png(directory / "notes-recording.png");
     tap(86,207);
     expect(last_action == ACT_MEMO_STOP, "Recording stops from its own button");
     model.view.memo_state = MEMO_IDLE;
+    model.view.memo_clipping = false;
     tap(27, 21);
     tap(160, 88);
     expect_text("Set time");
@@ -3005,6 +3019,33 @@ void screenshots(const std::filesystem::path &directory)
     tap_label("Every day");
     expect_text("Weekdays");
     expect_text("Revert edits");
+    const int speaker_before = model.view.volume;
+    tap_label("Sound 80%");
+    expect_text("Alarm sound");
+    expect(lv_obj_has_state(lv_obj_get_parent(wait_label("80%")), LV_STATE_CHECKED),
+           "Alarm sound highlights its current volume");
+    save_png(directory / "alarm-sound.png");
+    tap_label("100%");
+    expect(lv_obj_has_state(lv_obj_get_parent(wait_label("100%")), LV_STATE_CHECKED) &&
+           !lv_obj_has_state(lv_obj_get_parent(wait_label("80%")), LV_STATE_CHECKED),
+           "Selecting a new alarm volume updates the highlight");
+    press_side_button();
+    expect_text("Sound 100%");
+    expect_text("Weekdays");
+    expect_text("Revert edits");
+    tap_label("Sound 100%");
+    tap_label("Silent");
+    tap_label("Back");
+    expect_text("Sound off");
+    expect(model.view.alarm_volume == 0 && model.view.volume == speaker_before &&
+           model.view.edit_repeat == ALARM_WEEKDAYS && model.view.edit_minute == (original_alarm_minute + 1) % 60,
+           "Silent saves only the alarm preference and preserves the time and weekday draft");
+    tap_label("Sound off");
+    expect(lv_obj_has_state(lv_obj_get_parent(wait_label("Silent")), LV_STATE_CHECKED),
+           "Reopening alarm sound keeps Silent selected");
+    tap_label("100%");
+    tap_label("Back");
+    expect_text("Sound 100%");
     save_png(directory / "alarm-weekdays.png");
     tap(241, 216);
     expect(model.view.edit_minute == original_alarm_minute && model.view.edit_repeat == ALARM_EVERY_DAY,

@@ -57,6 +57,8 @@ static void start_countdown(model_t *m, uint64_t now_ms)
     m->view.focus_state = FOCUS_RUNNING;
 }
 
+const uint8_t model_alarm_volumes[ALARM_VOLUME_LEVELS] = {0, 25, 50, ALARM_VOLUME_DEFAULT, 100};
+
 void model_init(model_t *m)
 {
     memset(m, 0, sizeof(*m));
@@ -67,6 +69,7 @@ void model_init(model_t *m)
     m->view.power = power_decode(-1, -1, -1, -1, -1, false);
     m->view.edit_hour = 12;
     m->view.alarm_hour = 7;
+    m->view.alarm_volume = ALARM_VOLUME_DEFAULT;
     m->last_alarm_day = -1;
     select_preset(m, 25);
     update_recommendation(m);
@@ -136,6 +139,10 @@ void model_action(model_t *m, action_t action, uint64_t now_ms)
     view_t *v = &m->view;
     if (action >= ACT_BRIGHT_SET_20 && action <= ACT_BRIGHT_SET_100) {
         v->brightness = 20 * (1 + action - ACT_BRIGHT_SET_20);
+        return;
+    }
+    if (action >= ACT_ALARM_VOLUME_SILENT && action <= ACT_ALARM_VOLUME_100) {
+        v->alarm_volume = model_alarm_volumes[action - ACT_ALARM_VOLUME_SILENT];
         return;
     }
     if (action >= ACT_MOVE_FIRST && action <= ACT_MOVE_LAST) {

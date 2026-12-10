@@ -9,7 +9,13 @@ void memos_record(void);
 void memos_play(void);
 void memos_stop(void);
 void memos_rescan(void);
+void memos_toggle_storage(void);
 void memos_chime(void);
+// Daily Alarm can save an active recording or temporarily pause playback.
+// 0 is visual only. Positive levels are independent of media volume.
+enum { MEMOS_ALARM_TIMEOUT_MS = 180000 };
+void memos_alarm_start(int volume_percent);
+void memos_alarm_cancel(void);
 // A sound of at most five seconds made by block, 22.05 kHz mono, on the audio
 // worker: block fills out and returns how many samples it made; fewer than
 // capacity ends the sound. first is true on the first call. False, and nothing

@@ -12,7 +12,8 @@ typedef struct {
 } record_t;
 
 /* The shell's preferences, in the settings store (settings.h). */
-static const char area[] = "daylight";
+static const char area[] = "daylight", alarm_volume_key[] = "alarm_volume_v1";
+static int last_alarm_volume = -1;
 
 void store_init(void) { settings_init(); }
 
@@ -21,6 +22,15 @@ void store_load(model_t *m, uint64_t now_ms, int64_t rtc)
     record_t r = {0};
     int32_t volume = settings_int(area, "volume", -1);
     if (volume >= 0 && volume <= 100) m->view.volume = volume;
+    int32_t alarm_volume = settings_int(area, alarm_volume_key, -1);
+    if (alarm_volume < 0 || alarm_volume > 100) {
+        /* Preserve a legacy mute on first upgrade, then keep both settings independent. */
+        alarm_volume = volume == 0 ? 0 : ALARM_VOLUME_DEFAULT;
+        last_alarm_volume = settings_set_int(area, alarm_volume_key, alarm_volume) ? alarm_volume : -1;
+    } else {
+        last_alarm_volume = alarm_volume;
+    }
+    m->view.alarm_volume = (uint8_t)alarm_volume;
     m->view.plugged_awake = settings_int(area, "awake_usb_v1", 0) == 1;
     m->view.desk_standby = settings_int(area, "desk_sleep_v1", 0) == 1;
     int32_t repeat = settings_int(area, "alarm_days_v1", ALARM_EVERY_DAY);
@@ -91,6 +101,10 @@ bool store_save(const model_t *m, uint64_t now_ms, int64_t rtc)
     if (last_volume != v->volume) {
         ok &= settings_set_int(area, "volume", v->volume);
         last_volume = v->volume;
+    }
+    if (last_alarm_volume != v->alarm_volume) {
+        if (settings_set_int(area, alarm_volume_key, v->alarm_volume)) last_alarm_volume = v->alarm_volume;
+        else ok = false;
     }
     if (memcmp(last_order, v->app_order, sizeof(last_order))) {
         ok &= settings_write(area, "app_order", v->app_order, sizeof(v->app_order));

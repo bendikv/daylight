@@ -53,6 +53,19 @@ static uint32_t first_paint_ms;
 static uint32_t touch_actions;
 static bool power_key_ready;
 static uint32_t power_clicks;
+static uint64_t alarm_timeout_ms;
+
+static void start_daily_alarm(uint64_t now)
+{
+    alarm_timeout_ms = now + MEMOS_ALARM_TIMEOUT_MS;
+    memos_alarm_start(model.view.alarm_volume);
+}
+
+static void stop_daily_alarm(void)
+{
+    alarm_timeout_ms = 0;
+    memos_alarm_cancel();
+}
 
 /* A service posted an event: wake the main loop, once per delivery. */
 static atomic_bool wake_queued;
@@ -260,10 +273,15 @@ static bool apply(input_t e, uint64_t now)
     ++touch_actions;
     model_action(&model, e.action, now);
     if (e.action >= ACT_BRIGHT_SET_20 && e.action <= ACT_BRIGHT_SET_100) return true;
+    if (e.action >= ACT_ALARM_VOLUME_SILENT && e.action <= ACT_ALARM_VOLUME_100) return true;
     if (e.action >= ACT_MOVE_FIRST && e.action <= ACT_MOVE_LAST) return true;
     switch (e.action) {
     case ACT_VOLUME_DOWN: case ACT_VOLUME_UP: memos_set_volume(model.view.volume); return true;
     case ACT_REBOOT: case ACT_POWER_OFF: request_power(e.action == ACT_REBOOT); break;
+    case ACT_ALARM_DISMISS: stop_daily_alarm(); break;
+    case ACT_ALARM_TOGGLE:
+        if (!model.view.alarm_enabled) stop_daily_alarm();
+        return true;
     case ACT_MEMO_REFRESH: memos_rescan(); break;
     case ACT_MEMO_RECORD: memos_record(); break;
     case ACT_MEMO_PLAY: memos_play(); break;
@@ -272,6 +290,7 @@ static bool apply(input_t e, uint64_t now)
     case ACT_MEMO_NEXT: memos_select(1); break;
     case ACT_MEMO_LATEST: memos_latest(); break;
     case ACT_MEMO_DELETE: memos_delete_selected(); break;
+    case ACT_MEMO_STORAGE: memos_toggle_storage(); break;
     case ACT_SLEEP_UNTIL_ALARM: sleep_until_alarm(now); break;
     case ACT_DESK_STANDBY_TOGGLE:
         if (model.view.desk_standby && !crashlog_safe_start()) io_wake_init(wake_for_io);
@@ -284,7 +303,7 @@ static bool apply(input_t e, uint64_t now)
         return !model.view.clock_save_error;
     case ACT_PRESET_5: case ACT_PRESET_25: case ACT_PRESET_50: case ACT_FOCUS_TOGGLE:
     case ACT_FOCUS_RESET: case ACT_RECOMMENDED: case ACT_BRIGHT_DOWN: case ACT_BRIGHT_UP:
-    case ACT_DIM_TOGGLE: case ACT_PLUGGED_AWAKE_TOGGLE: case ACT_ALARM_SAVE: case ACT_ALARM_TOGGLE: return true;
+    case ACT_DIM_TOGGLE: case ACT_PLUGGED_AWAKE_TOGGLE: case ACT_ALARM_SAVE: return true;
     default: break;
     }
     return false;
@@ -336,7 +355,7 @@ void app_main(void)
         board_display_unlock();
     }
     memos_init();
-    if (woke_to_alarm) memos_chime();
+    if (woke_to_alarm) start_daily_alarm(millis());
     if (model.view.desk_standby && !crashlog_safe_start()) io_wake_init(wake_for_io);
     netupdate_init();
     cat_set_voice(cat_speaks);
@@ -401,7 +420,12 @@ void app_main(void)
         if (check_wake) check_wake = !standby_take_alarm(wall_time(now), &wake_due);
         bool alarm = model_check_alarm(&model, wake_due) || model_check_alarm(&model, wall_time(now));
         if (dirty || finished || alarm) store_save(&model, now, wall_time(now));
-        if (finished || alarm) memos_chime();
+        if (alarm) start_daily_alarm(now);
+        else if (finished) memos_chime();
+        if (model.view.alarm_ringing && alarm_timeout_ms && now >= alarm_timeout_ms) {
+            model_action(&model, ACT_ALARM_DISMISS, now);
+            stop_daily_alarm();
+        }
         model.view.uptime_seconds = (uint32_t)(now / 1000);
         crashlog_beat(model.view.uptime_seconds, ui_showing_app());
         /* New firmware that has run this long is kept. */

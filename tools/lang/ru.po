@@ -107,7 +107,7 @@ msgstr "ОТКРЫТО"
 
 # ---- main/ble_app.c ----
 
-#: main/ble_app.c main/browser.c main/browser_viewer.c main/file_tools.c main/files_app.c main/home_launcher.c main/network_tools.c main/organizer.c main/wifi_app.c
+#: main/ble_app.c main/browser.c main/browser_viewer.c main/file_tools.c main/files_app.c main/home_launcher.c main/network_tools.c main/organizer.c main/ui.c main/wifi_app.c
 msgid "Back"
 msgstr "Назад"
 
@@ -1358,7 +1358,7 @@ msgstr "Список заполнен"
 msgid "The saved item is missing"
 msgstr "Сохранённый элемент не найден"
 
-#: main/browser_store.c main/files_app.c
+#: main/browser_store.c main/files_app.c main/memos.c
 msgid "Card changed, removed or busy"
 msgstr "Карта сменена, извлечена или занята"
 
@@ -3039,7 +3039,7 @@ msgstr "Долей в такте: %d   /   %s"
 msgid "Click on"
 msgstr "щелчок"
 
-#: main/instruments_media.c
+#: main/instruments_media.c main/ui.c
 msgid "Silent"
 msgstr "тихо"
 
@@ -3333,12 +3333,52 @@ msgid "Could not finish note"
 msgstr "Не удалось закончить заметку"
 
 #: main/memos.c
+msgid "Alarm stopped recording. Note saved."
+msgstr "Будильник прервал запись. Сохранено."
+
+#: main/memos.c
 msgid "Note saved"
 msgstr "Заметка сохранена"
 
 #: main/memos.c
 msgid "Note saved; storage nearly full"
 msgstr "Сохранено; память почти полна"
+
+#: main/memos.c
+msgid "Cannot open SD note folder"
+msgstr "Не удалось открыть папку записей на SD"
+
+#: main/memos.c
+msgid "SD folder DAYMEMOS is already in use"
+msgstr "Папка DAYMEMOS на SD уже занята"
+
+#: main/memos.c
+msgid "Cannot create SD note"
+msgstr "Не удалось создать запись на SD"
+
+#: main/memos.c
+msgid "SD note interrupted; reopen SD to recover"
+msgstr "Сбой записи. Откройте SD для восстановления"
+
+#: main/memos.c
+msgid "SD audio buffer unavailable"
+msgstr "Нет памяти для буфера записи на SD"
+
+#: main/memos.c
+msgid "SD audio writer unavailable"
+msgstr "Не удалось запустить запись на SD"
+
+#: main/memos.c
+msgid "Microphone interrupted"
+msgstr "Запись с микрофона прервалась"
+
+#: main/memos.c
+msgid "SD card too slow"
+msgstr "Слишком медленная SD-карта"
+
+#: main/memos.c
+msgid "Recording stopped early; note saved"
+msgstr "Запись прервана и сохранена"
 
 #: main/memos.c
 msgid "No recordings yet"
@@ -3381,6 +3421,10 @@ msgid "Playback finished"
 msgstr "Прослушано"
 
 #: main/memos.c
+msgid "Could not recover SD note"
+msgstr "Не удалось восстановить запись на SD"
+
+#: main/memos.c
 msgid "Cannot read note directory"
 msgstr "Не прочитать папку заметок"
 
@@ -3401,6 +3445,10 @@ msgid "Note deleted"
 msgstr "Заметка удалена"
 
 #: main/memos.c
+msgid "Incomplete SD note recovered"
+msgstr "Незавершённая запись на SD восстановлена"
+
+#: main/memos.c
 msgid "Ready to record"
 msgstr "Готов к записи"
 
@@ -3415,6 +3463,10 @@ msgstr "Плохой заголовок WAV"
 #: main/memos.c
 msgid "Storage unavailable"
 msgstr "Память недоступна"
+
+#: main/memos.c
+msgid "Mount an SD card"
+msgstr "Подключите SD-карту"
 
 #: main/memos.c
 msgid "Audio worker unavailable"
@@ -5042,6 +5094,26 @@ msgid "MICROPHONE"
 msgstr "МИКРОФОН"
 
 #: main/ui.c
+msgid "Internal / 1 min >"
+msgstr "Память / 1 мин >"
+
+#: main/ui.c
+msgid "SD card / 30 min >"
+msgstr "SD-карта / 30 мин >"
+
+#: main/ui.c
+msgid "MICROPHONE CLIPPING"
+msgstr "ПЕРЕГРУЗКА МИКРОФОНА"
+
+#: main/ui.c
+msgid "MICROPHONE ON"
+msgstr "МИКРОФОН ВКЛЮЧЁН"
+
+#: main/ui.c
+msgid "SPEAKER ON"
+msgstr "ДИНАМИК ВКЛЮЧЁН"
+
+#: main/ui.c
 msgid "Alarm time"
 msgstr "Время сигнала"
 
@@ -5084,6 +5156,15 @@ msgstr "Сохранить"
 #: main/ui.c
 msgid "Save time"
 msgstr "Сохранить"
+
+#: main/ui.c
+msgid "Alarm sound"
+msgstr "Звук будильника"
+
+#: main/ui.c
+msgctxt "alarm sound"
+msgid "Silent"
+msgstr "Без звука"
 
 #: main/ui.c
 msgid "Brightness"
@@ -5496,18 +5577,6 @@ msgid "Saved note"
 msgstr "Заметка сохранена"
 
 #: main/ui.c
-msgid "MICROPHONE ON"
-msgstr "МИКРОФОН ВКЛЮЧЁН"
-
-#: main/ui.c
-msgid "INTERNAL / 60 SEC MAX"
-msgstr "ПАМЯТЬ / ДО 60 СЕК"
-
-#: main/ui.c
-msgid "SPEAKER ON"
-msgstr "ДИНАМИК ВКЛЮЧЁН"
-
-#: main/ui.c
 msgid "Record"
 msgstr "Запись"
 
@@ -5550,6 +5619,14 @@ msgstr "ЕСЛИ ВКЛЮЧИТЬ:"
 #: main/ui.c
 msgid "RINGS IN"
 msgstr "ЗВОНОК ЧЕРЕЗ"
+
+#: main/ui.c
+msgid "Sound %u%%"
+msgstr "Звук %u%%"
+
+#: main/ui.c
+msgid "Sound off"
+msgstr "Звук выкл."
 
 #: main/ui.c
 msgid "Alarm off"
