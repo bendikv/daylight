@@ -2,6 +2,11 @@
 #define LV_CONF_H
 
 #define LV_COLOR_DEPTH 16
+/* Match the software blend formats on the device. */
+#define LV_DRAW_SW_SUPPORT_XRGB8888 0
+#define LV_DRAW_SW_SUPPORT_L8 0
+#define LV_DRAW_SW_SUPPORT_AL88 0
+#define LV_DRAW_SW_SUPPORT_I1 0
 /* As on the device: LVGL allocates from the C heap. */
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_CLIB
 #define LV_USE_STDLIB_STRING LV_STDLIB_CLIB

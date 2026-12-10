@@ -16,6 +16,12 @@ CONFIG_LV_USE_CLIB_MALLOC=y
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_CLIB_SPRINTF=y
 CONFIG_LV_OBJ_STYLE_CACHE=y
+# Daylight uses RGB565, indexed icons, and the standard alpha paths.
+# Keep RGB888 for LVGL gradients. Omit unused software blend formats.
+CONFIG_LV_DRAW_SW_SUPPORT_XRGB8888=n
+CONFIG_LV_DRAW_SW_SUPPORT_L8=n
+CONFIG_LV_DRAW_SW_SUPPORT_AL88=n
+CONFIG_LV_DRAW_SW_SUPPORT_I1=n
 # Rendering is the slow part of every page change; it runs at full speed and
 # the processor still drops to its lowest clock while idle (CONFIG_PM_ENABLE).
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
