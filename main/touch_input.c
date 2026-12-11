@@ -396,6 +396,11 @@ bool ui_touch_is_stationary(lv_obj_t *obj)
     return target == obj && !canceled;
 }
 
+bool ui_touch_is_target(lv_obj_t *obj)
+{
+    return obj && target == obj;
+}
+
 static void guard_tap(lv_event_t *event)
 {
     lv_obj_t *obj = lv_event_get_current_target(event);

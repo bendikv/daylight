@@ -16,9 +16,13 @@
 #include "esp_heap_caps.h"
 #endif
 
-enum { CHECK_MS = 40, PROPOSAL_MS = 12000 };
+enum { CHECK_MS = 40, TAP_MS = 150, PROPOSAL_MS = 12000 };
 typedef enum { MAIN, TEACH, FORGET, PROPOSAL } page_t;
+typedef enum { TALK_READY, TALK_STARTING, TALK_LISTENING, TALK_RELEASE, TALK_CHECKING } talk_state_t;
 static const uint8_t targets[VOICE_SHORTCUT_ACTIONS] = {13, 12, 31, 51};
+static const char *const prompts[VOICE_SHORTCUT_ACTIONS] = {
+    N_("Try 'focus now'"), N_("Try 'morning bell'"), N_("Try 'show tasks'"), N_("Try 'new note'")
+};
 
 typedef struct {
     voice_shortcut_profile_t profiles[VOICE_SHORTCUT_ACTIONS];
@@ -27,7 +31,7 @@ typedef struct {
 } workspace_t;
 
 static struct {
-    lv_obj_t *content, *status, *hold;
+    lv_obj_t *content, *status, *hold, *talk_title, *talk_tip;
     lv_timer_t *timer;
     void (*launch)(uint8_t);
     workspace_t *work;
@@ -35,6 +39,7 @@ static struct {
     uint32_t started, context;
     unsigned slot, examples;
     page_t page;
+    talk_state_t talk;
     bool pending, held;
 } ui;
 
@@ -54,11 +59,37 @@ static void status(const char *message)
     if (ui.status) lv_label_set_text(ui.status, tr(message));
 }
 
+static void talk_state(talk_state_t state)
+{
+    if (!ui.hold || ui.talk == state) return;
+    static const char *const title[] = {
+        N_("Hold to talk"), N_("Opening microphone..."), N_("Listening"), N_("Release to finish"), N_("Checking phrase...")
+    };
+    static const char *const tip[] = {
+        N_("Wait for Listening. Speak, then lift."), N_("Keep holding."), N_("Say your phrase, then lift."),
+        N_("Lift your finger now."), ""
+    };
+    ui.talk = state;
+    bool listening = state == TALK_LISTENING;
+    lv_obj_set_style_bg_color(ui.hold, lv_color_hex(listening ? KIT_SKY : KIT_ROYAL), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ui.hold, lv_color_hex(listening ? KIT_INK : KIT_PAPER), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ui.talk_tip, lv_color_hex(listening ? KIT_INK : KIT_PAPER), LV_PART_MAIN);
+    lv_label_set_text(ui.talk_title, tr(title[state]));
+    lv_label_set_text(ui.talk_tip, *tip[state] ? tr(tip[state]) : "");
+}
+
 static void discard(void)
 {
     voice_capture_cancel();
     ui.pending = ui.held = false;
     if (ui.timer) lv_timer_pause(ui.timer);
+}
+
+static void cancel_hold(const char *message)
+{
+    discard();
+    talk_state(TALK_READY);
+    status(message);
 }
 
 static void go_main(const char *message)
@@ -95,14 +126,13 @@ static void check(lv_timer_t *timer)
         if (lv_tick_elaps(ui.started) >= PROPOSAL_MS) go_main(N_("Shortcut expired"));
         return;
     }
-    if (ui.held && !ui_touch_is_stationary(ui.hold)) {
-        discard();
-        status(N_("Hold canceled"));
+    if (ui.held && !ui_touch_is_target(ui.hold)) {
+        cancel_hold(N_("Hold canceled"));
         return;
     }
     if (ui.held) {
-        if (lv_tick_elaps(ui.started) >= VOICE_SHORTCUT_FRAMES * 20) status(N_("Release to finish"));
-        else if (voice_capture_listening()) status(N_("Listening... Release to finish"));
+        if (lv_tick_elaps(ui.started) >= VOICE_SHORTCUT_FRAMES * 20) talk_state(TALK_RELEASE);
+        else if (voice_capture_listening()) talk_state(TALK_LISTENING);
     }
     if (ui.held || !ui.pending) return;
     voice_capture_result_t result = voice_capture_take(&ui.work->probe);
@@ -110,6 +140,7 @@ static void check(lv_timer_t *timer)
     if (!voice_capture_context_current(ui.context)) { go_main(NULL); return; }
     ui.pending = false;
     lv_timer_pause(timer);
+    talk_state(TALK_READY);
     if (result == VOICE_CAPTURE_EMPTY) { status(N_("No clear phrase. Try again.")); return; }
     if (ui.page == TEACH) {
         if (ui.work->probe.count > VOICE_PROFILE_MAX_FRAMES) {
@@ -167,14 +198,22 @@ static void hold_event(lv_event_t *event)
         ui.pending = ui.held = true;
         ui.started = lv_tick_get();
         lv_timer_resume(ui.timer);
-        status(N_("Opening microphone..."));
-    } else if (code == LV_EVENT_RELEASED && ui.held && ui_touch_is_stationary(ui.hold)) {
-        ui.held = false;
-        voice_capture_release();
-        status(N_("Checking phrase..."));
+        status(ui.page == TEACH ? N_("Say the same words each time.") : N_("Say a taught phrase"));
+        talk_state(TALK_STARTING);
+    } else if (code == LV_EVENT_RELEASED && ui.held && ui_touch_is_target(ui.hold)) {
+        lv_point_t point;
+        lv_indev_get_point(lv_event_get_indev(event), &point);
+        if (!lv_obj_hit_test(ui.hold, &point)) {
+            cancel_hold(N_("Hold canceled"));
+        } else if (lv_tick_elaps(ui.started) < TAP_MS) {
+            cancel_hold(N_("Keep holding while you speak."));
+        } else {
+            ui.held = false;
+            voice_capture_release();
+            talk_state(TALK_CHECKING);
+        }
     } else if (ui.held) {
-        discard();
-        status(N_("Hold canceled"));
+        cancel_hold(N_("Hold canceled"));
     }
 }
 
@@ -185,7 +224,7 @@ static void teach(lv_event_t *event)
     ui.page = TEACH;
     ui.examples = 0;
     memset(&ui.work->draft, 0, sizeof(ui.work->draft));
-    ui.message = N_("Say a short, distinct phrase");
+    ui.message = NULL;
     draw();
 }
 
@@ -224,26 +263,37 @@ static void confirm(lv_event_t *event)
     if (voice_capture_context_current(context)) launch(target);
 }
 
-static lv_obj_t *hold(int y)
+static void hold(int y)
 {
-    lv_obj_t *button = kit_button(ui.content, 8, y, 304, 46, tr("Hold to talk"), KIT_ROYAL, KIT_PAPER, NULL, NULL);
+    lv_obj_t *button = kit_button(ui.content, 8, y, 304, 58, tr("Hold to talk"), KIT_ROYAL, KIT_PAPER, NULL, NULL);
+    ui.hold = button;
+    ui.talk_title = lv_obj_get_child(button, 0);
+    lv_obj_align(ui.talk_title, LV_ALIGN_TOP_MID, 0, 8);
+    ui.talk_tip = kit_fitted(button, 10, 34, 284, "", KIT_SMALL, KIT_PAPER);
+    lv_obj_set_style_text_align(ui.talk_tip, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    ui.talk = TALK_CHECKING;
+    talk_state(TALK_READY);
     lv_obj_remove_flag(button, LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_add_event_cb(button, hold_event, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(button, hold_event, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(button, hold_event, LV_EVENT_PRESS_LOST, NULL);
     lv_obj_add_event_cb(button, hold_event, LV_EVENT_INDEV_RESET, NULL);
-    return button;
 }
 
-static void option(unsigned slot)
+static void option(unsigned slot, bool ready)
 {
     const char *name = library_name(targets[slot]);
-    int x = 8 + (int)(slot % 2) * 154, y = 86 + (int)(slot / 2) * 45;
+    int x = 8 + (int)(slot % 2) * 154;
+    int y = (ready ? 88 : 60) + (int)(slot / 2) * (ready ? 46 : 57);
+    int height = ready ? 42 : 50;
     bool set = ui.work->profiles[slot].limit != 0;
-    lv_obj_t *button = kit_button(ui.content, x, y, 150, 42, name, KIT_PANEL, KIT_PAPER, teach, (void *)(uintptr_t)slot);
-    lv_obj_t *label = lv_obj_get_child(button, 0);
-    lv_obj_align(label, LV_ALIGN_TOP_LEFT, 8, 3);
-    kit_fitted(button, 8, 24, 133, set ? tr("Phrase taught") : tr("Teach phrase"), KIT_SMALL, set ? KIT_SKY : KIT_MUTED);
+    lv_obj_t *button = kit_button(ui.content, x, y, 150, height, "", KIT_PANEL, KIT_PAPER, teach, (void *)(uintptr_t)slot);
+    app_icon_create(button, targets[slot], 9, (height - 16) / 2, 1);
+    lv_point_t size;
+    lv_text_get_size(&size, name, KIT_BODY, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    kit_fitted(button, 33, ready ? 4 : 8, 110, name, size.x <= 110 ? KIT_BODY : KIT_SMALL, KIT_PAPER);
+    kit_fitted(button, 33, ready ? 24 : 29, 110, set ? tr("Edit phrase") : tr("Teach phrase"),
+               KIT_SMALL, set ? KIT_SKY : KIT_MUTED);
 }
 
 static void draw(void)
@@ -251,25 +301,37 @@ static void draw(void)
     kit_begin(ui.content, KIT_FRESH);
     ui.status = ui.hold = NULL;
     switch (ui.page) {
-    case MAIN:
-        ui.status = kit_fitted(ui.content, 8, 5, 304,
-                               tr(ui.message ? ui.message : trained() ? N_("Say a taught phrase") : N_("Choose an app to teach a phrase")),
-                               KIT_SMALL, KIT_SKY);
-        ui.hold = hold(28);
-        kit_enable(ui.hold, trained());
-        for (unsigned i = 0; i < VOICE_SHORTCUT_ACTIONS; ++i) option(i);
-        kit_fitted(ui.content, 8, 179, 304, tr("Offline. Only phrase features are saved."), KIT_SMALL, KIT_MUTED);
+    case MAIN: {
+        bool ready = trained();
+        if (ready) {
+            ui.status = kit_fitted(ui.content, 8, 4, 304, tr(ui.message ? ui.message : N_("Say a taught phrase")),
+                                   KIT_SMALL, KIT_SKY);
+            hold(22);
+        } else {
+            kit_fitted(ui.content, 8, 6, 304, tr("Teach a shortcut"), KIT_BODY, KIT_SKY);
+            kit_fitted(ui.content, 8, 32, 304, tr(ui.message ? ui.message : N_("Pick an app. Say a phrase 3 times.")),
+                       KIT_SMALL, KIT_PAPER);
+        }
+        for (unsigned i = 0; i < VOICE_SHORTCUT_ACTIONS; ++i) option(i, ready);
+        kit_fitted(ui.content, 8, 183, 304, tr("Works offline"), KIT_SMALL, KIT_MUTED);
         break;
+    }
     case TEACH: {
         char progress[48];
         snprintf(progress, sizeof(progress), tr("Example %u of 3"), ui.examples + 1);
-        kit_fitted(ui.content, 8, 4, 304, library_name(targets[ui.slot]), KIT_TITLE, KIT_PAPER);
-        kit_fitted(ui.content, 8, 32, 304, progress, KIT_SMALL, KIT_MUTED);
-        ui.status = kit_fitted(ui.content, 8, 50, 304, tr(ui.message), KIT_SMALL, KIT_SKY);
-        ui.hold = hold(74);
-        kit_button(ui.content, 8, 144, 139, 42, tr("Cancel"), KIT_PANEL, KIT_PAPER, cancel, NULL);
+        app_icon_create(ui.content, targets[ui.slot], 8, 9, 1);
+        kit_fitted(ui.content, 33, 4, 279, library_name(targets[ui.slot]), KIT_TITLE, KIT_PAPER);
+        kit_fitted(ui.content, 8, 34, 240, progress, KIT_BODY, KIT_SKY);
+        for (unsigned i = 0; i < VOICE_SHORTCUT_EXAMPLES; ++i)
+            kit_box(ui.content, 245 + (int)i * 22, 42, 16, 4,
+                    i < ui.examples ? KIT_SKY : i == ui.examples ? KIT_ROYAL : KIT_PANEL);
+        kit_fitted(ui.content, 8, 57, 304, tr(prompts[ui.slot]), KIT_SMALL, KIT_PAPER);
+        ui.status = kit_fitted(ui.content, 8, 73, 304,
+                               tr(ui.message ? ui.message : N_("Say the same words each time.")), KIT_SMALL, KIT_SKY);
+        hold(91);
+        kit_button(ui.content, 8, 161, 139, 36, tr("Cancel"), KIT_PANEL, KIT_PAPER, cancel, NULL);
         if (ui.work->profiles[ui.slot].limit)
-            kit_button(ui.content, 154, 144, 158, 42, tr("Forget phrase"), KIT_PANEL, KIT_PAPER, ask_forget, NULL);
+            kit_button(ui.content, 154, 161, 158, 36, tr("Forget phrase"), KIT_PANEL, KIT_PAPER, ask_forget, NULL);
         break;
     }
     case PROPOSAL:

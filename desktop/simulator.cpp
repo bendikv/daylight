@@ -862,7 +862,8 @@ void all_programs(const std::filesystem::path &directory)
     std::printf("Launched %u programs in %zu categories through the touch Library.\n",count,groups.size());
 }
 
-void hold_voice(int phrase, unsigned milliseconds = 980, bool slide_off = false)
+void hold_voice(int phrase, unsigned milliseconds = 980, bool slide_off = false, int drift = 0,
+                const std::filesystem::path &listening = {})
 {
     voice_prompt_sim_phrase(phrase);
     auto *label = wait_label("Hold to talk");
@@ -870,7 +871,21 @@ void hold_voice(int phrase, unsigned milliseconds = 980, bool slide_off = false)
     lv_obj_get_coords(label, &area);
     int x = (area.x1 + area.x2) / 2, y = (area.y1 + area.y2) / 2;
     touch(x, y, true);
-    for (unsigned elapsed = 0; elapsed < milliseconds; elapsed += 20) step(20);
+    for (unsigned elapsed = 0; elapsed < milliseconds; elapsed += 20) {
+        if (elapsed == 120) {
+            if (!listening.empty()) {
+                expect_text("Listening");
+                expect_text("Say the same words each time.");
+                expect(!has_text(lv_screen_active(), "Hold canceled"), "Retry clears the previous capture error");
+                save_png(listening);
+            }
+            if (drift) {
+                x += drift;
+                touch(x, y, true);
+            }
+        }
+        step(20);
+    }
     if (slide_off) {
         y -= 30;
         touch(x, y, true);
@@ -883,21 +898,29 @@ void hold_voice(int phrase, unsigned milliseconds = 980, bool slide_off = false)
 void test_voice_shortcuts(const std::filesystem::path &directory)
 {
     from_home(VOICE_SHORTCUT_APP_ID);
-    expect_text("Choose an app to teach a phrase");
+    expect_text("Teach a shortcut");
+    expect_text("Pick an app. Say a phrase 3 times.");
+    expect(!has_text(lv_screen_active(), "Hold to talk"), "First use starts with choosing an app");
+    save_png(directory / "voice-first-use.png");
     tap_label("Focus Timer");
+    expect_text("Example 1 of 3");
+    expect_text("Try 'focus now'");
+    save_png(directory / "voice-teach.png");
+    tap_label("Hold to talk");
+    expect_text("Keep holding while you speak.");
     expect_text("Example 1 of 3");
     hold_voice(-1);
     expect_text("No clear phrase. Try again.");
     hold_voice(0, 780, true);
     expect_text("Hold canceled");
     expect_text("Example 1 of 3");
-    hold_voice(0);
+    hold_voice(0, 980, false, 18, directory / "voice-listening.png");
     expect_text("Example 2 of 3");
     hold_voice(0);
     expect_text("Example 3 of 3");
     hold_voice(0);
     expect_text("Phrase saved");
-    expect_text("Phrase taught");
+    expect_text("Edit phrase");
     save_png(directory / "voice-shortcuts.png");
     tap_label("Daily Alarm");
     hold_voice(0);
@@ -908,7 +931,7 @@ void test_voice_shortcuts(const std::filesystem::path &directory)
     tap_label("Cancel");
     leave_program(VOICE_SHORTCUT_APP_ID);
     from_home(VOICE_SHORTCUT_APP_ID);
-    expect_text("Phrase taught");
+    expect_text("Edit phrase");
     hold_voice(4);
     expect_text("No shortcut matched");
     voice_prompt_sim_alarm(true);
