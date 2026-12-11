@@ -17,7 +17,7 @@
 #include "esp_heap_caps.h"
 #endif
 
-enum { CHECK_MS = 40, TAP_MS = 150, PROPOSAL_MS = 12000 };
+enum { CHECK_MS = 40, TAP_MS = 150, PROPOSAL_MS = 12000, BEZEL_BADGE_SIZE = 156, BEZEL_WAVE_MS = 1440 };
 typedef enum { MAIN, TEACH, FORGET, PROPOSAL } page_t;
 typedef enum { TALK_READY, TALK_STARTING, TALK_LISTENING, TALK_RELEASE, TALK_CHECKING } talk_state_t;
 static const uint8_t targets[VOICE_SHORTCUT_ACTIONS] = {13, 12, 31, 51};
@@ -51,6 +51,7 @@ static struct {
     void (*launch)(uint8_t);
     uint32_t started, context;
     talk_state_t talk;
+    int16_t wave;
     bool held;
 } bezel;
 
@@ -139,6 +140,35 @@ void voice_shortcut_interrupt(void)
     if (ui.work && (ui.page != MAIN || ui.pending)) go_main(NULL);
 }
 
+static void draw_disc(lv_layer_t *layer, const lv_draw_rect_dsc_t *fill, int x, int y, int radius)
+{
+    lv_area_t disc = {x - radius, y - radius, x + radius - 1, y + radius - 1};
+    lv_draw_rect(layer, fill, &disc);
+}
+
+static void draw_bezel_badge(lv_event_t *event)
+{
+    lv_obj_t *object = lv_event_get_current_target(event);
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_area_t bounds;
+    lv_obj_get_coords(object, &bounds);
+    int centre_x = bounds.x1 + BEZEL_BADGE_SIZE / 2;
+    int centre_y = bounds.y1 + BEZEL_BADGE_SIZE / 2;
+    lv_draw_rect_dsc_t fill;
+    lv_draw_rect_dsc_init(&fill);
+    fill.bg_color = lv_color_hex(KIT_ROYAL);
+    fill.radius = LV_RADIUS_CIRCLE;
+    draw_disc(layer, &fill, centre_x, centre_y, 63);
+    /* Overlap the discs around the edge so the two waves move one solid shape. */
+    for (int angle = 0; angle < 360; angle += 18) {
+        int ripple = 5 * lv_trigo_sin(3 * angle + bezel.wave) + 2 * lv_trigo_sin(2 * angle - bezel.wave);
+        int orbit = 51 + ripple / LV_TRIGO_SIN_MAX;
+        int x = centre_x + orbit * lv_trigo_cos(angle) / LV_TRIGO_SIN_MAX;
+        int y = centre_y + orbit * lv_trigo_sin(angle) / LV_TRIGO_SIN_MAX;
+        draw_disc(layer, &fill, x, y, 19);
+    }
+}
+
 static void bezel_state(talk_state_t state)
 {
     if (bezel.talk == state) return;
@@ -146,10 +176,7 @@ static void bezel_state(talk_state_t state)
         N_("Hold to talk"), N_("Opening microphone..."), N_("Listening"), N_("Release to finish"), N_("Checking phrase...")
     };
     bezel.talk = state;
-    bool listening = state == TALK_LISTENING;
-    lv_obj_set_style_border_color(bezel.circle, lv_color_hex(listening ? KIT_SKY : KIT_ROYAL), 0);
-    lv_obj_set_style_text_font(bezel.status, listening ? KIT_BODY : KIT_SMALL, 0);
-    lv_obj_set_style_text_color(bezel.status, lv_color_hex(listening ? KIT_PAPER : KIT_SKY), 0);
+    lv_obj_set_style_text_font(bezel.status, state == TALK_LISTENING ? KIT_BODY : KIT_SMALL, 0);
     lv_label_set_text(bezel.status, tr(labels[state]));
 }
 
@@ -172,8 +199,13 @@ static void check_bezel(lv_timer_t *timer)
         return;
     }
     if (bezel.held) {
-        if (lv_tick_elaps(bezel.started) >= VOICE_SHORTCUT_FRAMES * 20) bezel_state(TALK_RELEASE);
-        else if (voice_capture_listening()) bezel_state(TALK_LISTENING);
+        uint32_t elapsed = lv_tick_elaps(bezel.started);
+        if (elapsed >= VOICE_SHORTCUT_FRAMES * 20) bezel_state(TALK_RELEASE);
+        else if (voice_capture_listening()) {
+            bezel_state(TALK_LISTENING);
+            bezel.wave = (int16_t)(elapsed % BEZEL_WAVE_MS * 360 / BEZEL_WAVE_MS);
+            lv_obj_invalidate(bezel.circle);
+        }
         return;
     }
     voice_capture_result_t result = voice_capture_take(&bezel.work->probe);
@@ -219,13 +251,12 @@ void voice_shortcut_bezel_begin(void (*launch)(uint8_t))
     }
     bezel.overlay = kit_box(lv_layer_top(), 0, 0, 320, 240, KIT_CLEAR);
     lv_obj_add_flag(bezel.overlay, LV_OBJ_FLAG_CLICKABLE);
-    bezel.circle = kit_box(bezel.overlay, 89, 49, 142, 142, KIT_PANEL);
-    lv_obj_set_style_radius(bezel.circle, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(bezel.circle, 3, 0);
-    lv_obj_t *heading = kit_fitted(bezel.circle, 7, 27, 128, tr("Hold to talk"), KIT_SMALL, KIT_PAPER);
+    bezel.circle = kit_box(bezel.overlay, 82, 42, BEZEL_BADGE_SIZE, BEZEL_BADGE_SIZE, KIT_CLEAR);
+    lv_obj_add_event_cb(bezel.circle, draw_bezel_badge, LV_EVENT_DRAW_MAIN, NULL);
+    lv_obj_t *heading = kit_fitted(bezel.circle, 14, 33, 128, tr("Hold to talk"), KIT_SMALL, KIT_PAPER);
     lv_obj_set_style_text_align(heading, LV_TEXT_ALIGN_CENTER, 0);
-    app_icon_create(bezel.circle, VOICE_SHORTCUT_APP_ID, 55, 46, 2);
-    bezel.status = kit_fitted(bezel.circle, 7, 87, 128, "", KIT_BODY, KIT_PAPER);
+    app_icon_create(bezel.circle, VOICE_SHORTCUT_APP_ID, 62, 52, 2);
+    bezel.status = kit_fitted(bezel.circle, 14, 93, 128, "", KIT_BODY, KIT_PAPER);
     lv_obj_set_style_text_align(bezel.status, LV_TEXT_ALIGN_CENTER, 0);
     bezel_state(TALK_STARTING);
 }

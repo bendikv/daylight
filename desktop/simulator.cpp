@@ -924,6 +924,27 @@ void hold_voice(int phrase, unsigned milliseconds = 980, bool slide_off = false,
     for (int i = 0; i < 5; ++i) step(40);
 }
 
+void expect_voice_badge_motion(const std::vector<uint16_t> &first)
+{
+    unsigned changed = 0;
+    // Calculator is stationary below its system header. The title, icon and
+    // listening label sit inside the wavy rim and should stay legible.
+    for (int y = 40; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            size_t index = y * width + x;
+            if (pixels[index] == first[index]) continue;
+            int dx = x - width / 2;
+            int dy = y - height / 2;
+            int radius_squared = dx * dx + dy * dy;
+            expect(radius_squared >= 54 * 54 && radius_squared <= 88 * 88,
+                   "Only the edge of the listening badge moves above Calculator");
+            ++changed;
+        }
+    }
+    expect(changed >= 24, "The listening badge visibly changes shape during one hold");
+    expect_pixel(width / 2 - 35, height / 2, KIT_ROYAL, "The moving badge has a solid royal-blue face");
+}
+
 void test_voice_bezel(const std::filesystem::path &directory)
 {
     from_home(41);
@@ -939,6 +960,7 @@ void test_voice_bezel(const std::filesystem::path &directory)
         if (outcome == Outcome::wake) ui_touch_set_asleep(1);
         touch(160, 264, true);
         bool saw_title = false, saw_listening = false;
+        std::vector<uint16_t> first_frame;
         for (unsigned elapsed = 20; elapsed <= 1800; elapsed += 20) {
             step(20);
             bool title = has_text(lv_layer_top(), "Hold to talk");
@@ -951,6 +973,12 @@ void test_voice_bezel(const std::filesystem::path &directory)
             if (outcome == Outcome::match && elapsed == 1400) {
                 expect(listening, "Listening appears above the calculator");
                 save_png(directory / "voice-bezel-listening.png");
+                first_frame.assign(pixels.begin(), pixels.end());
+            }
+            if (outcome == Outcome::match && elapsed == 1640) {
+                expect(listening, "The second animation frame belongs to the same active capture");
+                save_png(directory / "voice-bezel-listening-wave.png");
+                expect_voice_badge_motion(first_frame);
             }
         }
         if (outcome == Outcome::wake) {
