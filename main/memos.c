@@ -1121,16 +1121,20 @@ static FILE *card_capture_open(card_capture_t *capture, int *number)
         capture->result = archive == MEMO_ARCHIVE_OCCUPIED ? N_("SD folder DAYMEMOS is already in use") : N_("Cannot open SD note folder");
         return NULL;
     }
-    uint64_t total, free_bytes;
-    if (esp_vfs_fat_info(SD_CARD_ROOT, &total, &free_bytes) != ESP_OK) {
-        capture->result = N_("Cannot check free space");
-        return NULL;
+    uint32_t limit = MEMO_CARD_BYTES;
+    uint64_t free_bytes;
+    /* A cold FatFs free-space scan can block audio servicing. If the count
+       is unknown, keep the normal time limit and let write errors stop the
+       capture, leaving the synced data available for recovery. */
+    if (sd_card_cached_free_bytes(&free_bytes)) {
+        if (free_bytes < RESERVED_BYTES + CAPTURE_BYTES) {
+            capture->result = N_("Storage full");
+            return NULL;
+        }
+        uint64_t available = free_bytes - RESERVED_BYTES;
+        if (available < limit) limit = (uint32_t)available;
     }
-    if (free_bytes < RESERVED_BYTES + CAPTURE_BYTES) {
-        capture->result = N_("Storage full");
-        return NULL;
-    }
-    uint32_t limit = free_bytes - RESERVED_BYTES < MEMO_CARD_BYTES ? free_bytes - RESERVED_BYTES : MEMO_CARD_BYTES;
+    if (stopped()) return NULL;
     FILE *file = memo_archive_begin(CARD_NOTE_DIR, capture->floor, number);
     if (file && sync_stream(file)) {
         capture->limit = limit - limit % CAPTURE_BYTES;

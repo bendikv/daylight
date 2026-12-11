@@ -302,6 +302,17 @@ bool sd_card_acquire(uint32_t generation, uint32_t timeout_ms)
 }
 void sd_card_release(void) { xSemaphoreGive(volume_lock); }
 
+bool sd_card_cached_free_bytes(uint64_t *bytes)
+{
+    if (!bytes || !fs || !fs->fs_type || fs->n_fatent < 2 || !fs->csize || !card.csd.sector_size)
+        return false;
+    /* FatFs uses an out-of-range count when FSInfo has no usable count or
+       the allocation table has yet to be scanned. Zero is a known full card. */
+    if (fs->free_clst > fs->n_fatent - 2) return false;
+    *bytes = (uint64_t)fs->free_clst * fs->csize * card.csd.sector_size;
+    return true;
+}
+
 esp_err_t sd_card_eject(uint32_t generation)
 {
     if (!volume_lock || xSemaphoreTake(volume_lock, 0) != pdTRUE) return ESP_ERR_INVALID_STATE;

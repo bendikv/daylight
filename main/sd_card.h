@@ -22,6 +22,9 @@ esp_err_t sd_card_selftest(uint32_t generation);
 esp_err_t sd_card_check_rate(uint32_t generation, char *message, size_t capacity);
 bool sd_card_acquire(uint32_t generation, uint32_t timeout_ms);
 void sd_card_release(void);
+/* Under an acquired SD volume lease. False means the count is unknown.
+   Reading the cached count never starts card I/O. */
+bool sd_card_cached_free_bytes(uint64_t *bytes);
 // Capture under the volume lock to validate cached directory metadata.
 uint32_t sd_card_write_revision(void);
 
