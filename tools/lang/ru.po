@@ -5873,10 +5873,6 @@ msgid "No clear phrase. Try again."
 msgstr "Фраза неразборчива. Повторите."
 
 #: main/voice_shortcut_app.c
-msgid "Use a shorter phrase"
-msgstr "Выберите фразу покороче"
-
-#: main/voice_shortcut_app.c
 msgid "Repeat the same phrase"
 msgstr "Повторите ту же фразу"
 
@@ -5905,6 +5901,14 @@ msgid "Microphone busy. Try again."
 msgstr "Микрофон занят. Повторите."
 
 #: main/voice_shortcut_app.c
+msgid "Say a taught phrase"
+msgstr "Скажите сохранённую фразу"
+
+#: main/voice_shortcut_app.c
+msgid "Say the same words each time."
+msgstr "Говорите одни и те же слова."
+
+#: main/voice_shortcut_app.c
 msgid "Keep holding while you speak."
 msgstr "Удерживайте кнопку, пока говорите."
 
@@ -5925,10 +5929,6 @@ msgid "Teach phrase"
 msgstr "Обучить фразе"
 
 #: main/voice_shortcut_app.c
-msgid "Say a taught phrase"
-msgstr "Скажите сохранённую фразу"
-
-#: main/voice_shortcut_app.c
 msgid "Teach a shortcut"
 msgstr "Обучите команду"
 
@@ -5943,10 +5943,6 @@ msgstr "Работает без интернета"
 #: main/voice_shortcut_app.c
 msgid "Example %u of 3"
 msgstr "Пример %u из 3"
-
-#: main/voice_shortcut_app.c
-msgid "Say the same words each time."
-msgstr "Говорите одни и те же слова."
 
 #: main/voice_shortcut_app.c
 msgid "Forget phrase"

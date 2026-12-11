@@ -109,6 +109,32 @@ bool voice_shortcut_feed(voice_shortcut_clip_t *clip, const int16_t pcm[VOICE_SH
     return true;
 }
 
+static void fit_profile(voice_shortcut_clip_t *clip, unsigned first, unsigned last)
+{
+    unsigned span = last - first + 1;
+    if (span <= VOICE_PROFILE_MAX_FRAMES) {
+        memmove(clip->frames, clip->frames + first, span * sizeof(clip->frames[0]));
+        clip->count = (uint8_t)span;
+        return;
+    }
+    /* Pool adjacent feature frames across the trimmed span. Bins contain
+       at most two source frames, and we consume them before overwriting. */
+    _Static_assert(VOICE_SHORTCUT_FRAMES <= 2 * VOICE_PROFILE_MAX_FRAMES, "Use wider pooling bins for longer captures");
+    for (unsigned i = 0; i < VOICE_PROFILE_MAX_FRAMES; ++i) {
+        unsigned start = first + i * span / VOICE_PROFILE_MAX_FRAMES;
+        unsigned end = first + (i + 1) * span / VOICE_PROFILE_MAX_FRAMES;
+        voice_shortcut_frame_t frame = clip->frames[start];
+        if (end - start == 2) {
+            const voice_shortcut_frame_t *next = &clip->frames[start + 1];
+            for (unsigned j = 0; j < VOICE_SHORTCUT_COEFFICIENTS; ++j)
+                frame.cepstrum[j] = (int8_t)(((int)frame.cepstrum[j] + next->cepstrum[j]) / 2);
+            frame.level = (uint16_t)(((unsigned)frame.level + next->level) / 2);
+        }
+        clip->frames[i] = frame;
+    }
+    clip->count = VOICE_PROFILE_MAX_FRAMES;
+}
+
 bool voice_shortcut_finish(voice_shortcut_clip_t *clip)
 {
     if (clip->ended) return clip->count >= MIN_FRAMES;
@@ -136,8 +162,7 @@ bool voice_shortcut_finish(voice_shortcut_clip_t *clip)
         clip->count = 0;
         return false;
     }
-    clip->count = (uint8_t)(last - first + 1);
-    memmove(clip->frames, clip->frames + first, clip->count * sizeof(clip->frames[0]));
+    fit_profile(clip, first, last);
     for (unsigned i = 0; i < clip->count; ++i) {
         unsigned level = clip->frames[i].level;
         clip->frames[i].level = (uint16_t)((level > peak ? peak : level) * 63 / peak);

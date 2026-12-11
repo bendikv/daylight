@@ -37,14 +37,20 @@ uint32_t memos_prompt_context(void) { return prompt_context; }
 static void sample(lv_timer_t *timer)
 {
     (void)timer;
-    static const int pitches[][3] = {
-        {320, 610, 1400}, {1000, 400, 320}, {420, 2300, 900}, {3700, 2200, 500}, {2600, 1200, 3600}
+    static const struct {
+        unsigned frames_per_tone;
+        int pitches[3];
+    } phrases[] = {
+        {10, {320, 610, 1400}}, {10, {1000, 400, 320}}, {10, {420, 2300, 900}},
+        {10, {3700, 2200, 500}}, {10, {2600, 1200, 3600}}, {30, {920, 2600, 480}}
     };
     int16_t pcm[VOICE_SHORTCUT_BLOCK] = {0};
-    if (active >= 0 && active < (int)(sizeof(pitches) / sizeof(pitches[0])) && frames >= 4 && frames < 34) {
-        unsigned segment = (frames - 4) / 10;
+    unsigned duration = active >= 0 && active < (int)(sizeof(phrases) / sizeof(phrases[0]))
+                        ? phrases[active].frames_per_tone : 0;
+    if (frames >= 4 && frames - 4 < 3 * duration) {
+        unsigned segment = (frames - 4) / duration;
         for (unsigned i = 0; i < VOICE_SHORTCUT_BLOCK; ++i) {
-            phase += 6.283185307179586 * pitches[active][segment] / 22050.0;
+            phase += 6.283185307179586 * phrases[active].pitches[segment] / 22050.0;
             pcm[i] = (int16_t)(3000.0 * (0.75 * sin(phase) + 0.25 * sin(2.0 * phase)));
         }
     }

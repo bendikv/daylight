@@ -62,10 +62,27 @@ static void compare_all_shortcuts(void)
     assert(voice_shortcut_conflicts(&pending, profiles, 2));
 }
 
+static void profile_length_boundaries(void)
+{
+    const unsigned spans[] = {VOICE_PROFILE_MAX_FRAMES, VOICE_PROFILE_MAX_FRAMES + 1, VOICE_SHORTCUT_FRAMES};
+    int16_t pcm[VOICE_SHORTCUT_BLOCK];
+    for (unsigned i = 0; i < VOICE_SHORTCUT_BLOCK; ++i)
+        pcm[i] = (int16_t)(3000 * sin(i * 6.2831853 * 370 / 22050));
+    for (size_t i = 0; i < sizeof(spans) / sizeof(spans[0]); ++i) {
+        voice_shortcut_clip_t clip = {0};
+        for (unsigned j = 0; j < spans[i]; ++j) assert(voice_shortcut_feed(&clip, pcm));
+        assert(voice_shortcut_finish(&clip));
+        assert(clip.count == VOICE_PROFILE_MAX_FRAMES);
+        assert(clip.frames[clip.count - 1].level == 63);
+        assert(clip.frames[clip.count].level == 0);
+    }
+}
+
 int main(void)
 {
     preserve_taught_examples();
     compare_all_shortcuts();
+    profile_length_boundaries();
     voice_shortcut_clip_t clip = {0};
     int16_t pcm[VOICE_SHORTCUT_BLOCK] = {0};
     for (unsigned j = 0; j < 50; ++j) assert(voice_shortcut_feed(&clip, pcm));
@@ -102,7 +119,18 @@ int main(void)
     assert(pattern(&clip, distant, 10, 7, 4000));
     assert(voice_shortcut_match(profiles, 2, &clip, NULL, NULL) == -1);
 
+    for (unsigned i = 0; i < 3; ++i) {
+        assert(pattern(&items[i], sequence1, 30 + i, 3, 3000));
+        assert(items[i].count == VOICE_PROFILE_MAX_FRAMES);
+    }
+    assert(voice_shortcut_enroll(&profiles[0], items));
+    assert(pattern(&clip, sequence1, 27, 4, 3400));
+    assert(voice_shortcut_match(profiles, 1, &clip, NULL, NULL) == 0);
+    assert(pattern(&clip, distant, 28, 4, 3400));
+    assert(voice_shortcut_match(profiles, 1, &clip, NULL, NULL) == -1);
+
     for (unsigned i = 0; i < 3; ++i) assert(pattern(&items[i],sequence1,8+i,7+i,3600 + i*200));
+    assert(voice_shortcut_enroll(&profiles[0], items));
     assert(voice_shortcut_enroll(&profiles[1], items));
     assert(voice_shortcut_conflicts(&profiles[0], profiles, 0));
     assert(voice_shortcut_conflicts(&profiles[1], profiles, 1));

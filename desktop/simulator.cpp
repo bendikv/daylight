@@ -929,8 +929,26 @@ void test_voice_shortcuts(const std::filesystem::path &directory)
     expect_text("Too similar. Try a different phrase.");
     expect_text("Example 1 of 3");
     tap_label("Cancel");
+    tap_label("Daily Alarm");
+    // Fixture 5 supplies 90 voiced frames, between the old 68-frame ceiling and 112.
+    auto hold_long_phrase = [] { hold_voice(5, 2120); };
+    hold_long_phrase();
+    expect_text("Example 2 of 3");
+    hold_long_phrase();
+    expect_text("Example 3 of 3");
+    hold_long_phrase();
+    expect_text("Phrase saved");
     leave_program(VOICE_SHORTCUT_APP_ID);
     from_home(VOICE_SHORTCUT_APP_ID);
+    hold_long_phrase();
+    expect_text("Heard a shortcut");
+    expect_text("Daily Alarm");
+    expect_text("Open app");
+    tap_label("Cancel");
+    tap_label("Daily Alarm");
+    tap_label("Forget phrase");
+    tap_label("Forget phrase");
+    expect_text("Phrase forgotten");
     expect_text("Edit phrase");
     hold_voice(4);
     expect_text("No shortcut matched");

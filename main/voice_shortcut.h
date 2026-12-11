@@ -7,6 +7,7 @@
 enum {
     VOICE_SHORTCUT_BLOCK = 441, /* 20 ms at 22,050 Hz. */
     VOICE_SHORTCUT_FRAMES = 112,
+    VOICE_PROFILE_MAX_FRAMES = 68,
     VOICE_SHORTCUT_COEFFICIENTS = 8,
     VOICE_SHORTCUT_EXAMPLES = 3,
     VOICE_SHORTCUT_ACTIONS = 4,
@@ -29,7 +30,8 @@ typedef struct {
 } voice_shortcut_profile_t;
 
 /* The caller owns microphone activation. Feed fixed PCM blocks only during a
-   deliberate recording session, then finish to trim silence and reject noise. */
+   deliberate recording session, then finish to trim silence, reject noise,
+   and fit the result into the stored profile's frame budget. */
 bool voice_shortcut_feed(voice_shortcut_clip_t *clip, const int16_t pcm[VOICE_SHORTCUT_BLOCK]);
 bool voice_shortcut_finish(voice_shortcut_clip_t *clip);
 /* Leaves an existing profile intact if the examples are inconsistent. */

@@ -143,11 +143,6 @@ static void check(lv_timer_t *timer)
     talk_state(TALK_READY);
     if (result == VOICE_CAPTURE_EMPTY) { status(N_("No clear phrase. Try again.")); return; }
     if (ui.page == TEACH) {
-        if (ui.work->probe.count > VOICE_PROFILE_MAX_FRAMES) {
-            memset(&ui.work->probe, 0, sizeof(ui.work->probe));
-            status(N_("Use a shorter phrase"));
-            return;
-        }
         ui.work->draft.examples[ui.examples++] = ui.work->probe;
         memset(&ui.work->probe, 0, sizeof(ui.work->probe));
         if (ui.examples < VOICE_SHORTCUT_EXAMPLES) {

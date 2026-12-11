@@ -1442,7 +1442,6 @@ const lang_line_t lang_ru_lines[] = {
     {"Use a filename only", "Только имя файла"},
     {"Use a short name", "Название покороче"},
     {"Use a short name without / or special characters", "Короткое имя без / и особых знаков"},
-    {"Use a shorter phrase", "Выберите фразу покороче"},
     {"Use a valid date as YYYY-MM-DD", "Дата в виде ГГГГ-ММ-ДД"},
     {"Use a wall charger or battery", "Подключите зарядку или аккумулятор"},
     {"Use an amount such as 12.50", "Сумма в виде 12.50"},
