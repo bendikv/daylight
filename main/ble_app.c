@@ -21,6 +21,7 @@ enum {
     BACK = 128,
     POWER,
     WIFI_OFF,
+    WIFI_PAIRED,
     SCAN,
     STOP_SCAN,
     SHOW,
@@ -52,7 +53,7 @@ static struct {
     char value_uuid[37], service_uuid[37];
     dl_ble_addr_t bond, named;
     char peer_name[32], feedback[64], draft[BLE_VALUE_MAX + 1];
-    bool sending, confirming;
+    bool sending, confirming, opening_paired;
 } ui;
 /* Keep the two screen snapshots in PSRAM while the app is open. */
 static dl_ble_view_t *screen_views, *shown, *arriving;
@@ -202,12 +203,18 @@ static const dl_ble_chr_t *selected_value(void)
 static void menu(void)
 {
     const dl_ble_view_t *v = shown;
-    bool wifi = v->state == DL_BLE_OFF && dl_radio_owner() == DL_RADIO_WIFI;
-    text(ui.parent, 9, 3, tr(dl_ble_state_name(v->state)), false, KIT_PAPER);
+    bool wifi = v->state == DL_BLE_OFF && (dl_radio_owner() & DL_RADIO_WIFI);
+    bool available = wifi && dl_radio_paired_available();
+    text(ui.parent, 9, 3, v->wifi_paired ? tr("Paired BLE + Wi-Fi") : tr(dl_ble_state_name(v->state)), false, KIT_PAPER);
+    if (v->state == DL_BLE_FAULT) {
+        fitted(ui.parent, 9, 27, 300, tr("Restart Daylight to use Bluetooth again."), true, KIT_MUTED);
+        return;
+    }
     fitted(ui.parent, 9, 24, 300,
            ui.feedback[0] ? tr(ui.feedback)
+           : v->notice[0] && strcmp(v->notice, N_("Bluetooth off")) ? tr(v->notice)
+           : available   ? tr("Read from a paired device")
            : wifi         ? tr("Wi-Fi is on / one radio at a time")
-           : v->notice[0] ? tr(v->notice)
                           : tr("Find devices or let a phone connect"),
            true, KIT_YELLOW);
     lv_obj_t *items = list(42);
@@ -231,15 +238,20 @@ static void menu(void)
         row(items, i++, tr("Show nearby devices"), SCAN, true);
         break;
     default:
-        if (wifi) row(items, i++, tr("Turn Wi-Fi off"), WIFI_OFF, true);
-        row(items, i++, tr("Find devices"), SCAN, !wifi);
+        if (v->wifi_paired) break;
+        if (wifi) {
+            if (available) row(items, i++, tr("Use paired BLE"), WIFI_PAIRED, true);
+            row(items, i++, tr("Turn Wi-Fi off"), WIFI_OFF, !available);
+            return;
+        }
+        row(items, i++, tr("Find devices"), SCAN, true);
         row(items, i++, v->state == DL_BLE_ADVERTISING ? tr("Phone link / visible") : tr("Let a phone connect"),
             v->state == DL_BLE_ADVERTISING ? OPEN_LINK : SHOW, false);
         break;
     }
     if (v->state != DL_BLE_OFF) {
         snprintf(line, sizeof(line), tr("Paired devices / %u"), v->bond_count);
-        row(items, i++, line, PAIRED_LIST, false);
+        row(items, i++, line, PAIRED_LIST, v->wifi_paired && v->state == DL_BLE_READY);
     }
     row(items, i++, v->state == DL_BLE_OFF ? tr("Turn Bluetooth on") : tr("Turn Bluetooth off"), POWER, false);
 }
@@ -294,8 +306,10 @@ static void device(void)
         button(ui.parent, 10, 112, 300, 40, tr("Cancel"), DROP, KIT_PANEL, false);
         return;
     }
-    button(ui.parent, 10, 44, 146, 30, v->bonded ? tr("Paired") : v->encrypted ? tr("Encrypted") : tr("Pair"), PAIR,
-           v->encrypted ? KIT_PANEL : KIT_ROYAL, false);
+    if (v->wifi_paired)
+        fitted(ui.parent, 10, 54, 146, tr("Encrypted / read-only"), true, KIT_MUTED);
+    else button(ui.parent, 10, 44, 146, 30, v->bonded ? tr("Paired") : v->encrypted ? tr("Encrypted") : tr("Pair"), PAIR,
+                v->encrypted ? KIT_PANEL : KIT_ROYAL, false);
     button(ui.parent, 164, 44, 146, 30, tr("Disconnect"), DROP, KIT_PANEL, false);
     services(list(80), 0);
 }
@@ -311,7 +325,9 @@ static void values(void)
     for (; i < v->chr_count; ++i) {
         char detail[48];
         uuid_label(v->chars[i].uuid, name, sizeof(name));
-        abilities(v->chars[i].properties, v->chars[i].subscribed, detail, sizeof(detail));
+        uint8_t properties = v->chars[i].properties;
+        if (v->wifi_paired) properties &= DL_BLE_READ;
+        abilities(properties, v->chars[i].subscribed, detail, sizeof(detail));
         entry(l, i, name, detail, SELECT_VALUE + i);
     }
     if (!i) text(l, 4, 10, v->busy ? tr("Reading this service...") : tr("Nothing to show in this service."), true, KIT_MUTED);
@@ -341,8 +357,8 @@ static void value_page(void)
     const char *labels[3];
     int ids[3], count = 0;
     if (chr->properties & DL_BLE_READ) { labels[count] = tr("Read"); ids[count++] = READ; }
-    if (chr->properties & (DL_BLE_WRITE | DL_BLE_WRITE_NR)) { labels[count] = tr("Write"); ids[count++] = WRITE; }
-    if (chr->properties & (DL_BLE_NOTIFY | DL_BLE_INDICATE)) {
+    if (!v->wifi_paired && (chr->properties & (DL_BLE_WRITE | DL_BLE_WRITE_NR))) { labels[count] = tr("Write"); ids[count++] = WRITE; }
+    if (!v->wifi_paired && (chr->properties & (DL_BLE_NOTIFY | DL_BLE_INDICATE))) {
         labels[count] = chr->subscribed ? tr("Live: on") : tr("Live: off");
         ids[count++] = LIVE;
     }
@@ -351,7 +367,9 @@ static void value_page(void)
         button(ui.parent, 10 + i * (width + 8), 104, width, 38, labels[i], ids[i], i ? KIT_PANEL : KIT_ROYAL, false);
     }
     abilities(chr->properties, chr->subscribed, line, sizeof(line));
-    fitted(ui.parent, 10, 152, 300, count ? line : tr("This value cannot be read or changed."), true, KIT_MUTED);
+    fitted(ui.parent, 10, 152, 300,
+           v->wifi_paired ? tr("Encrypted / read-only") : count ? line : tr("This value cannot be read or changed."),
+           true, KIT_MUTED);
     fitted(ui.parent, 10, 168, 300, ui.value_uuid, true, KIT_MUTED);
 }
 static void code_typed(const char *text, void *context);
@@ -399,8 +417,8 @@ static void paired(void)
         entry(l, i, name, linked ? tr("Connected now") : raw, SELECT_BOND + i);
     }
     text(l, 4, i * 45 + 6,
-         ui.feedback[0] ? tr(ui.feedback) : i ? tr("Pairings are kept until you forget them.")
-                                          : tr("Nothing paired yet. Connect, then choose Pair."),
+         ui.feedback[0] ? tr(ui.feedback) : v->wifi_paired ? tr("Wi-Fi stays connected")
+         : i ? tr("Pairings are kept until you forget them.") : tr("Nothing paired yet. Connect, then choose Pair."),
          true, KIT_YELLOW);
 }
 static void bond(void)
@@ -416,9 +434,11 @@ static void bond(void)
         button(ui.parent, 160, 104, 150, 40, tr("Forget"), REALLY_FORGET, KIT_ROYAL, false);
         return;
     }
-    fitted(ui.parent, 10, 62, 300, tr("Keys for this device are stored on the CoreS3."), true, KIT_PAPER);
-    button(ui.parent, 10, 104, 142, 40, tr("Connect"), CONNECT_BOND, KIT_ROYAL, false);
-    button(ui.parent, 160, 104, 150, 40, tr("Forget"), FORGET, KIT_PANEL, false);
+    fitted(ui.parent, 10, 62, 300,
+           shown->wifi_paired ? tr("Read values with Wi-Fi connected") : tr("Keys for this device are stored on the CoreS3."),
+           true, KIT_PAPER);
+    button(ui.parent, 10, 104, shown->wifi_paired ? 300 : 142, 40, tr("Connect"), CONNECT_BOND, KIT_ROYAL, false);
+    if (!shown->wifi_paired) button(ui.parent, 160, 104, 150, 40, tr("Forget"), FORGET, KIT_PANEL, false);
     status_line(160);
 }
 static void phone(void)
@@ -498,16 +518,32 @@ static bool same_listing(const dl_ble_view_t *a, const dl_ble_view_t *b)
 /* The Bluetooth service says when its state changed (events.h). */
 static void changed(unsigned which, void *user)
 {
-    (void)which;
     (void)user;
     if (!ui.parent || !shown) return;
     dl_ble_view_t *incoming = arriving;
     dl_ble_snapshot(incoming);
-    if (incoming->revision == shown->revision) return;
+    if (incoming->revision == shown->revision) {
+        if ((which & EVENT_WIFI) && ui.page == MENU) paint();
+        return;
+    }
     bool quiet = ui.page == NEARBY && incoming->state == DL_BLE_SCANNING && same_listing(shown, incoming);
     bool linked = incoming->state == DL_BLE_CONNECTED;
+    bool leaving_paired = shown->wifi_paired && !incoming->wifi_paired;
     arriving = shown;
     shown = incoming;
+    if (leaving_paired) {
+        ui.opening_paired = false;
+        route(MENU);
+        return;
+    }
+    if (ui.opening_paired) {
+        if (incoming->wifi_paired && incoming->state == DL_BLE_READY) {
+            ui.opening_paired = false;
+            route(PAIRED);
+            return;
+        }
+        if (incoming->state == DL_BLE_OFF || incoming->state == DL_BLE_FAULT) ui.opening_paired = false;
+    }
     if (incoming->pairing != DL_PAIR_NONE && ui.page != PAIRING) {
         ui.resume = ui.page == EDIT ? ui.edit_from : ui.page;
         route(PAIRING);
@@ -660,6 +696,9 @@ static void press(lv_event_t *e)
     case POWER:
         if (simple(v->state == DL_BLE_OFF ? DL_BT_ON : DL_BT_OFF)) route(MENU);
         break;
+    case WIFI_PAIRED:
+        ui.opening_paired = simple(DL_BT_PAIRED_WITH_WIFI);
+        break;
     case WIFI_OFF: {
         wf_request_t request = {.type = WF_DISABLE};
         note(wf_submit(&request) ? N_("Turning Wi-Fi off") : N_("Wi-Fi is busy / try again"));
@@ -772,7 +811,7 @@ void ble_app_open(lv_obj_t *parent)
                                                  : MENU;
     ui.resume = MENU;
     paint();
-    events_watch(EVENT_BLUETOOTH, changed, NULL);
+    events_watch(EVENT_BLUETOOTH | EVENT_WIFI, changed, NULL);
 }
 void ble_app_close(void)
 {

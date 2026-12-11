@@ -86,8 +86,8 @@ CONFIG_WAMR_INTERP_CLASSIC=y
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 
 # Bluetooth LE through NimBLE. The host keeps its buffers in PSRAM and the
-# stack is torn down completely when Bluetooth is off. Wi-Fi and Bluetooth are
-# never powered together, so the software coexistence layer is left out.
+# stack is torn down completely when Bluetooth is off. Software coexistence is
+# available to an explicitly selected paired reader on a Wi-Fi station.
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
@@ -98,7 +98,10 @@ CONFIG_BT_NIMBLE_NVS_PERSIST=y
 CONFIG_BT_NIMBLE_LOG_LEVEL_NONE=y
 CONFIG_BT_NIMBLE_SVC_GAP_DEVICE_NAME="Daylight"
 CONFIG_BT_CTRL_BLE_MAX_ACT=4
-CONFIG_ESP_COEX_SW_COEXIST_ENABLE=n
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_0=y
+CONFIG_BT_CTRL_PINNED_TO_CORE_1=y
+CONFIG_BT_NIMBLE_PINNED_TO_CORE_1=y
 
 # Bluetooth costs internal RAM even while it is off. These settings return
 # most of it: the controller runs from flash, and the parts of FreeRTOS and

@@ -12,7 +12,8 @@ typedef enum {
     WF_DHCP,
     WF_READY,
     WF_RETRY,
-    WF_AP
+    WF_AP,
+    WF_FAULT
 } wf_state_t;
 typedef enum { WF_OPEN, WF_WPA2, WF_WPA3, WF_UNSUPPORTED } wf_auth_t;
 typedef struct {

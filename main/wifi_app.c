@@ -142,7 +142,8 @@ static void menu(void)
     bool bluetooth = bluetooth_holds_radio();
     text(ui.parent, 9, 3, tr(wf_state_name(ui.view.state)), false, KIT_PAPER);
     text(ui.parent, 9, 24,
-         ui.feedback[0]      ? tr(ui.feedback)
+         ui.view.state == WF_FAULT ? tr(ui.view.notice)
+         : ui.feedback[0]           ? tr(ui.feedback)
          : bluetooth         ? tr("Bluetooth is on / one radio at a time")
          : ui.view.notice[0] ? tr(ui.view.notice)
          : ui.view.rejoin    ? tr("Rejoins this network after a restart")
@@ -150,6 +151,7 @@ static void menu(void)
          true, KIT_YELLOW);
     if (ui.done)
         button(ui.parent, 247, 0, 65, 30, tr("Done"), RETURN, KIT_ROYAL, true);
+    if (ui.view.state == WF_FAULT) return;
     lv_obj_t *items = list(42);
     int i = 0;
     if (bluetooth)
@@ -417,7 +419,8 @@ static void changed(unsigned which, void *user)
     wf_read(&incoming);
     if (ui.parent && incoming.revision != ui.view.revision) {
         ui.view = incoming;
-        if (ui.page == MENU || ui.page == NEARBY || ui.page == HOTSPOT || ui.page == SAVED)
+        if (incoming.state == WF_FAULT) route(MENU);
+        else if (ui.page == MENU || ui.page == NEARBY || ui.page == HOTSPOT || ui.page == SAVED)
             paint();
     }
     wf_wipe(&incoming, sizeof(incoming));

@@ -19,7 +19,7 @@ MODEL = "00002a24-0000-1000-8000-00805f9b34fb"
 FIRMWARE = "00002a26-0000-1000-8000-00805f9b34fb"
 
 
-async def check(name, timeout):
+async def check(name, timeout, expected_model=None):
     from bleak import BleakClient, BleakScanner
 
     def wanted(device, advertisement):
@@ -32,6 +32,10 @@ async def check(name, timeout):
     updates = asyncio.Queue()
     async with BleakClient(device, timeout=timeout) as client:
         offered = {service.uuid.lower() for service in client.services}
+        model = bytes(await client.read_gatt_char(MODEL)).decode("ascii", "replace")
+        if expected_model is not None and model != expected_model:
+            print(f"Unexpected model {model!r}; expected {expected_model!r}.")
+            return False
         before = bytes(await client.read_gatt_char(MESSAGE))
         await client.start_notify(MESSAGE, lambda _, data: updates.put_nowait(bytes(data)))
         sent = b"link " + os.urandom(3).hex().encode()
@@ -42,7 +46,6 @@ async def check(name, timeout):
             echoed = b""
         after = bytes(await client.read_gatt_char(MESSAGE))
         battery = bytes(await client.read_gatt_char(BATTERY))
-        model = bytes(await client.read_gatt_char(MODEL)).decode("ascii", "replace")
         firmware = bytes(await client.read_gatt_char(FIRMWARE)).decode("ascii", "replace")
         await client.stop_notify(MESSAGE)
     results = {
@@ -62,13 +65,14 @@ async def check(name, timeout):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--name", default="Daylight-", help="Start of the advertised name")
+    parser.add_argument("--expect-model", help="Require this exact model before exchanging messages")
     parser.add_argument("--timeout", type=float, default=15.0)
     args = parser.parse_args()
     try:
         import bleak  # noqa: F401
     except ImportError:
         sys.exit("Install bleak first: python3 -m pip install bleak")
-    sys.exit(0 if asyncio.run(check(args.name, args.timeout)) else 1)
+    sys.exit(0 if asyncio.run(check(args.name, args.timeout, args.expect_model)) else 1)
 
 
 if __name__ == "__main__":

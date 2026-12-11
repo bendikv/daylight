@@ -3,6 +3,7 @@
 #include "events.h"
 #include "wifi_app.h"
 #include "os_stage.h"
+#include "radio_coex.h"
 #if DAYLIGHT_STAGE >= 4
 #include "ble_service.h"
 #endif
@@ -13,7 +14,8 @@
 
 static const char *const names[] = {N_("Radio off"),     N_("Station idle"),      N_("Scanning"),
                                           N_("Joining"),       N_("Waiting for IP"),    N_("LAN ready"),
-                                          N_("Retry pending"), N_("Local access point")};
+                                          N_("Retry pending"), N_("Local access point"),
+                                          N_("Restart required")};
 const char *wf_state_name(wf_state_t state)
 {
     return (unsigned)state < sizeof(names) / sizeof(names[0]) ? names[state] : N_("Unknown");
@@ -173,6 +175,7 @@ static bool check_lease, servicing, pending, creating_worker, initialized, runni
 /* The saved network the device was on, to return to after a restart. */
 static struct { uint8_t wanted, auth; char ssid[33]; } wish;
 static TaskHandle_t worker;
+static dl_wifi_station_events_t station_events;
 static esp_netif_t *sta, *ap;
 static esp_event_handler_instance_t wifi_handler, ip_handler;
 static unsigned retries;
@@ -185,7 +188,7 @@ static int64_t now_ms(void)
 
 static void message(const char *s)
 {
-    snprintf(view.notice, sizeof(view.notice), "%s", s);
+    snprintf(view.notice, sizeof(view.notice), "%s", view.state == WF_FAULT ? N_("Restart to reset Wi-Fi") : s);
 }
 static void publish(void)
 {
@@ -214,45 +217,99 @@ void wf_glance(wf_state_t *state, int8_t *rssi)
     *rssi = published.connected.rssi;
     portEXIT_CRITICAL(&lock);
 }
+static uint32_t live_ip(esp_netif_t *iface)
+{
+    esp_netif_ip_info_t ip = {0};
+    return iface && esp_netif_is_netif_up(iface) && esp_netif_get_ip_info(iface, &ip) == ESP_OK ?
+               ip.ip.addr : 0;
+}
+
+static void station_reset(void)
+{
+#if DAYLIGHT_STAGE >= 4
+    dl_radio_station_lost();
+#endif
+    portENTER_CRITICAL(&lock);
+    dl_wifi_link(&station_events, false);
+    portEXIT_CRITICAL(&lock);
+}
+
 static void events(void *arg, esp_event_base_t base, int32_t id, void *payload)
 {
-    (void)arg;
-    (void)payload;
+    esp_netif_t *iface = arg;
+    if (!iface) return;
     uint32_t bit = 0;
     if (base == WIFI_EVENT) {
-        if (id == WIFI_EVENT_SCAN_DONE)
+        if (id == WIFI_EVENT_SCAN_DONE) {
             bit = EV_SCAN;
-        else if (id == WIFI_EVENT_STA_CONNECTED)
+        } else if (id == WIFI_EVENT_STA_CONNECTED) {
+            portENTER_CRITICAL(&lock);
+            dl_wifi_link(&station_events, true);
+            portEXIT_CRITICAL(&lock);
             bit = EV_LINK;
-        else if (id == WIFI_EVENT_STA_DISCONNECTED)
+        } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
+            station_reset();
             bit = EV_LOSS;
-    } else if (id == IP_EVENT_STA_GOT_IP)
-        bit = EV_IP;
-    else if (id == IP_EVENT_STA_LOST_IP)
-        bit = EV_ADDR_LOST;
-    if (bit && worker)
-        xTaskNotify(worker, bit, eSetBits);
+        }
+    } else if (id == IP_EVENT_STA_GOT_IP || id == IP_EVENT_STA_LOST_IP) {
+        const ip_event_got_ip_t *event = payload;
+        if (!event || event->esp_netif != iface) return;
+        uint32_t address = live_ip(iface);
+        if (id == IP_EVENT_STA_GOT_IP) {
+            if (!address || address != event->ip_info.ip.addr) return;
+#if DAYLIGHT_STAGE >= 4
+            portENTER_CRITICAL(&lock);
+            uint32_t prior = station_events.address;
+            portEXIT_CRITICAL(&lock);
+            if (prior && prior != address) dl_radio_station_lost();
+            uint32_t epoch = dl_radio_station_epoch();
+#else
+            uint32_t epoch = 0;
+#endif
+            portENTER_CRITICAL(&lock);
+            dl_wifi_got_ip(&station_events, address, epoch);
+            portEXIT_CRITICAL(&lock);
+            bit = EV_IP;
+        } else {
+            if (address) return; // A delayed loss notice can follow a renewed lease.
+#if DAYLIGHT_STAGE >= 4
+            dl_radio_station_lost();
+#endif
+            portENTER_CRITICAL(&lock);
+            station_events.address = 0;
+            portEXIT_CRITICAL(&lock);
+            bit = EV_ADDR_LOST;
+        }
+    }
+    if (bit && worker) xTaskNotify(worker, bit, eSetBits);
 }
 static void clear_address(void)
 {
     view.ip[0] = view.gateway[0] = view.dns[0] = 0;
     memset(&view.connected, 0, sizeof(view.connected));
 }
-static void stop_radio(void)
+static bool stop_radio(void)
 {
+    if (view.state == WF_FAULT) return false;
+    station_reset();
     desired = waiting_scan = resuming = false;
     deadline = 0;
+    bool stopped = !running || esp_wifi_stop() == ESP_OK;
+    if (stopped) running = false;
+    if (!stopped || (driver_owned && esp_wifi_deinit() != ESP_OK)) {
+        view.state = WF_FAULT;
+        clear_address();
+        wf_wipe(&current, sizeof(current));
+        wf_wipe(view.ap_password, sizeof(view.ap_password));
+        message(N_("Restart to reset Wi-Fi"));
+        return false;
+    }
+    driver_owned = false;
     if (wifi_handler)
         esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_handler);
     if (ip_handler)
         esp_event_handler_instance_unregister(IP_EVENT, ESP_EVENT_ANY_ID, ip_handler);
     wifi_handler = ip_handler = NULL;
-    if (running)
-        esp_wifi_stop();
-    running = false;
-    if (driver_owned)
-        esp_wifi_deinit();
-    driver_owned = false;
     if (sta)
         esp_netif_destroy_default_wifi(sta);
     if (ap)
@@ -269,6 +326,7 @@ static void stop_radio(void)
 #if DAYLIGHT_STAGE >= 4
     dl_radio_release(DL_RADIO_WIFI);
 #endif
+    return true;
 }
 /* Bluetooth holds the radio while it is on; say so instead of a generic fault. */
 static const char *radio_fault(const char *otherwise)
@@ -281,7 +339,7 @@ static const char *radio_fault(const char *otherwise)
 }
 static esp_err_t start_radio(bool hotspot, bool phone_test)
 {
-    stop_radio();
+    if (!stop_radio()) return ESP_ERR_INVALID_STATE;
 #if DAYLIGHT_STAGE >= 4
     if (!dl_radio_claim(DL_RADIO_WIFI))
         return ESP_ERR_INVALID_STATE;
@@ -326,10 +384,10 @@ static esp_err_t start_radio(bool hotspot, bool phone_test)
     if (err == ESP_OK)
         err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
     if (err == ESP_OK)
-        err = esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, events, NULL,
+        err = esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, events, hotspot ? NULL : iface,
                                                   &wifi_handler);
     if (err == ESP_OK)
-        err = esp_event_handler_instance_register(IP_EVENT, ESP_EVENT_ANY_ID, events, NULL,
+        err = esp_event_handler_instance_register(IP_EVENT, ESP_EVENT_ANY_ID, events, hotspot ? NULL : iface,
                                                   &ip_handler);
     if (err == ESP_OK)
         err = esp_wifi_set_mode(WIFI_MODE_STA);
@@ -511,6 +569,7 @@ static void scan_done(void)
 }
 static void idle_station(const char *reason)
 {
+    station_reset();
     desired = resuming = false;
     deadline = 0;
     if (waiting_scan) {
@@ -528,6 +587,7 @@ static void idle_station(const char *reason)
 }
 static bool begin_join(void)
 {
+    station_reset();
     wifi_config_t cfg = {0};
     memcpy(cfg.sta.ssid, current.network.ssid, strlen(current.network.ssid));
     memcpy(cfg.sta.password, current.password, strlen(current.password));
@@ -649,6 +709,7 @@ static void save_profile(void)
 }
 static void connection_lost(const char *reason)
 {
+    station_reset();
     if (!desired)
         return;
     clear_address();
@@ -667,7 +728,7 @@ static void connection_lost(const char *reason)
 static void handle_request(const wf_request_t *r)
 {
     load_profiles();
-    if (r->type == WF_LOAD)
+    if (view.state == WF_FAULT || r->type == WF_LOAD)
         return;
     if (r->type == WF_RESUME) {
         if (!wish.wanted || !profile_count || view.state != WF_OFF)
@@ -684,6 +745,12 @@ static void handle_request(const wf_request_t *r)
         message(N_("Looking for saved networks"));
         return;
     }
+#if DAYLIGHT_STAGE >= 4
+    if ((r->type == WF_START_AP || r->type == WF_PHONE_AP) && (dl_radio_owner() & DL_RADIO_BLE)) {
+        message(N_("Turn Bluetooth off to use Wi-Fi"));
+        return;
+    }
+#endif
     /* Leaving a network is a decision: disconnecting, or switching the radio
        off or to a hotspot while joined or joining. The device does not go
        back by itself after that. A radio that was merely idle keeps the wish. */
@@ -840,6 +907,14 @@ static void service_events(uint32_t bits)
             begin_join();
         return;
     }
+    portENTER_CRITICAL(&lock);
+    dl_wifi_station_events_t station = station_events;
+    portEXIT_CRITICAL(&lock);
+#if DAYLIGHT_STAGE >= 4
+    uint32_t epoch = dl_radio_station_epoch();
+#else
+    uint32_t epoch = 0;
+#endif
     wifi_ap_record_t associated = {0};
     bool linked = esp_wifi_sta_get_ap_info(&associated) == ESP_OK &&
                   !strncmp((const char *)associated.ssid, current.network.ssid, 32);
@@ -850,7 +925,13 @@ static void service_events(uint32_t bits)
         message(N_("Waiting for an address"));
     }
     if (linked && (view.state == WF_DHCP || (bits & EV_IP))) {
-        if ((view.settings.fixed || (bits & EV_IP)) && set_dns() == ESP_OK && actual_address(sta)) {
+        if (dl_wifi_ip_matches(station, live_ip(sta), epoch) && set_dns() == ESP_OK && actual_address(sta)) {
+#if DAYLIGHT_STAGE >= 4
+            if (!dl_radio_station_joined(epoch)) {
+                clear_address();
+                return;
+            }
+#endif
             view.state = WF_READY;
             deadline = 0;
             retries = 0;
@@ -864,7 +945,8 @@ static void service_events(uint32_t bits)
             return;
         }
     }
-    if (view.state == WF_READY && (bits & EV_ADDR_LOST) && !(bits & EV_IP)) {
+    if (view.state == WF_READY && linked && (bits & (EV_IP | EV_ADDR_LOST | EV_LOSS)) &&
+        !dl_wifi_ip_matches(station, live_ip(sta), epoch)) {
         view.state = WF_DHCP;
         clear_address();
         deadline = now_ms() + 22000;

@@ -3136,6 +3136,30 @@ void test_scenic_home(const std::filesystem::path &directory)
     std::puts("Scenic Home: sun and moon through the day, lines, dock, shelves, page turns, the cat at the sun and the choice of style passed.");
 }
 
+void bluetooth_stop_fault(const std::filesystem::path &directory)
+{
+    wf_request_t disable = {};
+    disable.type = WF_DISABLE;
+    wf_submit(&disable);
+    from_home(73);
+    tap_label("Turn Bluetooth on");
+    wait_label("Turn Bluetooth off");
+    dl_ble_sim_fail_stop();
+    tap_label("Turn Bluetooth off");
+    expect_text("Restart required");
+    expect_text("Restart Daylight to use Bluetooth again.");
+    expect(!has_text(lv_screen_active(), "One moment..."), "Failed teardown leaves the waiting state");
+    expect(dl_radio_owner() == DL_RADIO_BLE && dl_ble_glance() == DL_BLE_FAULT,
+           "Failed teardown keeps the controller owned and records a fault");
+    wf_request_t start = {};
+    start.type = WF_ENABLE;
+    wf_submit(&start);
+    step(100);
+    expect(dl_radio_owner() == DL_RADIO_BLE, "Wi-Fi cannot take a controller with unconfirmed shutdown");
+    save_png(directory / "bluetooth-restart-required.png");
+    std::puts("Bluetooth stop fault keeps the radio owned and shows restart recovery.");
+}
+
 void screenshots(const std::filesystem::path &directory)
 {
     home_launcher_cards_only(true); // the journeys below were written for the cards
@@ -3434,6 +3458,7 @@ void screenshots(const std::filesystem::path &directory)
     test_side_button();
     test_browser(directory);
     test_scenic_home(directory);
+    bluetooth_stop_fault(directory);
     std::puts("Touch navigation, quick controls, app reordering, power states, day/night motion and idle checks passed.");
     audit_write(directory);
 }

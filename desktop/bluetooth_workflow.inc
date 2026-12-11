@@ -107,6 +107,54 @@ void bluetooth_workflow(const std::filesystem::path &directory)
     from_home(73);wait_label("Visible to phones");
     tap_label("Phone link / visible");tap_label("Stop being visible");wait_label("Become visible");
     tap_label("Back");tap_label("Turn Bluetooth off");wait_label("Bluetooth off");
+    // With no existing bond, opting in must leave Wi-Fi as the sole owner.
+    expect(dl_radio_claim(DL_RADIO_WIFI), "Wi-Fi claims its station");
+    dl_radio_station_joined(dl_radio_station_epoch());
+    events_post(EVENT_WIFI);
+    tap_label("Use paired BLE");wait_label("Pair a device with Wi-Fi off first");
+    expect(dl_radio_owner()==DL_RADIO_WIFI, "No saved bond means no concurrent link");
+    dl_radio_release(DL_RADIO_WIFI);
+    events_post(EVENT_WIFI);
+
+    // Pair one peer before connecting Wi-Fi. The mode never starts on implicit
+    // power-on or lets a traffic-heavy action through the worker.
+    tap_label("Find devices");tap_label("Desk lamp");tap_label("Pair");
+    tap_label("Yes, pair");wait_label("Paired");
+    tap_label("Disconnect");tap_label("Turn Bluetooth off");wait_label("Bluetooth off");
+    expect(dl_radio_claim(DL_RADIO_WIFI), "Wi-Fi claims its station");
+    dl_radio_station_joined(dl_radio_station_epoch());
+    events_post(EVENT_WIFI);
+    wait_label("Use paired BLE");
+    save_png(directory/"bluetooth-wifi-entry.png");
+    expect(!has_text(lv_screen_active(),"Find devices"), "While Wi-Fi is on, discovery remains exclusive");
+    tap_label("Use paired BLE");wait_label("Paired devices");wait_label("Desk lamp");
+    save_png(directory/"bluetooth-wifi-paired.png");
+    tap_label("Desk lamp");
+    expect(!has_text(lv_screen_active(),"Forget"), "A shared link cannot forget a bond");
+    tap_label("Connect");wait_label("Encrypted / read-only");wait_label("Battery");
+    expect(dl_radio_owner()==DL_RADIO_SHARED, "The Wi-Fi station and BLE reader share ownership");
+    tap_label("Battery");tap_label("Battery Level");wait_label("87%");expect_text("Read");
+    expect(!has_text(lv_screen_active(),"Live: off"), "A shared link shows manual reads only");
+    save_png(directory/"bluetooth-wifi-value.png");
+    dl_ble_snapshot(&link);
+    dl_ble_request_t denied={};
+    denied.action=DL_BT_WRITE;denied.link_id=link.link_id;denied.handle=link.value_handle;
+    denied.length=1;denied.value[0]=0x01;
+    expect(dl_ble_submit(&denied), "A stale or console request reaches the guard");
+    wait_label("Paired BLE is read-only");wait_label("87%");
+    dl_radio_station_lost();
+    dl_radio_station_joined(dl_radio_station_epoch());
+    events_post(EVENT_WIFI);
+    wait_label("Wi-Fi changed / Bluetooth ended");wait_label("Use paired BLE");
+    expect(dl_radio_owner()==DL_RADIO_WIFI, "Rejoin invalidates the BLE link and keeps Wi-Fi");
+    tap_label("Use paired BLE");tap_label("Desk lamp");tap_label("Connect");
+    wait_label("Encrypted / read-only");wait_label("Battery");
+    denied.action=DL_BT_READ;
+    expect(!dl_ble_submit(&denied), "A request from the old pairing session cannot read on its replacement");
+    tap_label("Disconnect");wait_label("Use paired BLE");
+    expect(dl_radio_owner()==DL_RADIO_WIFI, "Explicit BLE disconnect keeps Wi-Fi");
+    dl_radio_release(DL_RADIO_WIFI);
+    events_post(EVENT_WIFI);
     leave_program(73);
-    std::puts("Bluetooth scan, connect, pairing, values, live updates, paired devices and phone link passed.");
+    std::puts("Bluetooth scan, connect, pairing, values, live updates, paired devices, phone link and paired Wi-Fi workflows passed.");
 }

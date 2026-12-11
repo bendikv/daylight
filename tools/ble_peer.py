@@ -19,6 +19,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--seconds", type=float, default=120.0, help="How long to stay available")
     parser.add_argument("--name", default="Daylight peer")
+    parser.add_argument("--secure", action="store_true", help="Require an encrypted link for the fixture value")
     args = parser.parse_args()
     try:
         import CoreBluetooth as CB
@@ -45,6 +46,9 @@ def main():
             properties = (CB.CBCharacteristicPropertyRead | CB.CBCharacteristicPropertyWrite |
                           CB.CBCharacteristicPropertyNotify)
             permissions = CB.CBAttributePermissionsReadable | CB.CBAttributePermissionsWriteable
+            if args.secure:
+                permissions |= (CB.CBAttributePermissionsReadEncryptionRequired |
+                                CB.CBAttributePermissionsWriteEncryptionRequired)
             self.characteristic = CB.CBMutableCharacteristic.alloc().initWithType_properties_value_permissions_(
                 CB.CBUUID.UUIDWithString_(VALUE), properties, None, permissions)
             service = CB.CBMutableService.alloc().initWithType_primary_(CB.CBUUID.UUIDWithString_(SERVICE), True)

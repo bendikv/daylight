@@ -156,6 +156,22 @@ msgid "%u bpm"
 msgstr "%u уд/мин"
 
 #: main/ble_app.c
+msgid "Paired BLE + Wi-Fi"
+msgstr "Связь BLE + Wi-Fi"
+
+#: main/ble_app.c
+msgid "Restart Daylight to use Bluetooth again."
+msgstr "Чтобы вернуть Bluetooth, перезапустите Daylight."
+
+#: main/ble_app.c main/ble_service.c
+msgid "Bluetooth off"
+msgstr "Bluetooth выключен"
+
+#: main/ble_app.c
+msgid "Read from a paired device"
+msgstr "Чтение данных знакомого устройства"
+
+#: main/ble_app.c
 msgid "Wi-Fi is on / one radio at a time"
 msgstr "Wi-Fi включён / радио одно"
 
@@ -188,6 +204,10 @@ msgid "Show nearby devices"
 msgstr "Устройства рядом"
 
 #: main/ble_app.c
+msgid "Use paired BLE"
+msgstr "Подключить знакомое BLE"
+
+#: main/ble_app.c
 msgid "Turn Wi-Fi off"
 msgstr "Выключить Wi-Fi"
 
@@ -207,7 +227,7 @@ msgstr "Телефон / виден"
 msgid "Paired devices / %u"
 msgstr "Связанные / %u"
 
-#: main/ble_app.c main/wifi_app.c
+#: main/ble_app.c main/ble_service.c main/wifi_app.c
 msgid "Turn Bluetooth off"
 msgstr "Выключить Bluetooth"
 
@@ -288,6 +308,10 @@ msgid "Cancel"
 msgstr "Отмена"
 
 #: main/ble_app.c
+msgid "Encrypted / read-only"
+msgstr "Шифр / чтение"
+
+#: main/ble_app.c
 msgid "Encrypted"
 msgstr "Шифр"
 
@@ -338,7 +362,7 @@ msgstr "Слежу: нет"
 msgid "Live: on"
 msgstr "Слежу: да"
 
-#: main/ble_app.c
+#: main/ble_app.c main/ble_service.c
 msgid "This value cannot be read or changed."
 msgstr "Значение не прочесть и не изменить."
 
@@ -378,13 +402,17 @@ msgstr "Связанные"
 msgid "Connected now"
 msgstr "Подключено"
 
-#: main/ble_app.c
-msgid "Pairings are kept until you forget them."
-msgstr "Связи хранятся, пока вы их не забудете."
+#: main/ble_app.c main/ble_service.c
+msgid "Wi-Fi stays connected"
+msgstr "Wi-Fi остаётся подключён"
 
 #: main/ble_app.c
 msgid "Nothing paired yet. Connect, then choose Pair."
 msgstr "Связей нет. Подключитесь и нажмите Связать."
+
+#: main/ble_app.c
+msgid "Pairings are kept until you forget them."
+msgstr "Связи хранятся, пока вы их не забудете."
 
 #: main/ble_app.c
 msgid "Forget pairing?"
@@ -405,6 +433,10 @@ msgstr "Забыть"
 #: main/ble_app.c
 msgid "Keys for this device are stored on the CoreS3."
 msgstr "Ключи устройства хранятся на CoreS3."
+
+#: main/ble_app.c
+msgid "Read values with Wi-Fi connected"
+msgstr "Чтение данных при включённом Wi-Fi"
 
 #: main/ble_app.c main/wifi_app.c
 msgid "Connect"
@@ -521,10 +553,6 @@ msgstr "Не хватает памяти для Bluetooth"
 # ---- main/ble_service.c ----
 
 #: main/ble_service.c
-msgid "Bluetooth off"
-msgstr "Bluetooth выключен"
-
-#: main/ble_service.c
 msgid "Ready"
 msgstr "Готов"
 
@@ -547,6 +575,10 @@ msgstr "Остановка"
 #: main/ble_service.c
 msgid "Visible to phones"
 msgstr "Виден телефонам"
+
+#: main/ble_service.c main/wifi_service.c
+msgid "Restart required"
+msgstr "Требуется перезапуск"
 
 #: main/ble_service.c main/home_launcher.c main/wifi_service.c
 msgid "Unknown"
@@ -749,6 +781,10 @@ msgid "Serial link / receive"
 msgstr "Посл. связь / приём"
 
 #: main/ble_service.c
+msgid "Wi-Fi changed / Bluetooth ended"
+msgstr "Wi-Fi изменился / BLE выключен"
+
+#: main/ble_service.c
 msgid "This value cannot be read"
 msgstr "Значение нельзя прочесть"
 
@@ -861,6 +897,30 @@ msgid "Pairing was refused"
 msgstr "В связи отказано"
 
 #: main/ble_service.c
+msgid "Connected / services unavailable"
+msgstr "Подключено / службы недоступны"
+
+#: main/ble_service.c
+msgid "Paired device did not connect"
+msgstr "Устройство не подключилось"
+
+#: main/ble_service.c
+msgid "Checking saved pairing"
+msgstr "Проверка сохранённой пары"
+
+#: main/ble_service.c
+msgid "Saved pairing could not be verified"
+msgstr "Не удалось проверить пару"
+
+#: main/ble_service.c
+msgid "Connected / reading services"
+msgstr "Подключено / чтение служб"
+
+#: main/ble_service.c
+msgid "BLE link requested a faster interval"
+msgstr "BLE запросил частый обмен"
+
+#: main/ble_service.c
 msgid "No devices found nearby"
 msgstr "Рядом ничего нет"
 
@@ -873,20 +933,12 @@ msgid "A device connected"
 msgstr "Устройство подключилось"
 
 #: main/ble_service.c
-msgid "Connected / reading services"
-msgstr "Подключено / чтение служб"
-
-#: main/ble_service.c
 msgid "Connection canceled"
 msgstr "Подключение отменено"
 
 #: main/ble_service.c
 msgid "Could not connect"
 msgstr "Не подключиться"
-
-#: main/ble_service.c
-msgid "Connected / services unavailable"
-msgstr "Подключено / службы недоступны"
 
 #: main/ble_service.c
 msgid "Link encrypted"
@@ -924,9 +976,21 @@ msgstr "То устройство слушает сообщения"
 msgid "Bluetooth restarted"
 msgstr "Bluetooth перезапущен"
 
-#: main/ble_service.c main/wifi_app.c
-msgid "Bluetooth is busy / try again"
-msgstr "Bluetooth занят / повторите"
+#: main/ble_service.c
+msgid "Restart to reset Bluetooth"
+msgstr "Для сброса BLE перезагрузите"
+
+#: main/ble_service.c
+msgid "Join a Wi-Fi network first"
+msgstr "Сначала подключитесь к Wi-Fi"
+
+#: main/ble_service.c
+msgid "Finish firmware update before paired Bluetooth"
+msgstr "Сначала завершите обновление"
+
+#: main/ble_service.c
+msgid "Low memory / paired BLE unavailable"
+msgstr "Для BLE мало памяти"
 
 #: main/ble_service.c
 msgid "Turn Wi-Fi off to use Bluetooth"
@@ -949,8 +1013,16 @@ msgid "Bluetooth services could not start"
 msgstr "Службы Bluetooth не запустились"
 
 #: main/ble_service.c
+msgid "Bluetooth ended to free memory"
+msgstr "BLE выключен для экономии памяти"
+
+#: main/ble_service.c
 msgid "Bluetooth ready"
 msgstr "Bluetooth готов"
+
+#: main/ble_service.c
+msgid "Pair a device with Wi-Fi off first"
+msgstr "Создайте пару без Wi-Fi"
 
 #: main/ble_service.c
 msgid "Disconnect before scanning"
@@ -985,32 +1057,16 @@ msgid "Message sent"
 msgstr "Сообщение отправлено"
 
 #: main/ble_service.c
-msgid "Still working / one moment"
-msgstr "Ещё работаю / минутку"
-
-#: main/ble_service.c
-msgid "The request could not start"
-msgstr "Запрос не начался"
+msgid "Reading"
+msgstr "Чтение"
 
 #: main/ble_service.c
 msgid "Reading services"
 msgstr "Чтение служб"
 
 #: main/ble_service.c
-msgid "Service unavailable"
-msgstr "Служба недоступна"
-
-#: main/ble_service.c
 msgid "Reading this service"
 msgstr "Чтение службы"
-
-#: main/ble_service.c
-msgid "Reading"
-msgstr "Чтение"
-
-#: main/ble_service.c main/network_tools_transfer.c
-msgid "Sent"
-msgstr "Отправлено"
 
 #: main/ble_service.c
 msgid "Writing"
@@ -1023,6 +1079,22 @@ msgstr "Выключаю слежение"
 #: main/ble_service.c
 msgid "Turning live updates on"
 msgstr "Включаю слежение"
+
+#: main/ble_service.c
+msgid "Service unavailable"
+msgstr "Служба недоступна"
+
+#: main/ble_service.c
+msgid "Still working / one moment"
+msgstr "Ещё работаю / минутку"
+
+#: main/ble_service.c
+msgid "The request could not start"
+msgstr "Запрос не начался"
+
+#: main/ble_service.c main/network_tools_transfer.c
+msgid "Sent"
+msgstr "Отправлено"
 
 #: main/ble_service.c
 msgid "Pairing / watch both screens"
@@ -1047,6 +1119,14 @@ msgstr "Связывание отменено"
 #: main/ble_service.c
 msgid "Pairing could not continue"
 msgstr "Связывание прервано"
+
+#: main/ble_service.c
+msgid "Bluetooth ended / no device selected"
+msgstr "Устройство не выбрано / BLE выключен"
+
+#: main/ble_service.c
+msgid "Paired BLE is read-only"
+msgstr "По BLE доступно только чтение"
 
 #: main/ble_service.c
 msgid "Turn Bluetooth on first"
@@ -6199,6 +6279,10 @@ msgid "Subnet mask"
 msgstr "Маска подсети"
 
 #: main/wifi_app.c
+msgid "Bluetooth is busy / try again"
+msgstr "Bluetooth занят / повторите"
+
+#: main/wifi_app.c
 msgid "Turning Bluetooth off"
 msgstr "Выключаю Bluetooth"
 
@@ -6251,6 +6335,10 @@ msgstr "WPA2"
 #: main/wifi_service.c
 msgid "WPA3"
 msgstr "WPA3"
+
+#: main/wifi_service.c
+msgid "Restart to reset Wi-Fi"
+msgstr "Для сброса Wi-Fi перезагрузите"
 
 #: main/wifi_service.c
 msgid "Turn Bluetooth off to use Wi-Fi"
