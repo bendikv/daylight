@@ -1163,8 +1163,10 @@ static void reading(void)
     bool has = ui.reader && bookmark_index(ui.reader->url) >= 0;
     kit_box(ui.root, 6, 158, 308, 1, KIT_LINE);
     action_tile(6, 103, has ? tr("Marked") : tr("Bookmark"), MARK, RIBBON, has, idle && ui.reader && ui.marks);
-    action_tile(114, 101, ui.saved_key[0] ? tr("Saved") : tr("Save page"), ui.saved_key[0] ? OFFLINE : SAVE, DOWNLOAD,
-                ui.saved_key[0], idle && ui.reader && !ui.reader->offline);
+    const bool offline = ui.reader && ui.reader->offline;
+    const bool on_card = offline || ui.saved_key[0];
+    action_tile(114, 101, offline ? tr("Offline") : on_card ? tr("Saved") : tr("Save page"),
+                on_card ? OFFLINE : SAVE, offline ? SHELF_ICON : DOWNLOAD, on_card, idle && ui.reader);
     action_tile(220, 94, tr("My pages"), MARKS, SHELF_ICON, false, idle);
 }
 

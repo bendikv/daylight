@@ -420,6 +420,8 @@ static void paired(void)
          ui.feedback[0] ? tr(ui.feedback) : v->wifi_paired ? tr("Wi-Fi stays connected")
          : i ? tr("Pairings are kept until you forget them.") : tr("Nothing paired yet. Connect, then choose Pair."),
          true, KIT_YELLOW);
+    if (!i && !v->wifi_paired && v->state == DL_BLE_READY)
+        row(l, 1, tr("Find devices"), SCAN, true);
 }
 static void bond(void)
 {

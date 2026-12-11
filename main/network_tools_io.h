@@ -5,7 +5,7 @@
 #include "files_store.h"
 typedef enum { NET_CHECK, NET_COMPARE, NET_APPLY } net_job_t;
 typedef struct {
-    uint32_t revision;
+    uint32_t revision, station_epoch, sample_ms;
     bool busy, compared;
     char link[28], ip[16], gateway[16], dns[36], https[88], clock[128];
     int64_t delta;
@@ -21,6 +21,9 @@ typedef struct {
 } transfer_result_t;
 bool net_run(net_job_t type, const char *hostname, int offset);
 void net_read(net_result_t *result);
+#ifndef ESP_PLATFORM
+void net_simulate_result(const net_result_t *result);
+#endif
 bool net_host_valid(const char *hostname);
 bool net_clock_packet(const uint8_t *data, size_t n, const uint8_t cookie[8], int64_t *unix_us);
 void net_close(void);

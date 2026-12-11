@@ -464,7 +464,8 @@ static void draw(void)
                        KIT_SMALL, KIT_PAPER);
         }
         for (unsigned i = 0; i < VOICE_SHORTCUT_ACTIONS; ++i) option(i, ready);
-        kit_fitted(ui.content, 8, 183, 304, tr("Works offline"), KIT_SMALL, KIT_MUTED);
+        kit_fitted(ui.content, 8, 183, 304, ready ? tr("Hold the circle below the screen to use a shortcut") :
+                   tr("Works offline"), KIT_SMALL, ready ? KIT_SKY : KIT_MUTED);
         break;
     }
     case TEACH: {

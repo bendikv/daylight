@@ -1068,6 +1068,18 @@ bool wf_check_radio(bool on)
 bool wf_check_phone_ap(void) { return false; }
 void wf_check_release(void) {}
 static wf_view_t sim;
+void wf_simulate_view(const wf_view_t *view)
+{
+#if DAYLIGHT_STAGE >= 4
+    if (sim.state == WF_READY && (view->state != WF_READY ||
+        strcmp(sim.connected.ssid, view->connected.ssid) || strcmp(sim.ip, view->ip)))
+        dl_radio_station_lost();
+#endif
+    uint32_t next = sim.revision + 1;
+    sim = *view;
+    sim.revision = next;
+    events_post(EVENT_WIFI);
+}
 void wf_load_profiles(void) {}
 void wf_resume(void) {}
 void wf_read(wf_view_t *out)

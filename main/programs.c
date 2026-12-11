@@ -10,6 +10,7 @@
 #include "file_tools_ui.h"
 #include "library.h"
 #include "browser.h"
+#include "voice_shortcut_app.h"
 #include "guest_app.h"
 #include "pixel_font.h"
 #include <ctype.h>
@@ -27,7 +28,7 @@ enum { SAMPLE_COUNT=32, LAP_COUNT=16, TIMERS=3 };
 typedef struct {uint32_t t;int heap,psram,battery;power_source_t source;charge_state_t charge;} sample_t;
 typedef struct {char name[20];unsigned seconds;uint64_t end, paused_ms;bool done;} countdown_t;
 static struct {
-    sample_t samples[SAMPLE_COUNT]; unsigned next, count, low, last_frame_ms, slowest_frame_ms;
+    sample_t samples[SAMPLE_COUNT]; unsigned next, count, low_internal, low_psram, last_frame_ms, slowest_frame_ms;
     uint32_t last_sample; bool sampled;
     uint64_t elapsed,started,laps[LAP_COUNT];unsigned lap_count;
     countdown_t timers[TIMERS];
@@ -77,11 +78,10 @@ static void update_live(void)
     if(p.active==14)time_text(text,sizeof(text),p.elapsed+(p.started?now-p.started:0),true);
     else if(p.active==15){
         countdown_t *t=&p.timers[p.slot];
-        if(t->done)snprintf(text,sizeof(text),tr("%s finished"),t->name);
+        if(t->done) time_text(text,sizeof(text),0,false);
         else {
             uint64_t remain=t->end?(t->end>now?t->end-now:0):t->paused_ms?t->paused_ms:t->seconds*1000ULL;
-            char duration[36];time_text(duration,sizeof(duration),remain,false);
-            snprintf(text,sizeof(text),"%s  %s",t->name,duration);
+            time_text(text,sizeof(text),remain,false);
         }
     } else return;
     set_text(p.live,text);
@@ -151,6 +151,8 @@ static bool finder_match(unsigned id,const char *query)
         [58]=N_("image picture photo jpeg bitmap"), [59]=N_("draw art paint sprite"),
         [71]=N_("wifi wireless hotspot password network"), [72]=N_("internet online dns https"),
         [73]=N_("ble wireless pair pairing sensor beacon nearby phone link"),
+        [BROWSER_APP_ID]=N_("web internet search website bookmarks offline pages"),
+        [VOICE_SHORTCUT_APP_ID]=N_("voice command teach phrase launch offline"),
         [76]=N_("share transfer upload download phone"), [80]=N_("ntp timezone sync time")
     };
     while(*query){
@@ -245,7 +247,7 @@ static void update_readings(void)
     }else snprintf(summary,sizeof(summary),tr("%d KiB"),p.external_memory?last.psram:last.heap);
     set_text(p.reading,summary);
     if(power)snprintf(summary,sizeof(summary),"%s / %s",tr(power_source_name(last.source)),tr(charge_state_name(last.charge)));
-    else snprintf(summary,sizeof(summary),tr("Low %u KiB / frame %u ms"),p.low,p.last_frame_ms);
+    else snprintf(summary,sizeof(summary),tr("Low %u KiB / frame %u ms"),p.external_memory ? p.low_psram : p.low_internal,p.last_frame_ms);
     set_text(p.source,summary);
     sample_t oldest=p.samples[(p.next+SAMPLE_COUNT-p.count)%SAMPLE_COUNT];
     unsigned span=last.t-oldest.t;
@@ -283,7 +285,10 @@ static void monitor(void)
                 snprintf(summary,sizeof(summary),"%s / %s / %s",pct,tr(power_source_name(s.source)),tr(charge_state_name(s.charge)));
             }else snprintf(summary,sizeof(summary),tr("Internal %d KiB / PSRAM %d KiB"),s.heap,s.psram);
             ft_text(list,5,y,295,summary,false);
-            snprintf(summary,sizeof(summary),tr("%lu s since boot"),(unsigned long)s.t);
+            unsigned age = p.last_sample - s.t;
+            if (!age) snprintf(summary, sizeof(summary), "%s", tr("Latest reading"));
+            else if (age < 60) snprintf(summary, sizeof(summary), tr("%u s earlier"), age);
+            else snprintf(summary, sizeof(summary), tr("%u min earlier"), age / 60);
             ft_text(list,5,y+15,295,summary,false);y+=38;
         }
         return;
@@ -312,7 +317,7 @@ static void watch(void)
     p.live=ft_heading(hero,10,8,220,"");
     lv_obj_t *split=ft_button(hero,218,6,80,39,p.total_laps?tr("Totals"):tr("Splits"),6,action);
     lv_obj_set_style_bg_color(split,lv_color_hex(KIT_DEEP),0);
-    lv_obj_set_style_text_font(p.live,&day_pixel_title,0); update_live();
+    lv_obj_set_style_text_font(p.live,&day_pixel_timer,0); update_live();
     ft_primary(p.parent,7,61,116,39,p.started?tr("Pause"):p.elapsed?tr("Resume"):tr("Start"),1,action);
     disable(button(128,61,83,tr("Lap"),2),!p.started || p.lap_count==LAP_COUNT);
     disable(button(216,61,97,tr("Reset"),3),p.started || !p.elapsed);
@@ -355,7 +360,7 @@ static void countdown(void)
     lv_obj_t *hero=ft_card(p.parent,8,50,304,67);
     ft_text(hero,9,6,270,t->end?tr("COUNTING DOWN"):t->paused_ms?tr("PAUSED"):t->done?tr("FINISHED"):tr("DURATION"),false);
     p.live=ft_heading(hero,9,25,289,"");
-    lv_obj_set_style_text_font(p.live,&day_pixel_title,0);update_live();
+    lv_obj_set_style_text_font(p.live,&day_pixel_timer,0);update_live();
     ft_primary(p.parent,8,138,149,46,t->end?tr("Pause"):t->paused_ms?tr("Resume"):t->done?tr("Dismiss"):tr("Start"),1,action);
     if(t->end)button(164,141,148,tr("+1 min"),24);
     else button(164,141,148,t->paused_ms?tr("Reset"):tr("Edit timer"),2);
@@ -531,7 +536,8 @@ void programs_update(const view_t *v)
 #endif
     p.samples[p.next]=(sample_t){v->uptime_seconds,v->heap_kb,psram,v->power.battery_pct,v->power.source,v->power.charge};
     p.next=(p.next+1)%SAMPLE_COUNT;if(p.count<SAMPLE_COUNT)p.count++;
-    if(v->heap_kb>0 && (!p.low || v->heap_kb<(int)p.low))p.low=v->heap_kb;
+    if (v->heap_kb > 0 && (!p.low_internal || (unsigned)v->heap_kb < p.low_internal)) p.low_internal = v->heap_kb;
+    if (psram > 0 && (!p.low_psram || (unsigned)psram < p.low_psram)) p.low_psram = psram;
     if((p.active==5 || p.active==6) && p.panel==DASHBOARD)update_readings();
 }
 bool programs_selftest(char *out,size_t size)
@@ -543,7 +549,7 @@ bool programs_selftest(char *out,size_t size)
     }
     if (!finder_match(51, "voice recorder") || !finder_match(5, " USB battery ") || finder_match(72, "battery") ||
         !finder_match(73, "pair sensor") || finder_match(73, "hotspot") ||
-        !library_available(BROWSER_APP_ID) || !finder_match(BROWSER_APP_ID, "browser")) {
+        !library_available(BROWSER_APP_ID) || !finder_match(BROWSER_APP_ID, "web bookmarks") || !finder_match(VOICE_SHORTCUT_APP_ID, "voice command")) {
         snprintf(out, size, "App Finder keyword checks failed");
         return false;
     }

@@ -5,6 +5,7 @@
 LV_FONT_DECLARE(day_pixel_small)
 LV_FONT_DECLARE(day_pixel_body)
 LV_FONT_DECLARE(day_pixel_title)
+LV_FONT_DECLARE(day_pixel_timer)
 LV_FONT_DECLARE(day_pixel_clock)
 
 /* The four fonts are one set of glyphs at four sizes: ASCII, Latin-1 (accented

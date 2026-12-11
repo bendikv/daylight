@@ -13,6 +13,7 @@ extern "C" {
 #include "touch_input.h"
 #include "ui.h"
 #include "wifi_service.h"
+#include "network_tools_io.h"
 #include "ble_service.h"
 #include "home_launcher.h"
 #include "home_scene.h"
@@ -540,6 +541,9 @@ void test_controls(const std::filesystem::path &directory)
     if(model.view.focus_state != FOCUS_RUNNING) tap(100, 205);
     tap(264, 205);
     expect_text("Reset?");
+    tap_label("Keep session");
+    expect_text("Pause");
+    tap(264, 205);
     expect(model.view.focus_state == FOCUS_RUNNING, "One reset tap preserves active session");
     tap(264, 205);
     expect(model.view.focus_state == FOCUS_IDLE, "Second reset tap ends active session");
@@ -826,23 +830,50 @@ void tap_label(const char *name)
     tap((bounds.x1+bounds.x2)/2,(bounds.y1+bounds.y2)/2);
 }
 
-// A Settings tile says On or Off in a word, or with a lamp where the words
-// have no room (Russian): a small square, filled for On and hollow for Off.
-bool tile_says(const char *name, bool on)
+// Move through Settings as a finger does. Waiting at the end keeps a short
+// drag precise enough to bring a neighboring row under the finger.
+void settings_drag(int x, int from, int to)
 {
-    lv_obj_t *title = find_label(lv_screen_active(), name);
-    if (!title) return false;
-    lv_obj_t *tile = lv_obj_get_parent(title);
-    for (uint32_t i = 0; i < lv_obj_get_child_count(tile); ++i) {
-        lv_obj_t *child = lv_obj_get_child(tile, i);
-        if (lv_obj_check_type(child, &lv_label_class)) {
-            if (says(lv_label_get_text(child), on ? "On" : "Off")) return true;
-        } else if (lv_obj_get_width(child) == 10 && lv_obj_get_height(child) == 10 && lv_obj_get_child_count(child) == 1) {
-            const lv_color_t rim = lv_obj_get_style_bg_color(child, LV_PART_MAIN), core = lv_obj_get_style_bg_color(lv_obj_get_child(child, 0), LV_PART_MAIN);
-            return lv_color_eq(rim, core) == on;
-        }
+    move_finger(x, from, 3);
+    for (int part = 1; part <= 10; ++part) move_finger(x, from + (to - from) * part / 10, 2);
+    move_finger(x, to, 10);
+    lift_finger(x, to);
+    for (int i = 0; i < 20; ++i) step(15);
+}
+lv_obj_t *settings_list(lv_obj_t *label)
+{
+    for (lv_obj_t *p = lv_obj_get_parent(label); p; p = lv_obj_get_parent(p))
+        if (lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_dir(p) == LV_DIR_VER) return p;
+    throw std::runtime_error("Settings row has no scrolling list");
+}
+int show_setting(const char *name, lv_point_t &point)
+{
+    auto *label = wait_label(name);
+    auto *pane = settings_list(label);
+    for (int n = 0; n < 12; ++n) {
+        lv_obj_update_layout(lv_screen_active());
+        lv_area_t viewport, bounds;
+        lv_obj_get_coords(pane, &viewport);
+        lv_obj_get_coords(label, &bounds);
+        point = {(bounds.x1 + bounds.x2) / 2, (bounds.y1 + bounds.y2) / 2};
+        if (point.y >= viewport.y1 + 4 && point.y <= viewport.y2 - 4) return lv_obj_get_scroll_y(pane);
+        int high = viewport.y1 + 32, low = viewport.y2 - 32;
+        bool up = point.y > viewport.y2 - 4;
+        settings_drag((viewport.x1 + viewport.x2) / 2, up ? low : high, up ? high : low);
     }
-    return false;
+    throw std::runtime_error(std::string("Finger could not reach Settings row: ") + name);
+}
+int tap_setting(const char *name)
+{
+    lv_point_t point;
+    int scroll = show_setting(name, point);
+    tap(point.x, point.y);
+    return scroll;
+}
+
+bool setting_says(const char *name, bool on)
+{
+    return has_text(lv_obj_get_parent(wait_label(name)), on ? "On" : "Off");
 }
 
 void from_home(unsigned id)
@@ -1042,6 +1073,7 @@ void test_voice_shortcuts(const std::filesystem::path &directory)
     hold_voice(0);
     expect_text("Phrase saved");
     expect_text("Edit phrase");
+    expect_text("Hold the circle below the screen to use a shortcut");
     save_png(directory / "voice-shortcuts.png");
     tap_label("Daily Alarm");
     hold_voice(0);
@@ -1205,6 +1237,9 @@ void test_browser(const std::filesystem::path &directory)
     wait_label("Offline copy");
     wait_label("Open a second page");
     save_png(directory / "browser-offline.png");
+    tap_label("Offline");
+    tap_label("Daylight browser test");
+    wait_label("Offline copy");
     auto *offline_reader = browser_viewport();
     tap_browser_link("Jump to the end");
     expect(lv_obj_get_scroll_y(offline_reader) > 600, "An offline section link jumps without loading the network");
@@ -2118,7 +2153,8 @@ void test_cat(const std::filesystem::path &directory)
     open_settings();
     expect_text("Cat");
     save_png(directory / "settings.png");
-    tap_label("Cat");
+    int cat_scroll = tap_setting("Cat");
+    expect(cat_scroll > 0, "The Cat row was reached by scrolling");
     expect(has_text(lv_screen_active(), "Needs attention") && has_text(lv_screen_active(), "Quiet") && has_text(lv_screen_active(), "White"),
            "Settings has a page for the cat");
     save_png(directory / "settings-cat.png");
@@ -2144,6 +2180,7 @@ void test_cat(const std::filesystem::path &directory)
     save_png(directory / "settings-cat-named.png");
     tap_label("<");
     expect(has_text(lv_screen_active(), "PIN lock") && has_text(lv_screen_active(), "Brightness"), "Back from the Cat page is Settings");
+    expect(lv_obj_get_scroll_y(settings_list(wait_label("Cat"))) == cat_scroll, "Back from Cat restores the list position");
     tap_label("<");
     expect_text("Daylight");
     // Back from Settings is Home's last page; the Power key twice is the first, where the cat is.
@@ -2163,7 +2200,7 @@ void test_cat(const std::filesystem::path &directory)
     cat_ticks(2);
     save_png(directory / "cat-blue.png");
     open_settings();
-    tap_label("Cat");
+    tap_setting("Cat");
     tap(160, 62); // the first row: the page's title is "Cat" too
     expect(!cat_enabled(), "Cat: Off");
     save_png(directory / "settings-cat-off.png");
@@ -2249,9 +2286,9 @@ void test_update(const std::filesystem::path &directory)
     model.view.power.source = POWER_USB;
 
     open_settings();
-    expect(has_text(screen, "Update") && has_text(screen, "0.9.0 >") && has_text(screen, "PIN lock"), "Settings has an Update tile");
+    expect(has_text(screen, "Update") && has_text(screen, "0.9.0 >") && has_text(screen, "PIN lock"), "Settings has an Update row");
     save_png(directory / "settings.png");
-    tap_label("Update");
+    tap_setting("Update");
     expect(has_text(screen, "Installed") && has_text(screen, "0.9.0 / de5c7090") && has_text(screen, "NOT SET") &&
            has_text(screen, "No source set"), "The Update page says what is installed and that no source is set");
     save_png(directory / "settings-update-unset.png");
@@ -2301,7 +2338,7 @@ void test_update(const std::filesystem::path &directory)
     // A changed image is not chosen; the same build is nothing new.
     netupdate_test_reset();
     expect(netupdate_set_source("http://192.168.1.20:8000/daylight-update.txt", why, sizeof(why)), "A plain address on the home network can be set");
-    tap_label("Update");
+    tap_setting("Update");
     expect(has_text(screen, "192.168.1.20:8000 / NOT ENCRYPTED"), "A plain address is named as one");
     spoil = true;
     tap_label("Check");
@@ -2394,8 +2431,8 @@ void test_lock(const std::filesystem::path &directory)
     press_system_key();expect_text("Daylight");
 
     // Settings > PIN lock: a new PIN, typed twice.
-    open_settings();expect(tile_says("PIN lock", false), "Settings shows the PIN lock off");
-    tap_label("PIN lock");
+    open_settings();expect(setting_says("PIN lock", false), "Settings shows the PIN lock off");
+    tap_setting("PIN lock");
     expect(keyboard_is_open() && has_text(lv_screen_active(), "New PIN"), "PIN lock asks for a new PIN");
     lv_point_t none;
     expect(!keyboard_key_point('q', &none), "A PIN is typed on the number pad");
@@ -2479,7 +2516,7 @@ void test_lock(const std::filesystem::path &directory)
     expect(!lock_locked(), "After the wait the right PIN opens it");
 
     // Turning it off takes the PIN.
-    tap_label("PIN lock");
+    tap_setting("PIN lock");
     expect(keyboard_is_open() && has_text(lv_screen_active(), "Current PIN"), "Turning the lock off asks for the PIN");
     type_pad("1234");tap_label("Turn off");
     expect(keyboard_is_open() && lock_enabled() && has_text(lv_screen_active(), "Wrong PIN"), "A wrong PIN does not turn it off");
@@ -2614,7 +2651,7 @@ void test_storage_navigation(const std::filesystem::path &directory)
     fill_text("UX shelf");tap_label("Save");tap_label("[+] UX shelf");
     tap_label("Menu");tap_label("New file");fill_text("field-note.txt");tap_label("Save");
     tap_label("field-note.txt");tap_label("Rename");fill_text("short-note.txt");tap_label("Save");
-    tap_label("Menu");tap_label("Filter");fill_text("short-note");tap_label("Save");
+    tap_label("Menu");tap_label("Filter");fill_text("short-note");tap_label("Find");
     wait_label("short-note.txt");tap_label("Menu");tap_label("Sort");tap_label("Size");wait_label("short-note.txt");
     save_png(directory/"files-browser.png");tap_label("Menu");tap_label("Clear filter");wait_label("short-note.txt");
     tap(27,20);wait_label("[+] UX shelf");tap(27,20);wait_label("Choose storage");leave_program(21);
@@ -2654,7 +2691,7 @@ void test_document_tools(const std::filesystem::path &directory)
     std::ofstream output(book);output<<std::string(383,'a')<<"€Second page";output.close();
     files_access_end(0);
     from_home(30);pick_file("walk.md");wait_label("1 / 2");tap_label("Next");wait_label("Second page");
-    tap_label("More");tap_label("Mark page");wait_label("Bookmark saved");tap_label("Back");
+    tap_label("More");tap_label("Mark page");wait_label("Unmark page");
     tap_label("Prev");wait_label("1 / 2");leave_program(30);
     from_home(30);tap_label("Continue");wait_label("1 / 2");tap_label("More");tap_label("Bookmarks");tap_label("Page 2");
     wait_label("Second page");save_png(directory/"reader-bookmark.png");leave_program(30);
@@ -2678,10 +2715,15 @@ void inspect_editors(const std::filesystem::path &directory)
     tap_label("Reset");wait_label("Reset stopwatch?");tap_label("Keep laps");wait_label("Resume");leave_program(14);
     from_home(41);tap_label("AC");tap_label("7");tap_label("*");tap_label("(");
     tap_label("4");tap_label("+");tap_label("2");tap_label(")");tap_label("=");wait_label("42");
+    expect_text("7*(4+2)");
     save_png(directory/"calculator-result.png");tap_label("History");wait_label("7*(4+2)");wait_label("42");
     tap_label("Done");tap_label("42");save_png(directory/"calculator-editor.png");tap_label("Cancel");leave_program(41);
     from_home(42);wait_label("0 C");tap_label("Swap");wait_label("32 F");
-    tap_label("Temperature");tap_label("Length");tap_label("mm");tap_label("m");
+    tap_label("Temperature");tap_label("Length");
+    auto *unit_name=wait_label("Millimeters");
+    lv_area_t unit_bounds;lv_obj_get_coords(unit_name,&unit_bounds);
+    tap((unit_bounds.x1+unit_bounds.x2)/2,(unit_bounds.y1+unit_bounds.y2)/2);
+    wait_label("From unit");tap_label("m");
     tap_label("cm");tap_label("km");tap_label("0");fill_text("2500");tap_label("Convert");wait_label("2.5 km");
     save_png(directory/"converter-editor.png");leave_program(42);
     from_home(5);tap_label("Power history");wait_label("Live");tap_label("Live");leave_program(5);
@@ -2725,7 +2767,9 @@ void test_media_browsers(const std::filesystem::path &directory)
     for(int i=0;i<8000;++i)little(0,2);
     wave.close();expect(wave.good(),"Writing simulator WAV fixture");
     from_home(52);tap_label("Browse");tap_label("Cancel");tap_label("Browse");tap_label("Internal");tap_label("[+] Studio");
-    tap_label("sample.wav");wait_label("sample.wav");wait_label("0 / 1 s    Queue off");save_png(directory/"audio-selected.png");leave_program(52);
+    tap_label("sample.wav");wait_label("sample.wav");wait_label("0:00 / 0:01");
+    expect(lv_obj_has_state(lv_obj_get_parent(wait_label("Play")),LV_STATE_CHECKED),"Selected WAV highlights Play");
+    save_png(directory/"audio-selected.png");leave_program(52);
     from_home(59);
     const std::array<const char *,16> scene={
         "0000000000000000","0010000000330000","0000000003333000","0000010003330000",
@@ -2744,6 +2788,7 @@ void test_media_browsers(const std::filesystem::path &directory)
         }
     }
     save_png(directory/"pixel-paint-art.png");
+    expect_text("Pink brush");
     tap_label("Export BMP");std::string art;
     for(const auto &entry:std::filesystem::directory_iterator(fsroot)) {
         if(entry.path().extension()==".BMP" && entry.path().filename().string().rfind("PX",0)==0)art=entry.path().filename().string();
@@ -2751,7 +2796,17 @@ void test_media_browsers(const std::filesystem::path &directory)
     expect(!art.empty(),"Pixel Paint export missing from Files Internal");
     wait_label(("Internal / "+art).c_str());leave_program(59);
     from_home(58);tap_label("Browse");tap_label("Internal");tap_label(art.c_str());wait_label((art+"   16x16").c_str());
-    tap_label("Zoom");save_png(directory/"image-export-reopened.png");leave_program(58);
+    tap_label("Zoom");
+    auto *zoom_caption=wait_label("Zoom");
+    expect(lv_obj_get_width(zoom_caption)<=lv_obj_get_width(lv_obj_get_parent(zoom_caption))-6,
+           "Zoom caption fits beside Fit in the selected language");
+    save_png(directory/"image-export-reopened.png");tap_label("Rotate");tap_label("Fit");
+    wait_label("1x / 90 deg / fit");leave_program(58);
+    from_home(53);tap_label("Tap tempo");step(40);tap_label("Tap tempo");wait_label("136 BPM");
+    step(160);tap_label("Tap tempo");wait_label("120 BPM"); // mean of 440 and 560 ms
+    step(2100);tap_label("Tap tempo");wait_label("Tap again on the next beat");
+    step(200);tap_label("Tap tempo");wait_label("100 BPM"); // a new sequence of 600 ms
+    step(2100);tap_label("Tap tempo");step(100);tap_label("Tap tempo");wait_label("120 BPM");leave_program(53);
     std::puts("Media picker cancel, nested WAV selection, pixel painting, BMP export and viewer reopen passed.");
 }
 
@@ -2759,6 +2814,7 @@ void test_media_browsers(const std::filesystem::path &directory)
 #include "everyday_files_media.inc"
 #include "utility_workflows.inc"
 #include "bluetooth_workflow.inc"
+#include "everyday_network.inc"
 
 // After each screenshot: which labels do not fit where they stand, and, in a
 // Russian run, which still show English words. Written beside the pictures.
@@ -2867,7 +2923,7 @@ void test_side_button()
     // In an app it goes back a step, and from the app's first page Home.
     open_settings();
     expect_text("Brightness");
-    tap_label("Cat");
+    tap_setting("Cat");
     expect_text("Name");
     press_side_button();
     expect(!on_screen("Quick controls"), "In an app the side button does not open the controls");
@@ -2878,12 +2934,12 @@ void test_side_button()
     press_side_button();
     expect(!on_screen("Quick controls"), "Back closes the controls");
     expect_text("Brightness");
-    tap_label("Brightness");
+    tap_setting("Brightness");
     expect_text("80%");
     press_side_button();
     expect(!on_screen("80%") && on_screen("Cat"), "Back closes the brightness picker and keeps Settings");
     // The keyboard is put away, and the page that asked for it stays.
-    tap_label("Cat");
+    tap_setting("Cat");
     tap_label("Name");
     for (int wait = 0; wait < 10 && !keyboard_is_open(); ++wait) step(40);
     expect(keyboard_is_open(), "The cat's name is typed on the keyboard");
@@ -3007,7 +3063,7 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect_text(date);
     expect(icons_drawn_true(lv_screen_active()) >= 8, "A shelf shows its icons at double size");
     save_png(directory / "scenic-shelf-1.png");
-    tap(123, 134); // the second row's second app
+    tap(123, 167); // the name beneath the second row's second icon
     expect_text("Calculator");
     ui_check_launch(1);
     expect(home_launcher_page() == 0, "Home is its first page again");
@@ -3235,7 +3291,7 @@ void screenshots(const std::filesystem::path &directory)
     step(40);
     expect_text("Stop");
     tap(86,207);
-    expect(last_action == ACT_MEMO_DELETE, "Play mode disables recording");
+    expect(last_action == ACT_MEMO_STOP, "Playback stops from the left half of the expanded control");
     tap(230,207);
     expect(last_action == ACT_MEMO_STOP, "Playback stops from its own button");
     model.view.memo_state = MEMO_IDLE;
@@ -3250,12 +3306,13 @@ void screenshots(const std::filesystem::path &directory)
     model.view.memo_state = MEMO_RECORDING;
     model.view.memo_level = 76;
     model.view.memo_clipping = true;
+    std::snprintf(model.view.memo_detail,sizeof(model.view.memo_detail),"%s 0:03 / 1:00",tr("Rec"));
     step(40);
     expect_text("Stop + save");
     expect_text("MICROPHONE CLIPPING");
     save_png(directory / "notes-recording.png");
-    tap(86,207);
-    expect(last_action == ACT_MEMO_STOP, "Recording stops from its own button");
+    tap(230,207);
+    expect(last_action == ACT_MEMO_STOP, "Recording stops from the right half of the expanded control");
     model.view.memo_state = MEMO_IDLE;
     model.view.memo_clipping = false;
     tap(27, 21);
@@ -3347,8 +3404,8 @@ void screenshots(const std::filesystem::path &directory)
     expect(model.view.alarm_minute == 1, "Save alarm time");
     tap(246, 216);
     expect(!model.view.alarm_enabled, "Disable daily alarm");
-    tap(246, 216);
-    expect(model.view.alarm_enabled, "Enable daily alarm");
+    tap_label("Turn on");
+    expect(model.view.alarm_enabled && model.view.alarm_minute == 1, "Enable the saved daily alarm");
     save_png(directory / "alarm.png");
     int32_t seconds_to_alarm = model.view.alarm_hour * 3600 + model.view.alarm_minute * 60 -
         static_cast<int32_t>(local_epoch() % 86400);
@@ -3364,15 +3421,16 @@ void screenshots(const std::filesystem::path &directory)
     expect_text("Set time");
     tap(27, 21);
     open_settings();
+    expect_text("Display and power");expect_text("Personalization");expect_text("Device");
     expect_text("Auto dim");
     {
-        // Language: a tap changes it, keeps it and builds the page again in the other; the tile
+        // Language: a tap changes it, keeps it and builds the page again in the other; the row
         // names both in their own words whichever is on. A second tap comes back.
         lang_t was = lang(), other = was == LANG_RUSSIAN ? LANG_ENGLISH : LANG_RUSSIAN;
         expect_text("Language");
         expect_text("ENGLISH / РУССКИЙ");
         expect_text(was == LANG_RUSSIAN ? "RU" : "EN");
-        tap(80, 212);
+        tap_setting("Language");
         expect(lang() == other && settings_int("daylight", "lang_v1", -1) == other, "A tap on Language changes it and keeps it");
         expect(settings_int("dl_keys", "lang_v1", 0) == (other == LANG_RUSSIAN), "The keyboard's letters follow the language");
         lv_obj_t *title = find_label(lv_screen_active(), "Settings");
@@ -3382,39 +3440,48 @@ void screenshots(const std::filesystem::path &directory)
         expect_text("ENGLISH / РУССКИЙ");
         expect_text("Auto dim");
         if (!russian_run) save_png(directory / "settings-russian.png");
-        tap(80, 212);
+        tap_setting("Language");
         expect(lang() == was && settings_int("daylight", "lang_v1", -1) == was, "A second tap comes back");
         expect_text(was == LANG_RUSSIAN ? "RU" : "EN");
         // The rest of the suite types in Latin letters whatever the language.
         keyboard_letters(false);
     }
     int initial_brightness = model.view.brightness;
-    tap_label("Brightness");tap_label("20%");
+    tap_setting("Brightness");tap_label("20%");
     expect(model.view.brightness==20,"Brightness preset applies immediately");
-    tap_label("Brightness");tap_label("100%");
+    tap_setting("Brightness");tap_label("100%");
     expect(model.view.brightness==100,"Full brightness preset");
     model.view.brightness=initial_brightness;step(40);
-    tap(161, 70);
+    tap_setting("-");
     expect(model.view.brightness == initial_brightness - 10, "Brightness down");
-    tap(282, 70);
+    tap_setting("+");
     expect(model.view.brightness == initial_brightness, "Brightness up");
-    tap(100, 120);
-    expect(!model.view.auto_dim, "Dim toggle off");
-    tap(100, 120);
+    lv_point_t toggle;
+    int before_scroll = show_setting("Auto dim", toggle);
+    auto *settings_pane = settings_list(wait_label("Auto dim"));
+    auto *heading = wait_label("Settings");
+    lv_area_t header_before, header_after;lv_obj_get_coords(heading, &header_before);
+    settings_drag(toggle.x, toggle.y, std::max<int>(52, toggle.y - 80));
+    lv_obj_get_coords(heading, &header_after);
+    expect(lv_obj_get_scroll_y(settings_pane) > before_scroll + 20 && model.view.auto_dim &&
+           header_before.y1 == header_after.y1, "A drag on Auto dim scrolls the list under the fixed heading and keeps its setting");
+    tap_setting("Auto dim");
+    expect(!model.view.auto_dim && setting_says("Auto dim", false), "Dim toggle off");
+    tap_setting("Auto dim");
     save_png(directory / "settings.png");
     // Stay awake: off until asked for, and only a matter of outside power.
     expect_text("Stay awake");expect_text("WHILE USB IS CONNECTED");
     expect(!model.view.plugged_awake, "Stay awake starts off");
-    tap(230, 120);
-    expect(model.view.plugged_awake && model.view.auto_dim, "Stay awake toggle on");
+    tap_setting("Stay awake");
+    expect(model.view.plugged_awake && model.view.auto_dim && setting_says("Stay awake", true), "Stay awake toggle on");
     save_png(directory / "settings-awake.png");
     expect(standby_want(standby_dims(true, true, true), 600000, false, false) == SCREEN_LIT, "Plugged in and asked to, the display stays lit");
     expect(standby_want(standby_dims(true, true, false), 600000, false, false) == SCREEN_OFF, "On battery it still turns off");
     expect(standby_want(standby_dims(true, false, true), 61000, false, false) == SCREEN_DIM, "Without the setting it dims when plugged in");
     expect(standby_want(standby_dims(false, false, false), 600000, false, false) == SCREEN_LIT, "Auto dim off keeps it lit anywhere");
-    tap(230, 120);
+    tap_setting("Stay awake");
     expect(!model.view.plugged_awake, "Stay awake toggle off");
-    tap_label("Standby");
+    tap_setting("Standby");
     expect_text("Desk standby");
     tap_label("Desk standby");
     expect(model.view.desk_standby, "Desk standby is opt-in");
@@ -3452,6 +3519,7 @@ void screenshots(const std::filesystem::path &directory)
     test_update(directory);
     inspect_editors(directory);
     utility_workflows();
+    everyday_network_workflows(directory);
     bluetooth_workflow(directory);
     test_media_browsers(directory);
     test_everyday_files_media();

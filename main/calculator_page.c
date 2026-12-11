@@ -90,6 +90,13 @@ static void restore_units(void)
     }
     convert();
 }
+static void unit_card(int x,int width,size_t unit,int cmd)
+{
+    lv_obj_t *card=key(calc.parent,x,115,width,69,calculator_unit_name(unit),cmd,false);
+    lv_obj_align(lv_obj_get_child(card,0),LV_ALIGN_BOTTOM_MID,0,-9);
+    lv_obj_t *name=kit_fitted(card,4,7,width-8,calculator_unit_fullname(unit),KIT_SMALL,KIT_PAPER);
+    lv_obj_set_style_text_align(name,LV_TEXT_ALIGN_CENTER,0);
+}
 static void converter(void)
 {
     int family=calculator_unit_family(calc.from);
@@ -101,15 +108,18 @@ static void converter(void)
     lv_obj_t *card=ft_card(calc.parent,159,61,153,46);
     lv_obj_t *value=ft_heading(card,6,9,140,calc.data->result);
     lv_label_set_long_mode(value,LV_LABEL_LONG_MODE_DOTS);
-    ft_text(calc.parent,10,120,145,calculator_unit_fullname(calc.from),false);
-    ft_text(calc.parent,164,120,145,calculator_unit_fullname(calc.to),false);
-    key(calc.parent,8,137,145,47,calculator_unit_name(calc.from),FROM,false);
-    key(calc.parent,159,137,153,47,calculator_unit_name(calc.to),TO,false);
+    unit_card(8,145,calc.from,FROM);
+    unit_card(159,153,calc.to,TO);
 }
 static void keypad(void)
 {
     const char *line=calc.error[0]?calc.error:calc.evaluated?calc.last_answer:calc.data->text;
-    key(calc.parent,5,1,231,39,*line?line:"0",EDIT,false);
+    lv_obj_t *display=key(calc.parent,5,1,231,39,*line?line:"0",EDIT,false);
+    bool show_expression=calc.evaluated && !calc.error[0];
+    lv_obj_t *answer=lv_obj_get_child(display,0);
+    lv_obj_align(answer,show_expression?LV_ALIGN_BOTTOM_MID:LV_ALIGN_CENTER,0,show_expression?-1:0);
+    lv_obj_t *expression=kit_fitted(display,6,1,219,show_expression?calc.data->text:"",KIT_SMALL,KIT_SKY);
+    lv_obj_set_style_text_align(expression,LV_TEXT_ALIGN_CENTER,0);
     key(calc.parent,240,1,75,39,tr("History"),SHOW_HISTORY,false);
     for(size_t i=0;i<sizeof(keys)/sizeof(keys[0]);i++){
         key(calc.parent,5+62*(i%5),45+38*(i/5),58,35,keys[i],KEY_FIRST+(int)i,i==19);

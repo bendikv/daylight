@@ -223,7 +223,7 @@ msgstr "Впустить телефон"
 msgid "Phone link / visible"
 msgstr "Телефон / виден"
 
-#: main/ble_app.c
+#: main/ble_app.c main/device_journeys.c
 msgid "Paired devices / %u"
 msgstr "Связанные / %u"
 
@@ -1464,7 +1464,7 @@ msgstr "Изображение"
 msgid "Zoom -"
 msgstr "Меньше"
 
-#: main/browser_viewer.c
+#: main/browser_viewer.c main/instruments_image.c
 msgid "Fit"
 msgstr "Вписать"
 
@@ -1844,6 +1844,10 @@ msgid "Next"
 msgstr "Далее"
 
 #: main/file_tools.c
+msgid "Save note"
+msgstr "Сохранить"
+
+#: main/file_tools.c
 msgid "Check a file"
 msgstr "Проверка файла"
 
@@ -2000,6 +2004,10 @@ msgid "Use up to 2048 UTF-8 bytes"
 msgstr "До 2048 байт UTF-8"
 
 #: main/file_tools.c
+msgid "Enter some text"
+msgstr "Введите текст"
+
+#: main/file_tools.c
 msgid "Enter a valid file name"
 msgstr "Введите верное имя файла"
 
@@ -2020,6 +2028,14 @@ msgstr "Карта симулятора / извлечена"
 #: main/files_app.c
 msgid "Simulator card / mounted"
 msgstr "Карта симулятора / подключена"
+
+#: main/files_app.c
+msgid "Card changed. Refresh its status."
+msgstr "Карта сменилась. Обновите статус."
+
+#: main/files_app.c
+msgid "Finish the current file operation, then try again."
+msgstr "Завершите работу с файлами и повторите попытку."
 
 #: main/files_app.c
 msgid "Card changed"
@@ -2069,7 +2085,7 @@ msgstr " / Корзина"
 msgid "Clear"
 msgstr "Сброс"
 
-#: main/files_app.c
+#: main/files_app.c main/organizer.c
 msgid "Choose"
 msgstr "Выбрать"
 
@@ -2726,7 +2742,7 @@ msgstr "Диктофон"
 msgid "No battery"
 msgstr "Нет батареи"
 
-#: main/home_launcher.c main/library.c
+#: main/home_launcher.c main/library.c main/network_tools.c
 msgid "Wi-Fi Manager"
 msgstr "Wi-Fi"
 
@@ -2936,6 +2952,38 @@ msgstr "Заменить"
 
 # ---- main/instruments_image.c ----
 
+#: main/instruments_image.c main/ui.c
+msgid "Blue"
+msgstr "Голубой"
+
+#: main/instruments_image.c
+msgid "Gold"
+msgstr "Золотой"
+
+#: main/instruments_image.c
+msgid "Mint"
+msgstr "Мятный"
+
+#: main/instruments_image.c
+msgid "Navy"
+msgstr "Тёмно-синий"
+
+#: main/instruments_image.c
+msgid "Pink"
+msgstr "Розовый"
+
+#: main/instruments_image.c
+msgid "Purple"
+msgstr "Фиолетовый"
+
+#: main/instruments_image.c
+msgid "Red"
+msgstr "Красный"
+
+#: main/instruments_image.c main/ui.c
+msgid "White"
+msgstr "Белый"
+
 #: main/instruments_image.c
 msgid "Draft unavailable / export BMP to keep your work"
 msgstr "Черновика нет / сохраните BMP"
@@ -2969,8 +3017,8 @@ msgid "%ux / %u deg%s"
 msgstr "%ux / %u град%s"
 
 #: main/instruments_image.c
-msgid "Brush #%06X"
-msgstr "Кисть #%06X"
+msgid "%s brush"
+msgstr "Цвет кисти / %s"
 
 #: main/instruments_image.c
 msgid "Stroke restored"
@@ -3074,14 +3122,6 @@ msgstr "Только свет / динамик занят"
 #: main/instruments_media.c
 msgid "Choose a WAV file"
 msgstr "Выберите WAV"
-
-#: main/instruments_media.c
-msgid "%lu / %lu s    Queue off"
-msgstr "%lu / %lu с    Подряд: нет"
-
-#: main/instruments_media.c
-msgid "%lu / %lu s    Queue on"
-msgstr "%lu / %lu с    Подряд: да"
 
 #: main/instruments_media.c
 msgid "Browse Internal or SD to select a recording."
@@ -3698,29 +3738,17 @@ msgstr "Здесь нет сети"
 msgid "Set host"
 msgstr "Адрес"
 
-#: main/network_tools.c
-msgid "Address   %s"
-msgstr "Адрес     %s"
-
-#: main/network_tools.c
-msgid "unavailable"
-msgstr "нет"
-
-#: main/network_tools.c
-msgid "Gateway   %s"
-msgstr "Шлюз      %s"
-
 #: main/network_tools.c main/network_tools_io.c
 msgid "Not checked"
 msgstr "Не проверено"
 
-#: main/network_tools.c
-msgid "Check HTTPS"
-msgstr "Проверить HTTPS"
-
 #: main/network_tools.c main/ui.c
 msgid "Checking..."
 msgstr "Проверка..."
+
+#: main/network_tools.c
+msgid "Check HTTPS"
+msgstr "Проверить HTTPS"
 
 #: main/network_tools.c
 msgid "Connect Wi-Fi"
@@ -3747,16 +3775,24 @@ msgid "Time zone"
 msgstr "Часовой пояс"
 
 #: main/network_tools.c
-msgid "Compare first, then apply to the RTC."
-msgstr "Сначала сверьте, затем поставьте часы."
-
-#: main/network_tools.c
 msgid "Connect to Wi-Fi to compare the clock."
 msgstr "Подключите Wi-Fi, чтобы сверить часы."
 
 #: main/network_tools.c
 msgid "Review the difference before setting the clock."
 msgstr "Посмотрите разницу перед установкой."
+
+#: main/network_tools.c
+msgid "Your clock is behind"
+msgstr "Часы отстают"
+
+#: main/network_tools.c
+msgid "Your clock is ahead"
+msgstr "Часы спешат"
+
+#: main/network_tools.c
+msgid "Your clock matches"
+msgstr "Время совпадает"
 
 #: main/network_tools.c
 msgid "Compare"
@@ -3767,8 +3803,12 @@ msgid "Comparing..."
 msgstr "Сверяю..."
 
 #: main/network_tools.c
-msgid "Apply to RTC"
-msgstr "Поставить часы"
+msgid "Setting clock..."
+msgstr "Установка времени..."
+
+#: main/network_tools.c
+msgid "Set clock"
+msgstr "Установить"
 
 #: main/network_tools.c
 msgid "Local link details"
@@ -3777,6 +3817,14 @@ msgstr "Местная связь"
 #: main/network_tools.c
 msgid "UTC offset presets"
 msgstr "Смещения от UTC"
+
+#: main/network_tools.c
+msgid "Address   %s"
+msgstr "Адрес     %s"
+
+#: main/network_tools.c
+msgid "Gateway   %s"
+msgstr "Шлюз      %s"
 
 #: main/network_tools.c
 msgid "Read directly from the Wi-Fi interface"
@@ -3887,6 +3935,10 @@ msgid "Private hotspot"
 msgstr "Своя точка доступа"
 
 #: main/network_tools.c
+msgid "Disconnect from your network in Wi-Fi first."
+msgstr "Сначала отключитесь от сети в Wi-Fi."
+
+#: main/network_tools.c
 msgid "Choose a file to send or start the hotspot."
 msgstr "Выберите файл или запустите точку."
 
@@ -3897,10 +3949,6 @@ msgstr "Другой файл"
 #: main/network_tools.c
 msgid "Pick file"
 msgstr "Выбрать файл"
-
-#: main/network_tools.c
-msgid "Disconnect from your network in Wi-Fi first."
-msgstr "Сначала отключитесь от сети в Wi-Fi."
 
 #: main/network_tools.c
 msgid "Phone transfer test"
@@ -4682,10 +4730,6 @@ msgstr "Неизвестный вид записи"
 # ---- main/programs.c ----
 
 #: main/programs.c
-msgid "%s finished"
-msgstr "%s: время вышло"
-
-#: main/programs.c
 msgid "brightness volume sound display"
 msgstr "яркость громкость звук экран язык"
 
@@ -4802,6 +4846,14 @@ msgid "ble wireless pair pairing sensor beacon nearby phone link"
 msgstr "ble блютус связь датчик маяк рядом телефон"
 
 #: main/programs.c
+msgid "web internet search website bookmarks offline pages"
+msgstr "веб интернет поиск сайт закладки страницы офлайн"
+
+#: main/programs.c
+msgid "voice command teach phrase launch offline"
+msgstr "голос команда фраза обучение запуск офлайн"
+
+#: main/programs.c
 msgid "ntp timezone sync time"
 msgstr "ntp пояс сверка время"
 
@@ -4882,8 +4934,16 @@ msgid "Internal %d KiB / PSRAM %d KiB"
 msgstr "Внутр. %d КиБ / PSRAM %d КиБ"
 
 #: main/programs.c
-msgid "%lu s since boot"
-msgstr "%lu с от запуска"
+msgid "Latest reading"
+msgstr "Последний замер"
+
+#: main/programs.c
+msgid "%u s earlier"
+msgstr "На %u с раньше"
+
+#: main/programs.c
+msgid "%u min earlier"
+msgstr "На %u мин раньше"
 
 #: main/programs.c
 msgid "BATTERY"
@@ -5118,10 +5178,6 @@ msgstr "Драйвер карты недоступен"
 # ---- main/ui.c ----
 
 #: main/ui.c
-msgid "On"
-msgstr "Вкл"
-
-#: main/ui.c
 msgid "LOCAL TIME"
 msgstr "МЕСТНОЕ ВРЕМЯ"
 
@@ -5218,8 +5274,8 @@ msgid "Sync"
 msgstr "Синхр."
 
 #: main/ui.c
-msgid "TYPE >"
-msgstr "ВВОД >"
+msgid "Edit time"
+msgstr "Ввести время"
 
 #: main/ui.c
 msgid "HOURS"
@@ -5311,10 +5367,6 @@ msgid "The cat's name"
 msgstr "Имя кота"
 
 #: main/ui.c
-msgid "Blue"
-msgstr "Голубой"
-
-#: main/ui.c
 msgid "Ginger"
 msgstr "Рыжий"
 
@@ -5327,12 +5379,12 @@ msgid "Quiet"
 msgstr "Тихо"
 
 #: main/ui.c
-msgid "White"
-msgstr "Белый"
-
-#: main/ui.c
 msgid "Cat"
 msgstr "Кот"
+
+#: main/ui.c
+msgid "On"
+msgstr "Вкл"
 
 #: main/ui.c
 msgid "Needs attention"
@@ -5483,40 +5535,56 @@ msgid "Sleep until alarm"
 msgstr "Спать до будильника"
 
 #: main/ui.c
+msgid "Display and power"
+msgstr "Экран и питание"
+
+#: main/ui.c
 msgid "PICK LEVEL >"
 msgstr "ВЫБРАТЬ >"
-
-#: main/ui.c
-msgid "Auto dim"
-msgstr "Затемнение"
-
-#: main/ui.c
-msgid "PIN lock"
-msgstr "PIN-код"
-
-#: main/ui.c
-msgid "Stay awake"
-msgstr "Не гаснуть"
 
 #: main/ui.c
 msgid "1 MIN, OFF AFTER 5"
 msgstr "1 МИН, ВЫКЛ ЧЕРЕЗ 5"
 
 #: main/ui.c
+msgid "Auto dim"
+msgstr "Затемнение"
+
+#: main/ui.c
+msgid "Stay awake"
+msgstr "Не гаснуть"
+
+#: main/ui.c
 msgid "WHILE USB IS CONNECTED"
 msgstr "ПОКА ПОДКЛЮЧЁН USB"
 
 #: main/ui.c
-msgid "START, DISPLAY OFF"
-msgstr "СТАРТ, ЭКРАН ВЫКЛ"
+msgid "Desk standby / Sleep until alarm"
+msgstr "Режим ожидания / Сон до будильника"
+
+#: main/ui.c
+msgid "Personalization"
+msgstr "Персонализация"
+
+#: main/ui.c
+msgid "Language"
+msgstr "Язык"
 
 #: main/ui.c
 msgid "ON THE CLOCK CARD >"
 msgstr "НА КАРТОЧКЕ ЧАСОВ >"
 
 #: main/ui.c
-msgid "Language"
-msgstr "Язык"
+msgid "Device"
+msgstr "Устройство"
+
+#: main/ui.c
+msgid "PIN lock"
+msgstr "PIN-код"
+
+#: main/ui.c
+msgid "START, DISPLAY OFF"
+msgstr "СТАРТ, ЭКРАН ВЫКЛ"
 
 #: main/ui.c
 msgid "NEW >"
@@ -5641,6 +5709,10 @@ msgid "IF RESUMED"
 msgstr "ЕСЛИ ПРОДОЛЖИТЬ:"
 
 #: main/ui.c
+msgid "Keep session"
+msgstr "Продолжить"
+
+#: main/ui.c
 msgid "Reset?"
 msgstr "Сброс?"
 
@@ -5713,10 +5785,6 @@ msgid "Sound off"
 msgstr "Звук выкл."
 
 #: main/ui.c
-msgid "Alarm off"
-msgstr "Сигнал выключен"
-
-#: main/ui.c
 msgid "Alarm set"
 msgstr "Сигнал включён"
 
@@ -5727,6 +5795,10 @@ msgstr "Сохранить и вкл."
 #: main/ui.c
 msgid "Revert edits"
 msgstr "Отменить"
+
+#: main/ui.c
+msgid "Alarm off"
+msgstr "Сигнал выключен"
 
 #: main/ui.c
 msgid "Clock write failed - retry"
@@ -6025,6 +6097,10 @@ msgid "Pick an app. Say a phrase 3 times."
 msgstr "Выберите приложение и скажите фразу 3 раза."
 
 #: main/voice_shortcut_app.c
+msgid "Hold the circle below the screen to use a shortcut"
+msgstr "Для запуска удерживайте круг под экраном"
+
+#: main/voice_shortcut_app.c
 msgid "Works offline"
 msgstr "Работает без интернета"
 
@@ -6071,10 +6147,6 @@ msgid "Scan nearby"
 msgstr "Искать сети"
 
 #: main/wifi_app.c
-msgid "Add hidden network"
-msgstr "Скрытая сеть"
-
-#: main/wifi_app.c
 msgid "Access point details"
 msgstr "Точка доступа"
 
@@ -6085,6 +6157,10 @@ msgstr "Отключить / отмена"
 #: main/wifi_app.c
 msgid "Saved networks"
 msgstr "Свои сети"
+
+#: main/wifi_app.c
+msgid "Add hidden network"
+msgstr "Скрытая сеть"
 
 #: main/wifi_app.c
 msgid "IP and DNS"

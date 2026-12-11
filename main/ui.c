@@ -111,7 +111,8 @@ static struct {
     lv_obj_t *update_title, *update_detail, *update_bar, *awake_value;
     lv_obj_t *alarm_repeat_text, *alarm_sound_text, *desk_value, *standby_message;
     lv_obj_t *alarm_sound_panel, *alarm_sound_choices[ALARM_VOLUME_LEVELS];
-    bool lamps; /* the Settings tiles show On and Off as a lamp: the words have no room */
+    lv_obj_t *settings_list;
+    int32_t settings_scroll;
     uint32_t focus_reset_tick;
     bool reset_armed, time_edited;
     int discard_route;
@@ -186,33 +187,6 @@ static int text_wide(const char *text, const lv_font_t *font)
     return size.x;
 }
 
-/* The On or Off of a Settings tile, at its top right. It is the word where
-   every such tile has room for the word beside its name; where one has not,
-   as in Russian, each shows a lamp instead: lit for On, hollow for Off. */
-static lv_obj_t *on_off(lv_obj_t *tile, bool on)
-{
-    if(!ui.lamps) {
-        lv_obj_t *word = label(tile, 0, 0, on ? tr("On") : tr("Off"), body_font, KIT_SKY);
-        lv_obj_align(word, LV_ALIGN_TOP_RIGHT, -10, 3);
-        return word;
-    }
-    lv_obj_t *lamp = box(tile, 0, 0, 10, 10, KIT_SKY, 0);
-    lv_obj_align(lamp, LV_ALIGN_TOP_RIGHT, -8, 7);
-    box(lamp, 2, 2, 6, 6, on ? KIT_SKY : KIT_PANEL, 0);
-    return lamp;
-}
-static void on_off_set(lv_obj_t *mark, bool on)
-{
-    if(!mark) return;
-    if(lv_obj_check_type(mark, &lv_label_class)) {
-        text_if_changed(mark, on ? tr("On") : tr("Off"));
-        return;
-    }
-    lv_obj_t *core = lv_obj_get_child(mark, 0);
-    lv_color_t ink = lv_color_hex(on ? KIT_SKY : KIT_PANEL);
-    if(core && !lv_color_eq(lv_obj_get_style_bg_color(core, LV_PART_MAIN), ink)) lv_obj_set_style_bg_color(core, ink, 0);
-}
-
 static bool alarm_edited(const view_t *v)
 {
     return v->edit_hour != v->alarm_hour || v->edit_minute != v->alarm_minute ||
@@ -237,6 +211,11 @@ static void activate(int id)
             else if(ui.brightness_panel) id = NAV_BRIGHT_CANCEL;
             else if(ui.alarm_sound_panel) id = NAV_ALARM_SOUND_BACK;
         }
+    }
+    if (id == ACT_FOCUS_TOGGLE && ui.reset_armed && lv_tick_elaps(ui.focus_reset_tick) < 4000) {
+        ui.reset_armed = false;
+        render_values();
+        return;
     }
     if(id == ACT_FOCUS_RESET && (ui.view.focus_state == FOCUS_RUNNING || ui.view.focus_state == FOCUS_PAUSED)) {
         if(!ui.reset_armed || lv_tick_elaps(ui.focus_reset_tick) >= 4000) {
@@ -467,6 +446,7 @@ static void activate(int id)
             ui.page = ALARM;
             break;
         case NAV_SETTINGS:
+            if (ui.page != SETTINGS) ui.settings_scroll = 0;
             ui.page = SETTINGS;
             ui.cat_page = ui.update_page = ui.standby_page = false;
             break;
@@ -992,7 +972,13 @@ static void notes_page(void)
 static void note_capture_values(const view_t *v)
 {
     bool recording = v->memo_state == MEMO_RECORDING;
+    bool playing = v->memo_state == MEMO_PLAYING;
     bool idle = v->memo_state == MEMO_IDLE;
+    lv_obj_set_flag(ui.primary, LV_OBJ_FLAG_HIDDEN, playing);
+    lv_obj_set_flag(ui.alternate, LV_OBJ_FLAG_HIDDEN, recording);
+    lv_obj_set_width(ui.primary, recording ? 296 : 144);
+    lv_obj_set_x(ui.alternate, playing ? 12 : 164);
+    lv_obj_set_width(ui.alternate, playing ? 296 : 144);
     lv_obj_set_flag(ui.tag, LV_OBJ_FLAG_HIDDEN, idle);
     lv_obj_set_flag(ui.memo_storage, LV_OBJ_FLAG_HIDDEN, !idle);
     lv_obj_set_flag(ui.memo_track, LV_OBJ_FLAG_HIDDEN, !recording);
@@ -1075,7 +1061,8 @@ static void clock_page(void)
     page_header(ui.screen, top);
     lv_obj_t *fields = box(ui.screen, 12, 45, 296, alarm ? 75 : 89, KIT_ROYAL, 1);
     clickable(fields, NAV_TYPE_TIME);
-    label(fields, 242, 14, tr("TYPE >"), small_font, KIT_YELLOW);
+    lv_obj_t *edit = label(fields, 0, 0, tr("Edit time"), small_font, KIT_YELLOW);
+    lv_obj_align(edit, LV_ALIGN_TOP_RIGHT, -9, 14);
     if (alarm) ui.extra = label(fields, 16, 14, "", small_font, KIT_YELLOW);
     else {
         label(fields, 19, 14, tr("HOURS"), small_font, KIT_MUTED);
@@ -1218,7 +1205,8 @@ static void cat_row(int n, const char *name, const char *value, int nav, bool li
     lv_obj_t *row = box(ui.screen, 12, 45 + n * 39, 296, 35, KIT_PANEL, 10);
     clickable(row, nav);
     lv_obj_align(label(row, 0, 0, name, body_font, live ? KIT_PAPER : KIT_LINE), LV_ALIGN_LEFT_MID, 11, 0);
-    lv_obj_t *shown = kit_fitted(row, 0, 0, 150, value, body_font, live ? KIT_SKY : KIT_LINE);
+    int value_width = 296 - 11 - text_wide(name, body_font) - 8 - 12;
+    lv_obj_t *shown = kit_fitted(row, 0, 0, value_width, value, body_font, live ? KIT_SKY : KIT_LINE);
     lv_obj_set_style_text_align(shown, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(shown, LV_ALIGN_RIGHT_MID, -12, 0);
 }
@@ -1292,7 +1280,8 @@ static void update_settings(void)
     lv_obj_align(label(row, 0, 0, tr("Source"), body_font, KIT_PAPER), LV_ALIGN_LEFT_MID, 11, 0);
     if(v.source_set) snprintf(text, sizeof(text), "%s%s", v.host, v.plain ? tr(" / NOT ENCRYPTED") : v.token_set ? tr(" / TOKEN") : "");
     else snprintf(text, sizeof(text), "%s", tr("NOT SET"));
-    lv_obj_t *source = kit_fitted(row, 0, 0, 204, text, small_font, v.source_set ? KIT_SKY : KIT_LINE);
+    int source_width = 296 - 11 - text_wide(tr("Source"), body_font) - 8 - 12;
+    lv_obj_t *source = kit_fitted(row, 0, 0, source_width, text, small_font, v.source_set ? KIT_SKY : KIT_LINE);
     lv_obj_set_style_text_align(source, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(source, LV_ALIGN_RIGHT_MID, -12, 0);
 
@@ -1415,6 +1404,23 @@ static void standby_settings(void)
     lv_label_set_long_mode(ui.standby_message, LV_LABEL_LONG_WRAP);
 }
 
+static void settings_section(int y, const char *title)
+{
+    lv_obj_t *heading = label(ui.settings_list, 10, y, title, small_font, KIT_SKY);
+    lv_obj_set_style_text_letter_space(heading, 1, 0);
+}
+
+static lv_obj_t *settings_row(int y, const char *name, const char *detail, const char *value, int action)
+{
+    lv_obj_t *row = box(ui.settings_list, 4, y, 298, 44, KIT_PANEL, 1);
+    clickable(row, action);
+    label(row, 10, 4, name, body_font, KIT_PAPER);
+    kit_fitted(row, 10, 26, 277, detail, small_font, KIT_MUTED);
+    lv_obj_t *shown = label(row, 0, 0, value, body_font, KIT_SKY);
+    lv_obj_align(shown, LV_ALIGN_TOP_RIGHT, -10, 4);
+    return shown;
+}
+
 static void settings_page(void)
 {
     if(ui.cat_page) {
@@ -1431,66 +1437,36 @@ static void settings_page(void)
     }
     page_header(ui.screen, (header_t){.title = tr("Settings"), .action = {
         ACTION(tr("System"), KIT_PANEL, KIT_SKY, NAV_SYSTEM)}});
-    lv_obj_t *light = box(ui.screen, 12, 45, 296, 47, KIT_PANEL, 10);
-    lv_obj_t *level = box(light, 3, 1, 121, 41, KIT_PANEL, 0);
-    clickable(level, NAV_BRIGHT_LEVELS);
-    label(level, 7, 4, tr("Brightness"), body_font, KIT_PAPER);
-    label(level, 7, 25, tr("PICK LEVEL >"), small_font, KIT_SKY);
-    ui.previous = button(light, 130, 3, 41, 41, KIT_RAISED, KIT_PAPER, "-", ACT_BRIGHT_DOWN, NULL);
+    ui.settings_list = kit_scroll(ui.screen, 6, 41, 308, 199);
+    settings_section(3, tr("Display and power"));
+    lv_obj_t *light = box(ui.settings_list, 4, 20, 298, 46, KIT_PANEL, 1);
+    clickable(light, NAV_BRIGHT_LEVELS);
+    label(light, 10, 4, tr("Brightness"), body_font, KIT_PAPER);
+    label(light, 10, 26, tr("PICK LEVEL >"), small_font, KIT_SKY);
+    ui.previous = button(light, 135, 1, 44, 44, KIT_RAISED, KIT_PAPER, "-", ACT_BRIGHT_DOWN, NULL);
     ui.value = label(light, 0, 0, "", body_font, KIT_PAPER);
-    lv_obj_align(ui.value, LV_ALIGN_CENTER, 63, 0);
-    ui.next = button(light, 247, 3, 45, 41, KIT_RAISED, KIT_PAPER, "+", ACT_BRIGHT_UP, NULL);
+    lv_obj_align(ui.value, LV_ALIGN_CENTER, 65, 0);
+    ui.next = button(light, 251, 1, 44, 44, KIT_RAISED, KIT_PAPER, "+", ACT_BRIGHT_UP, NULL);
 
-    /* Two tiles to a row, the right one wider for the longer names. */
-    static const struct { const char *name; int wide; } on_off_tiles[] = {
-        {N_("Auto dim"), 136}, {N_("Stay awake"), 152}, {N_("PIN lock"), 136}, {N_("Cat"), 152}};
-    int word = text_wide(tr("On"), body_font), other = text_wide(tr("Off"), body_font);
-    if(other > word) word = other;
-    ui.lamps = false;
-    for(unsigned i = 0; i < sizeof(on_off_tiles) / sizeof(*on_off_tiles); ++i)
-        if(11 + text_wide(tr(on_off_tiles[i].name), body_font) + 2 + word + 10 > on_off_tiles[i].wide) ui.lamps = true;
-    lv_obj_t *dimmer = box(ui.screen, 12, 98, 136, 41, KIT_PANEL, 10);
-    clickable(dimmer, ACT_DIM_TOGGLE);
-    label(dimmer, 11, 3, tr("Auto dim"), body_font, KIT_PAPER);
-    label(dimmer, 11, 24, tr("1 MIN, OFF AFTER 5"), small_font, KIT_MUTED);
-    ui.secondary = on_off(dimmer, ui.view.auto_dim);
-    lv_obj_t *awake = box(ui.screen, 156, 98, 152, 41, KIT_PANEL, 10);
-    clickable(awake, ACT_PLUGGED_AWAKE_TOGGLE);
-    label(awake, 11, 3, tr("Stay awake"), body_font, KIT_PAPER);
-    label(awake, 11, 24, tr("WHILE USB IS CONNECTED"), small_font, KIT_MUTED);
-    ui.awake_value = on_off(awake, ui.view.plugged_awake);
+    ui.secondary = settings_row(70, tr("Auto dim"), tr("1 MIN, OFF AFTER 5"),
+                                ui.view.auto_dim ? tr("On") : tr("Off"), ACT_DIM_TOGGLE);
+    ui.awake_value = settings_row(118, tr("Stay awake"), tr("WHILE USB IS CONNECTED"),
+                                  ui.view.plugged_awake ? tr("On") : tr("Off"), ACT_PLUGGED_AWAKE_TOGGLE);
+    ui.desk_value = settings_row(166, tr("Standby"), tr("Desk standby / Sleep until alarm"),
+                                 ui.view.desk_standby ? tr("On") : tr("Off"), NAV_STANDBY);
 
-    lv_obj_t *pin = box(ui.screen, 12, 145, 136, 41, KIT_PANEL, 10);
-    clickable(pin, NAV_PIN);
-    label(pin, 11, 3, tr("PIN lock"), body_font, KIT_PAPER);
-    label(pin, 11, 24, tr("START, DISPLAY OFF"), small_font, KIT_MUTED);
-    on_off(pin, lock_enabled());
-    lv_obj_t *pet = box(ui.screen, 156, 145, 152, 41, KIT_PANEL, 10);
-    clickable(pet, NAV_CAT);
-    label(pet, 11, 3, tr("Cat"), body_font, KIT_PAPER);
-    label(pet, 11, 24, tr("ON THE CLOCK CARD >"), small_font, KIT_MUTED);
-    on_off(pet, cat_enabled());
+    settings_section(218, tr("Personalization"));
+    settings_row(235, tr("Language"), "ENGLISH / РУССКИЙ", lang() == LANG_RUSSIAN ? "RU" : "EN", NAV_LANGUAGE);
+    settings_row(283, tr("Cat"), tr("ON THE CLOCK CARD >"), cat_enabled() ? tr("On") : tr("Off"), NAV_CAT);
 
+    settings_section(335, tr("Device"));
+    settings_row(352, tr("PIN lock"), tr("START, DISPLAY OFF"), lock_enabled() ? tr("On") : tr("Off"), NAV_PIN);
     nu_view_t update;
     netupdate_view(&update);
-    bool fresh = update.state == NU_AVAILABLE || update.state == NU_READY;
-    /* The caption names both languages in their own words, whichever is on:
-       someone who cannot read the screen still finds the way back. */
-    lv_obj_t *speech = box(ui.screen, 12, 192, 136, 41, KIT_PANEL, 10);
-    clickable(speech, NAV_LANGUAGE);
-    label(speech, 11, 3, tr("Language"), body_font, KIT_PAPER);
-    label(speech, 11, 24, "ENGLISH / РУССКИЙ", small_font, KIT_MUTED);
-    lv_obj_align(label(speech, 0, 0, lang() == LANG_RUSSIAN ? "RU" : "EN", body_font, KIT_SKY), LV_ALIGN_TOP_RIGHT, -10, 3);
-    lv_obj_t *newer = box(ui.screen, 156, 192, 72, 41, KIT_PANEL, 10);
-    clickable(newer, NAV_UPDATE);
-    kit_fitted(newer, 8, 5, 58, tr("Update"), small_font, KIT_PAPER);
     char installed[24];
     snprintf(installed, sizeof(installed), "%s >", update.version);
-    kit_fitted(newer, 8, 24, 58, fresh ? tr("NEW >") : installed, small_font, fresh ? KIT_YELLOW : KIT_MUTED);
-    lv_obj_t *idle = box(ui.screen, 236, 192, 72, 41, KIT_PANEL, 10);
-    clickable(idle, NAV_STANDBY);
-    kit_fitted(idle, 8, 5, 58, tr("Standby"), small_font, KIT_PAPER);
-    label(idle, 8, 24, ">", small_font, KIT_SKY);
+    settings_row(400, tr("Update"), tr("UPDATE OVER WI-FI"),
+                 update.state == NU_AVAILABLE || update.state == NU_READY ? tr("NEW >") : installed, NAV_UPDATE);
 }
 
 static void controls_values(void)
@@ -1685,6 +1661,10 @@ static void paint_page(void)
     home_launcher_close();
     if (ui.page != HOME) home_launcher_leave();
 #endif
+    if (ui.settings_list) {
+        ui.settings_scroll = ui.page == SETTINGS ? lv_obj_get_scroll_y(ui.settings_list) : 0;
+        ui.settings_list = NULL;
+    }
     ui.extra = ui.glint = ui.latest = ui.brightness_panel = NULL;
     ui.scene = ui.status_zone = NULL;
     ui.horizon = false;
@@ -1737,6 +1717,7 @@ static void paint_page(void)
         }
     }
     kit_release(true);
+    if (ui.settings_list && ui.settings_scroll > 0) lv_obj_scroll_to_y(ui.settings_list, ui.settings_scroll, LV_ANIM_OFF);
     if(ui.loaded) render_values();
 }
 
@@ -1848,7 +1829,7 @@ static void focus_values(void)
         snprintf(buf, sizeof(buf), "%s %02d:%02d", v->focus_state==FOCUS_PAUSED ? tr("IF RESUMED") : tr("FINISH AT"), finish/60, finish%60);
     } else buf[0]=0;
     text_if_changed(ui.extra, buf);
-    text_if_changed(ui.primary_text, actions[v->focus_state]);
+    text_if_changed(ui.primary_text, ui.reset_armed ? tr("Keep session") : actions[v->focus_state]);
     text_if_changed(ui.alternate_text, ui.reset_armed ? tr("Reset?") : tr("Reset"));
     bool active = v->focus_state == FOCUS_RUNNING || v->focus_state == FOCUS_PAUSED;
     const int times[] = {5, 25, 50};
@@ -1924,11 +1905,14 @@ static void render_values(void)
                 snprintf(buf, sizeof(buf), tr("Sound %u%%"), (unsigned)v->alarm_volume);
                 text_if_changed(ui.alarm_sound_text, v->alarm_volume ? buf : tr("Sound off"));
                 select_alarm_sound();
-                text_if_changed(ui.primary_text, !changed ? (v->alarm_enabled ? tr("Alarm set") : tr("Alarm off")) :
+                text_if_changed(ui.primary_text, !changed ? (v->alarm_enabled ? tr("Alarm set") : tr("Turn on")) :
                                 v->alarm_enabled ? tr("Save alarm") : tr("Set and enable"));
-                disabled(ui.primary, !changed);
+                disabled(ui.primary, !changed && v->alarm_enabled);
+                bool enable_only = !changed && !v->alarm_enabled;
+                lv_obj_set_width(ui.primary, enable_only ? 296 : 165);
+                lv_obj_set_flag(ui.alternate, LV_OBJ_FLAG_HIDDEN, enable_only);
                 text_if_changed(ui.alternate_text, changed ? tr("Revert edits") :
-                                v->alarm_enabled ? tr("Turn off") : tr("Turn on"));
+                                v->alarm_enabled ? tr("Turn off") : tr("Alarm off"));
             } else {
                 bool saved = ui.awaiting_clock_save && v->clock_valid &&
                              v->edit_hour == v->hour && v->edit_minute == v->minute;
@@ -1950,8 +1934,9 @@ static void render_values(void)
             disabled(ui.next, v->brightness >= 100);
             snprintf(buf, sizeof(buf), "%d%%", v->brightness);
             text_if_changed(ui.value, buf);
-            on_off_set(ui.secondary, v->auto_dim);
-            on_off_set(ui.awake_value, v->plugged_awake);
+            text_if_changed(ui.secondary, v->auto_dim ? tr("On") : tr("Off"));
+            text_if_changed(ui.awake_value, v->plugged_awake ? tr("On") : tr("Off"));
+            text_if_changed(ui.desk_value, v->desk_standby ? tr("On") : tr("Off"));
             break;
         case LIBRARY: case PROGRAM: break;
     }
@@ -2456,6 +2441,21 @@ bool ui_check_core(char *summary, size_t cap)
     if(!ui.brightness_panel) goto done;
     check_tap(lv_obj_get_child(ui.brightness_panel, 0));
     if(ui.brightness_panel) goto done;
+
+    stage = "Scroll Settings and return from Standby";
+    lv_obj_update_layout(ui.screen);
+    if (!ui_check_pointer_stroke(pointer, (lv_point_t){150, 184}, (lv_point_t){150, 78}) ||
+        !ui.settings_list || lv_obj_get_scroll_y(ui.settings_list) < 40) goto done;
+    lv_obj_t *standby_row = lv_obj_get_parent(ui.desk_value);
+    lv_obj_scroll_to_view(standby_row, LV_ANIM_OFF);
+    lv_obj_update_layout(ui.screen);
+    int32_t place = lv_obj_get_scroll_y(ui.settings_list);
+    lv_area_t row;
+    lv_obj_get_coords(standby_row, &row);
+    lv_point_t at = {150, (row.y1 + row.y2) / 2};
+    if (!ui_check_pointer_stroke(pointer, at, at) || !ui.standby_page ||
+        !ui_check_pointer_stroke(pointer, (lv_point_t){27, 21}, (lv_point_t){27, 21}) ||
+        !ui.settings_list || lv_obj_get_scroll_y(ui.settings_list) != place) goto done;
 
     stage = "Clock keypad and quick controls";
     if(!ui_check_launch(11) || !check_editor(true)) goto done;

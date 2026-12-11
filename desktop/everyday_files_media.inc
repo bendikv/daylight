@@ -2,26 +2,41 @@
 void test_everyday_files_media()
 {
     from_home(21);tap_label("Internal");tap_label("Find");fill_text("field");
-    tap_label("Save");wait_label("field.txt");tap_label("Clear");wait_label("Find");leave_program(21);
+    tap_label("Find");wait_label("field.txt");tap_label("Clear");wait_label("Find");leave_program(21);
     from_home(22);tap_label("SD Trash");wait_label("SD / Trash");leave_program(22);
 
     from_home(24);tap_label("Quick note");fill_text("Meeting at ten");
-    tap_label("Apply");tap_label("Save file");wait_label("Saved to Internal/Note-0001.txt");
+    tap_label("Save note");wait_label("Saved to Internal/Note-0001.txt");
     tap_label("Back");leave_program(24);
     from_home(24);tap_label("Quick note");fill_text("Second note");
-    tap_label("Apply");tap_label("Save file");wait_label("Saved to Internal/Note-0002.txt");leave_program(24);
+    tap_label("Save note");wait_label("Saved to Internal/Note-0002.txt");leave_program(24);
     from_home(24);tap_label("Open file");tap_label("Internal");tap_label("Find");fill_text("Note-0001");
-    tap_label("Save");tap_label("Note-0001.txt");wait_label("Meeting at ten");leave_program(24);
+    tap_label("Find");tap_label("Note-0001.txt");wait_label("Meeting at ten");leave_program(24);
     from_home(27);tap_label("Open file");tap_label("Internal");tap_label("Find");fill_text("field.txt");
-    tap_label("Save");tap_label("field.txt");wait_label("Mismatch");leave_program(27);
+    tap_label("Find");tap_label("field.txt");wait_label("Mismatch");
+    expect(lv_color_eq(lv_obj_get_style_bg_color(lv_obj_get_parent(wait_label("Verify again")), LV_PART_MAIN),
+                       lv_color_hex(KIT_ROYAL)), "Recheck is the primary action when an expected hash exists");
+    leave_program(27);
     from_home(30);tap_label("Continue");wait_label("2 / 2");tap_label("2 / 2");
-    fill_text("1");tap_label("Go");wait_label("1 / 2");leave_program(30);
+    fill_text("1");tap_label("Go");wait_label("1 / 2");
+    tap_label("Mark page");wait_label("Unmark page");tap_label("Unmark page");wait_label("Mark page");
+    leave_program(30);
 
-    from_home(31);tap_label("New");tap_label("Tomorrow");tap_label("Today");
+    from_home(31);tap_label("Completed");tap_label("Active");tap_label("New");tap_label("Tomorrow");tap_label("Today");
     tap_label("No date");wait_label("Due YYYY-MM-DD: -");tap_label("Cancel");leave_program(31);
     from_home(32);tap_label("To pack");tap_label("Pack");wait_label("Everything packed");
-    tap_label("All items");wait_label("Microphone");tap_label("Undo");leave_program(32);
+    tap_label("All items");wait_label("Microphone");tap_label("Undo");wait_label("Pack");
+    // Fill two pages in the normal packing form, then complete the last page in place.
+    for (int i=0;i<6;++i) {
+        tap_label("New");form_field("Item: Tap to enter",("Cable "+std::to_string(i)).c_str());
+        form_field("Kit: Tap to enter","Travel");tap_label("Save");wait_label("New");
+    }
+    tap_label("Next");wait_label("Cable 5");tap_label("Pack");wait_label("Prev");
+    tap_label("Prev");tap_label("To pack");tap_label("Next");tap_label("Pack");wait_label("All items");
+    leave_program(32);
     from_home(33);tap_label("Tea");tap_label("Repeat purchase");wait_label("Purchase: Tea");
+    tap_label("Choose");tap(26,20);wait_label("Purchase: Tea");
+    tap_label("Choose");tap_label("Meals");wait_label("Category: Meals");
     form_field("Amount: 3.25","2.00");tap_label("Save");tap_label("Totals");wait_label("Totals / All categories\n\nUSD  10.00\n");
     leave_program(33);
 

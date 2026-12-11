@@ -202,7 +202,16 @@ static void execute(work_t *w)
         esp_err_t err=j->op==FS_SD_MOUNT ? sd_card_mount() :
             sd_card_eject(j->card_generation);
         r->ok=err==ESP_OK;
-        if (!r->ok) snprintf(r->message,sizeof(r->message),"%s",esp_err_to_name(err));
+        if (!r->ok) {
+            sd_info_t sd; sd_card_status(&sd);
+            const char *why = tr(sd.detail);
+            if (j->op == FS_SD_EJECT && err == ESP_ERR_INVALID_STATE)
+                why = sd.generation == j->card_generation && sd.state == SD_MOUNTED ?
+                    tr("Finish the current file operation, then try again.") : tr("Card changed. Refresh its status.");
+            else if (j->op == FS_SD_MOUNT && err == ESP_ERR_TIMEOUT && sd.generation == j->card_generation)
+                why = tr("Finish the current file operation, then try again.");
+            snprintf(r->message, sizeof(r->message), "%s", *why ? why : esp_err_to_name(err));
+        }
 #else
         if(j->op==FS_SD_MOUNT || j->card_generation==atomic_load(&host_generation)) {
             atomic_store(&host_mounted,j->op==FS_SD_MOUNT);atomic_fetch_add(&host_generation,1);r->ok=true;events_post(EVENT_CARD);
@@ -504,7 +513,8 @@ static void draw_page(void)
         static const char *headings[]={N_("New folder"),N_("New file"),N_("Rename"),N_("Filter"),N_("Paste as"),N_("Edit text")};
         const char *data=ui.retry_value?ui.retry_value:ui.input==TEXT_CONTENT&&ui.reader?ui.reader->text:
             ui.input==NAME_RENAME?ui.entry.name:ui.input==NAME_FILTER?ui.filter:"";
-        ui.field=keyboard_open(ui.parent,&(keyboard_t){.title=tr(headings[ui.input]),.value=data,.accept=tr("Save"),
+        ui.field=keyboard_open(ui.parent,&(keyboard_t){.title=tr(headings[ui.input]),.value=data,
+            .accept=ui.input==NAME_FILTER?tr("Find"):tr("Save"),
             .multiline=ui.input==TEXT_CONTENT,.limit=ui.input==TEXT_CONTENT?FILES_TEXT:FILES_PATH-1,
             .kind=ui.input==TEXT_CONTENT?KEYS_SENTENCE:KEYS_TEXT,.done=typed});
         free(ui.retry_value);ui.retry_value=NULL;

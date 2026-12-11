@@ -1,6 +1,7 @@
 #include "file_tools.h"
 #include "lang.h"
 #include "worker.h"
+#include "toast.h"
 #include "kit.h"
 #include "apps.h"
 #include "file_tools_data.h"
@@ -186,8 +187,13 @@ static void complete(void *a)
         snprintf(last_book.path,sizeof(last_book.path),"%s",j->path);
     }
     if(j->op==READ_FILE){t.have_undo=false;t.search[0]=0;t.match=0;}
-    if(j->op==WRITE||j->op==WRITE_MARK||j->op==WRITE_MANIFEST){
-        note(j->message[0]?j->message:j->op==WRITE_MARK?(removed_mark?tr("Bookmark removed"):tr("Bookmark saved")):tr("Saved"),PANEL);return;
+    if(j->op==WRITE_MARK){
+        t.state=PANEL;show();
+        toast_show(TOAST_NOTE,removed_mark?tr("Bookmark removed"):tr("Bookmark saved"));
+        return;
+    }
+    if(j->op==WRITE||j->op==WRITE_MANIFEST){
+        note(j->message[0]?j->message:tr("Saved"),PANEL);return;
     }
     t.state=PANEL;show();
 }
@@ -224,6 +230,11 @@ static void pick(bool directory)
 {t.key=directory?MAKE_NAME:OPEN;t.state=PICK;files_app_pick(t.p,directory,chosen);}
 static void button(int x,int y,int w,int h,const char *s,cmd_t cmd){ft_button(t.p,x,y,w,h,s,(int)cmd,action);}
 static uint64_t pages(const request_t *j){return j->book.bytes?(j->book.bytes-1)/BOOK_PAGE+1:1;}
+static bool page_marked(const book_state_t *book)
+{
+    for(unsigned i=0;i<book->count;++i)if(book->marks[i]==book->page)return true;
+    return false;
+}
 static uint32_t show_key(void)
 {
     const request_t *j=t.doc;
@@ -256,7 +267,7 @@ static void show_page(void)
         const char *name=t.key==EXPECTED?tr("Expected SHA-256"):t.key==FIND?tr("Find text"):t.key==MAKE_NAME?tr("New file name"):t.key==JUMP?tr("Go to page"):tr("Edit draft");
         const char *initial=t.key==EDIT?j->text:t.key==EXPECTED?j->expected:t.key==FIND?t.search:t.key==MAKE_NAME?"note.txt":"";
         size_t limit=t.key==EDIT?FILES_TEXT:t.key==JUMP?12:t.key==MAKE_NAME?120:64;
-        const char *accept=t.key==EDIT?tr("Apply"):t.key==FIND?tr("Find"):t.key==JUMP?tr("Go"):t.key==EXPECTED?tr("Check"):tr("Next");
+        const char *accept=t.key==EDIT?(j->quick_note?tr("Save note"):tr("Apply")):t.key==FIND?tr("Find"):t.key==JUMP?tr("Go"):t.key==EXPECTED?tr("Check"):tr("Next");
         t.field=ft_keyboard(t.p,(keyboard_t){.title=name,.value=initial,.multiline=t.key==EDIT,.limit=limit,.accept=accept,
             .kind=t.key==EDIT?KEYS_SENTENCE:t.key==EXPECTED?KEYS_HEX:t.key==JUMP?KEYS_DIGITS:KEYS_TEXT},action,APPLY,BACK);
         return;
@@ -294,14 +305,15 @@ static void show_page(void)
             button(5,92,151,40,tr("Save .sha256"),MANIFEST_SAVE);}
         if(j->app==30||(!j->editable&&j->app==24)){button(5,47,151,40,tr("Go to page"),JUMP);}
         if(j->app==30){
-            bool marked=false;for(unsigned i=0;i<j->book.count;++i)marked|=j->book.marks[i]==j->book.page;
-            button(161,47,152,40,marked?tr("Unmark page"):tr("Mark page"),MARK);button(5,92,151,40,tr("Bookmarks"),BOOKMARKS);
+            button(161,47,152,40,page_marked(&j->book)?tr("Unmark page"):tr("Mark page"),MARK);button(5,92,151,40,tr("Bookmarks"),BOOKMARKS);
         }
         return;
     }
     char location[FILES_PATH+12];const char *leaf=strrchr(j->path,'/');
     snprintf(location,sizeof(location),"%s / %s",j->volume?"SD":tr("Internal"),leaf?leaf+1:j->path);
-    ft_text(t.p,7,10,216,location,false);button(232,1,81,34,tr("More"),MORE);
+    ft_text(t.p,7,10,j->app==30?102:216,location,false);
+    if(j->app==30)button(114,1,115,34,page_marked(&j->book)?tr("Unmark page"):tr("Mark page"),MARK);
+    button(232,1,81,34,tr("More"),MORE);
     if(j->app==27){
         lv_obj_t *card=ft_card(t.p,7,41,306,94);
         const char *verdict=!j->expected[0]?(j->invalid_manifest?tr("Check .sha256 file"):tr("No expected digest")):strcmp(j->hash,j->expected)?tr("Mismatch"):tr("Match");
@@ -310,7 +322,14 @@ static void show_page(void)
         ft_text(card,9,39,290,"SHA-256",false);
         // Fixed rows keep all 64 hexadecimal characters readable.
         char digest[70];snprintf(digest,sizeof(digest),"%.32s\n%.32s",j->hash,j->hash+32);ft_text(card,9,54,290,digest,true);
-        button(7,146,147,45,tr("Verify again"),VERIFY);ft_primary(t.p,161,146,152,45,tr("Enter digest"),EXPECTED,action);return;
+        if(j->expected[0]){
+            ft_primary(t.p,7,146,147,45,tr("Verify again"),VERIFY,action);
+            button(161,146,152,45,tr("Enter digest"),EXPECTED);
+        }else{
+            button(7,146,147,45,tr("Verify again"),VERIFY);
+            ft_primary(t.p,161,146,152,45,tr("Enter digest"),EXPECTED,action);
+        }
+        return;
     }
     if(j->app==24&&j->editable){
         lv_obj_t *pane=ft_scroll(t.p,35,101);
@@ -397,7 +416,10 @@ static void action(int c)
     case APPLY:{
         const char *s=lv_textarea_get_text(t.field);
         if(t.key==EDIT){size_t n=strlen(s);if(n>FILES_TEXT||!files_utf8(s,n,true)){keyboard_message(tr("Use up to 2048 UTF-8 bytes"));return;}
-            if(strcmp(s,j->text)){strcpy(t.previous,j->text);strcpy(j->text,s);t.have_undo=true;}t.state=PANEL;}
+            if(j->quick_note && !n){keyboard_message(tr("Enter some text"));return;}
+            if(strcmp(s,j->text)){strcpy(t.previous,j->text);strcpy(j->text,s);t.have_undo=true;}
+            if(j->quick_note){submit(WRITE,j);return;}
+            t.state=PANEL;}
         else if(t.key==MAKE_NAME){if(!files_join(j->path,sizeof(j->path),t.folder,s)){keyboard_message(tr("Enter a valid file name"));return;}j->editable=true;j->create=true;t.selected=true;t.key=EDIT;t.state=KEYS;}
         else if(t.key==EXPECTED){char exp[65];if(!file_digest_text(s,exp,false)){keyboard_message(tr("Enter 64 hex digits"));return;}strcpy(j->expected,exp);submit(REHASH,j);return;}
         else if(t.key==JUMP){char *end;errno=0;uint64_t n=strtoull(s,&end,10);if(!*s||*end||errno||!n||n>pages(j)){keyboard_message(tr("Page outside this book"));return;}go_page(n-1);return;}

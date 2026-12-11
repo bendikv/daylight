@@ -56,6 +56,7 @@ static bool install_example(char *,size_t);
 static portMUX_TYPE lock=portMUX_INITIALIZER_UNLOCKED;
 static unsigned session, painted;
 static selection_t search_results[PAGE_SIZE],pending_selection,last_run;
+static char last_run_title[sizeof(((package_t *)0)->title)];
 static lv_obj_t *content,*guest_number;
 static char rendered_id[64],rendered_button[49];
 static unsigned rendered_gen;
@@ -325,6 +326,7 @@ static void *work(void *arg)
                     if(s->running){
                         portENTER_CRITICAL(&lock);
                         strcpy(last_run.id,chosen->id);strcpy(last_run.hash,chosen->hash);last_run.generation=s->gen;
+                        strcpy(last_run_title,chosen->title);
                         portEXIT_CRITICAL(&lock);
                     }
                     if(!s->running) snprintf(s->msg,sizeof(s->msg),"%s",s->vm.error);
@@ -394,9 +396,9 @@ static lv_obj_t *panel(int y,int h)
 {
     return kit_box(content,7,y,306,h,KIT_PANEL);
 }
-static void button(int x,int y,int width,const char *text,unsigned action,bool primary)
+static lv_obj_t *button(int x,int y,int width,const char *text,unsigned action,bool primary)
 {
-    kit_button(content,x,y,width,42,text,primary?KIT_ROYAL:KIT_RAISED,KIT_PAPER,hit,(void*)(uintptr_t)action);
+    return kit_button(content,x,y,width,42,text,primary?KIT_ROYAL:KIT_RAISED,KIT_PAPER,hit,(void*)(uintptr_t)action);
 }
 static void draw(lv_timer_t *timer)
 {
@@ -418,7 +420,12 @@ static void draw(lv_timer_t *timer)
     guest_number=NULL;lv_obj_clean(content);lv_obj_scroll_to_y(content,0,LV_ANIM_OFF);
     if(snapshot.review){
         lv_obj_t *card=panel(4,92);
-        label(card,12,4,281,entry->title,&day_pixel_body);
+        lv_point_t extent;
+        lv_text_get_size(&extent,entry->title,&day_pixel_body,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+        const lv_font_t *title_font=extent.x<=281?&day_pixel_body:&day_pixel_small;
+        lv_obj_t *name=label(card,12,4,281,entry->title,title_font);
+        lv_label_set_long_mode(name,LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_height(name,27);
         label(card,12,32,281,entry->id,&day_pixel_small);
         label(card,12,51,281,tr("Unsigned app / No system permissions"),&day_pixel_small);
         char fingerprint[40];snprintf(fingerprint,sizeof(fingerprint),"SHA-256   %.16s...",entry->hash);
@@ -436,11 +443,21 @@ static void draw(lv_timer_t *timer)
         button(7,140,119,tr("Close app"),20+snapshot.page,false);
         if(snapshot.vm.button[0])button(133,140,180,snapshot.vm.button,11,true);
     }else{
+        char recent_title[sizeof(last_run_title)];
         portENTER_CRITICAL(&lock);
         bool recent=last_run.id[0] && last_run.generation==snapshot.gen;
+        memcpy(recent_title,last_run_title,sizeof(recent_title));
         portEXIT_CRITICAL(&lock);
         button(216,3,97,tr("Refresh"),20+snapshot.page,false);
-        if(recent)button(7,3,201,tr("Reopen last app"),12,true);
+        if(recent){
+            lv_obj_t *row=button(7,3,201,tr("Reopen last app"),12,true);
+            lv_obj_t *caption=lv_obj_get_child(row,0);
+            lv_obj_set_style_text_font(caption,&day_pixel_small,0);
+            lv_obj_align(caption,LV_ALIGN_TOP_LEFT,8,4);
+            lv_point_t extent;
+            lv_text_get_size(&extent,recent_title,&day_pixel_body,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+            label(row,8,18,185,recent_title,extent.x<=185?&day_pixel_body:&day_pixel_small);
+        }
         else label(content,9,11,198,snapshot.count?tr("On this card"):tr("App packages"),&day_pixel_body);
         label(content,9,57,302,tr(snapshot.msg),&day_pixel_small);
         int y=82;

@@ -62,9 +62,9 @@ static void text(int x, int y, int width, const char *s, bool small, int c)
 {
     netui_text(ui.root, x, y, width, s, small, c);
 }
-static void button(int x, int y, int w, int h, const char *s, int act, int c)
+static lv_obj_t *button(int x, int y, int w, int h, const char *s, int act, int c)
 {
-    netui_button(ui.root, x, y, w, h, s, act, action, c);
+    return netui_button(ui.root, x, y, w, h, s, act, action, c);
 }
 static void status(const char *s)
 {
@@ -77,26 +77,23 @@ static void timezone(char out[24])
 }
 static void check_page(void)
 {
-    text(8, 4, 143, tr(wf_state_name(ui.wifi.state)), false, KIT_PAPER);
-    button(153, 0, 65, 28, "Wi-Fi", WIFI_SETUP, KIT_PANEL);
-    button(224, 0, 88, 28, tr("Set host"), EDIT_HOST, KIT_PANEL);
-    text(9, 30, 299, prefs.https, true, KIT_YELLOW);
-    char b[88];
-    snprintf(b, sizeof(b), tr("Address   %s"), ui.wifi.ip[0] ? ui.wifi.ip : tr("unavailable"));
-    text(9, 54, 300, b, true, KIT_MUTED);
-    snprintf(b, sizeof(b), tr("Gateway   %s"), ui.wifi.gateway[0] ? ui.wifi.gateway : tr("unavailable"));
-    text(9, 74, 300, b, true, KIT_MUTED);
-    snprintf(b, sizeof(b), "DNS       %s",
-             ui.result.dns[0] && ui.wifi.state == WF_READY ? tr(ui.result.dns) : tr("Not checked"));
-    text(9, 95, 300, b, true, KIT_MUTED);
-    snprintf(b, sizeof(b), "HTTPS     %s",
-             ui.result.https[0] && ui.wifi.state == WF_READY ? tr(ui.result.https) : tr("Not checked"));
-    text(9, 116, 300, b, true, KIT_MUTED);
     const bool online = ui.wifi.state == WF_READY;
-    if(ui.message[0])text(9, 137, 300, tr(ui.message), true, KIT_YELLOW);
-    button(8, 154, 169, 40, !online ? tr("Connect Wi-Fi") : ui.result.busy ? tr("Checking...") : tr("Check HTTPS"),
-           online ? RUN : WIFI_SETUP, KIT_ROYAL);
-    button(183,154,129,40,tr("Link details"),LINK_DETAILS,KIT_PANEL);
+    kit_fitted(ui.root, 8, 4, 141, tr(wf_state_name(ui.wifi.state)), KIT_BODY, KIT_PAPER);
+    button(153, 0, 65, 34, "Wi-Fi", WIFI_SETUP, KIT_PANEL);
+    button(224, 0, 88, 34, tr("Set host"), EDIT_HOST, KIT_PANEL);
+    kit_fitted(ui.root, 9, 39, 301, prefs.https, KIT_SMALL, KIT_YELLOW);
+    bool show_results = online && !ui.result.busy;
+    const char *dns = show_results && ui.result.dns[0] ? tr(ui.result.dns) : tr("Not checked");
+    const char *https = show_results && ui.result.https[0] ? tr(ui.result.https) : tr("Not checked");
+    lv_obj_t *panel = netui_box(ui.root, 8, 55, 304, 74, KIT_PANEL);
+    netui_text(panel, 8, 7, 59, "DNS", false, KIT_SKY);
+    netui_text(panel, 74, 9, 222, ui.result.busy ? tr("Checking...") : dns, true, KIT_PAPER);
+    netui_text(panel, 8, 42, 63, "HTTPS", false, KIT_SKY);
+    netui_text(panel, 74, 43, 222, ui.result.busy ? tr("Checking...") : https, true, KIT_PAPER);
+    if (ui.message[0]) kit_fitted(ui.root, 9, 135, 300, tr(ui.message), KIT_SMALL, KIT_YELLOW);
+    kit_enable(button(8, 154, 169, 40, !online ? tr("Connect Wi-Fi") : ui.result.busy ? tr("Checking...") : tr("Check HTTPS"),
+                      online ? RUN : WIFI_SETUP, KIT_ROYAL), !online || !ui.result.busy);
+    button(183, 154, 129, 40, tr("Link details"), LINK_DETAILS, KIT_PANEL);
 }
 static void clock_page(void)
 {
@@ -110,17 +107,21 @@ static void clock_page(void)
     text(9, 57, 122, zone, false, KIT_YELLOW);
     button(131, 50, 78, 34, tr("Presets"), ZONE_PRESETS, KIT_PANEL);
     button(215, 50, 97, 34, tr("Time zone"), ZONE, KIT_PANEL);
-    text(9, 93, 300,
-         ui.message[0]        ? tr(ui.message)
-         : ui.result.clock[0] ? tr(ui.result.clock)
-                              : tr("Compare first, then apply to the RTC."),
-         true, KIT_MUTED);
     const bool online = ui.wifi.state == WF_READY;
-    text(9, 121, 298, online ? tr("Review the difference before setting the clock.") : tr("Connect to Wi-Fi to compare the clock."), true, KIT_MUTED);
-    button(8, 154, ui.result.compared && online ? 145 : 304, 40, !online ? tr("Connect Wi-Fi") :
-           ui.result.busy ? tr("Comparing...") : tr("Compare"), online ? RUN : WIFI_SETUP, KIT_ROYAL);
-    if (online && ui.result.compared && !ui.result.busy)
-        button(163, 154, 149, 40, tr("Apply to RTC"), APPLY, KIT_PANEL);
+    const bool compared = online && ui.result.compared && !ui.result.busy;
+    const char *summary = !online ? tr("Connect to Wi-Fi to compare the clock.") :
+                          !compared ? tr("Review the difference before setting the clock.") :
+                          ui.result.delta > 0 ? tr("Your clock is behind") :
+                          ui.result.delta < 0 ? tr("Your clock is ahead") : tr("Your clock matches");
+    text(9, 93, 300, summary, !compared, compared ? KIT_PAPER : KIT_MUTED);
+    if (ui.message[0] || ui.result.clock[0])
+        text(9, 119, 300, tr(ui.message[0] ? ui.message : ui.result.clock), true, KIT_YELLOW);
+    const char *primary = !online ? tr("Connect Wi-Fi") : ui.result.busy ?
+                          (ui.result.compared ? tr("Setting clock...") : tr("Comparing...")) : tr("Compare");
+    kit_enable(button(8, 154, compared ? 145 : 304, 40, primary, online ? RUN : WIFI_SETUP,
+                      compared ? KIT_PANEL : KIT_ROYAL), !online || !ui.result.busy);
+    if (compared)
+        button(163, 154, 149, 40, tr("Set clock"), APPLY, KIT_ROYAL);
 }
 static const int zone_offsets[]={0,60,120,180,240,300,330,345,360,420,480,540,570,600,720,-180,-240,-300,-360,-420,-480,-600};
 static void settings_panel(void)
@@ -240,16 +241,18 @@ static void files_page(void)
     if (ui.wifi.state != WF_AP) {
         text(9, 7, 302, tr("Private hotspot"), false, KIT_PAPER);
         const bool can_start=ui.wifi.state==WF_OFF || ui.wifi.state==WF_IDLE;
-        if(can_start){
-            lv_obj_t *name=netui_text(ui.root,9,37,297,
-                ui.has_selection && !ui.receive?ui.path:tr("Choose a file to send or start the hotspot."),true,KIT_MUTED);
-            lv_label_set_long_mode(name,LV_LABEL_LONG_DOT);
-            button(9,59,303,36,ui.has_selection && !ui.receive?tr("Change file"):tr("Pick file"),PICK_BEFORE_AP,KIT_PANEL);
+        if (!can_start) {
+            text(9, 49, 300, tr(ui.message[0] ? ui.message : wf_state_name(ui.wifi.state)), false, KIT_YELLOW);
+            text(9, 85, 300, tr("Disconnect from your network in Wi-Fi first."), true, KIT_MUTED);
+            button(9, 155, 303, 39, tr("Wi-Fi Manager"), WIFI_SETUP, KIT_ROYAL);
+            return;
         }
+        lv_obj_t *name=netui_text(ui.root,9,37,297,
+            ui.has_selection && !ui.receive?ui.path:tr("Choose a file to send or start the hotspot."),true,KIT_MUTED);
+        lv_label_set_long_mode(name,LV_LABEL_LONG_DOT);
+        button(9,59,303,36,ui.has_selection && !ui.receive?tr("Change file"):tr("Pick file"),PICK_BEFORE_AP,KIT_PANEL);
         text(9, 99, 300, tr(ui.message[0] ? ui.message : wf_state_name(ui.wifi.state)), true,
              KIT_YELLOW);
-        if (ui.wifi.state != WF_OFF && ui.wifi.state != WF_IDLE)
-            text(9,119,300,tr("Disconnect from your network in Wi-Fi first."),true,KIT_MUTED);
         if (ui.wifi.state == WF_OFF)
             button(9, 115, 303, 35, tr("Phone transfer test"), START_PHONE, KIT_PANEL);
         button(9, 155, 95, 39, "Wi-Fi", WIFI_SETUP, KIT_PANEL);
@@ -298,6 +301,7 @@ static void poll(lv_timer_t *t)
     (void)t;
     uint32_t old_net = ui.result.revision, old_wifi = ui.wifi.revision,
              old_share = ui.transfer.revision;
+    bool was_compared = ui.result.compared;
     unsigned left = ui.transfer.left;
     phone_view_t old_phone = ui.phone;
     net_phone_read(&ui.phone);
@@ -323,7 +327,7 @@ static void poll(lv_timer_t *t)
     if (ui.id == 76 && old_phone.phase != ui.phone.phase &&
         (ui.phone.phase == PHONE_DOWNLOAD || ui.phone.phase == PHONE_PASSED || ui.phone.phase == PHONE_FAILED))
         lv_display_trigger_activity(NULL);
-    if (old_net != ui.result.revision || old_wifi != ui.wifi.revision ||
+    if (old_net != ui.result.revision || was_compared != ui.result.compared || old_wifi != ui.wifi.revision ||
         old_share != ui.transfer.revision || old_phone.phase != ui.phone.phase ||
         old_phone.serial != ui.phone.serial || old_phone.joined != ui.phone.joined ||
         old_phone.page_opened != ui.phone.page_opened)
@@ -430,6 +434,7 @@ static void wifi_done(void)
 {
     ui.in_wifi = false;
     wf_read(&ui.wifi);
+    net_read(&ui.result);
     status("");
     draw();
 }

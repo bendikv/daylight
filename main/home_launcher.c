@@ -438,13 +438,13 @@ static void shelf(slide_t *s)
     for(unsigned i=0;i<SHELF && first+i<home.shelf_count;i++) {
         unsigned id=home.shelf[first+i];
         int x=SHELF_LEFT+(int)(i%4)*SHELF_COL,y=SHELF_TOP+(int)(i/4)*SHELF_ROW;
-        lv_obj_t *o=box(p,x+13,y,SHELF_TILE,SHELF_TILE,KIT_PANEL);
-        lv_obj_set_ext_click_area(o,13);
-        bind(o,SHELF_BASE+(int)(first+i));
-        tile_icon(o,id,6,6,2);
+        lv_obj_t *tile=box(p,x-2,y,SHELF_COL-2,SHELF_ROW-3,KIT_CLEAR);
+        bind(tile,SHELF_BASE+(int)(first+i));
+        lv_obj_t *icon=box(tile,15,0,SHELF_TILE,SHELF_TILE,KIT_PANEL);
+        tile_icon(icon,id,6,6,2);
         /* Two lines at most, broken between words; a longer name ends in dots. */
-        lv_obj_t *name=kit_label(p,x-2,y+SHELF_TILE+4,title(id),&day_pixel_small,KIT_MUTED);
-        lv_obj_set_size(name,SHELF_COL,2*lv_font_get_line_height(&day_pixel_small));
+        lv_obj_t *name=kit_label(tile,0,SHELF_TILE+4,title(id),&day_pixel_small,KIT_MUTED);
+        lv_obj_set_size(name,SHELF_COL-2,2*lv_font_get_line_height(&day_pixel_small));
         lv_label_set_long_mode(name,LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_style_text_align(name,LV_TEXT_ALIGN_CENTER,0);
     }

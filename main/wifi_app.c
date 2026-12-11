@@ -140,7 +140,13 @@ static bool bluetooth_holds_radio(void)
 static void menu(void)
 {
     bool bluetooth = bluetooth_holds_radio();
-    text(ui.parent, 9, 3, tr(wf_state_name(ui.view.state)), false, KIT_PAPER);
+    char name[130];
+    const char *title = tr(wf_state_name(ui.view.state));
+    if (ui.view.state == WF_READY && ui.view.connected.ssid[0]) {
+        display_name(name, sizeof(name), ui.view.connected.ssid);
+        title = name;
+    }
+    kit_fitted(ui.parent, 9, 3, ui.done ? 233 : 302, title, KIT_BODY, KIT_PAPER);
     text(ui.parent, 9, 24,
          ui.view.state == WF_FAULT ? tr(ui.view.notice)
          : ui.feedback[0]           ? tr(ui.feedback)
@@ -158,13 +164,13 @@ static void menu(void)
         row(items, i++, tr("Turn Bluetooth off"), BLUETOOTH_OFF);
     if (ui.view.state == WF_OFF || ui.view.state == WF_IDLE)
         row(items, i++, ui.view.state == WF_OFF ? tr("Find Wi-Fi networks") : tr("Scan nearby"), SCAN);
-    if (ui.view.state == WF_IDLE || ui.view.state == WF_OFF) {
-        row(items, i++, tr("Add hidden network"), HIDDEN);
-    } else if (ui.view.state == WF_AP)
+    if (ui.view.state == WF_AP)
         row(items, i++, tr("Access point details"), AP_PAGE);
-    else if (ui.view.state != WF_OFF)
+    else if (ui.view.state != WF_OFF && ui.view.state != WF_IDLE)
         row(items, i++, tr("Disconnect / cancel"), DISCONNECT);
     row(items, i++, tr("Saved networks"), PROFILES);
+    if (ui.view.state == WF_IDLE || ui.view.state == WF_OFF)
+        row(items, i++, tr("Add hidden network"), HIDDEN);
     row(items, i++, tr("IP and DNS"), ADDRESSING);
     if (ui.view.state != WF_OFF)
         row(items, i++, tr("Turn radio off"), RADIO);

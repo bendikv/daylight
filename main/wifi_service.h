@@ -63,6 +63,9 @@ typedef struct {
     char ap_name[24], ap_password[17];
 } wf_view_t;
 void wf_read(wf_view_t *result);
+#ifndef ESP_PLATFORM
+void wf_simulate_view(const wf_view_t *view);
+#endif
 /* The state and the joined network's signal alone, for the status line. */
 void wf_glance(wf_state_t *state, int8_t *rssi);
 void wf_load_profiles(void);

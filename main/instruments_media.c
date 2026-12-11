@@ -16,6 +16,8 @@ static struct {
     char path[256], notice[80], resume_key[16];
     int bpm, meter;
     uint32_t generation,duration,resume,origin,tap;
+    uint16_t tap_intervals[4];
+    unsigned tap_count, tap_index;
     bool running,was_active,queue,sound,loading,fine;
 } ui;
 static struct { char path[256];uint32_t generation; } last_track;
@@ -124,9 +126,11 @@ static void refresh(lv_timer_t *timer)
         if(lv_obj_has_state(ui.slider,LV_STATE_PRESSED))
             pos=(uint64_t)lv_slider_get_value(ui.slider)*ui.duration/1000;
         else lv_slider_set_value(ui.slider,ui.duration?(uint64_t)pos*1000/ui.duration:0,LV_ANIM_OFF);
-        snprintf(small,sizeof(small),ui.queue?tr("%lu / %lu s    Queue on"):tr("%lu / %lu s    Queue off"),(unsigned long)(pos/1000),
-                 (unsigned long)((ui.duration+999)/1000));
+        unsigned seconds=pos/1000, total=(ui.duration+999)/1000;
+        snprintf(small,sizeof(small),"%u:%02u / %u:%02u",seconds/60,seconds%60,total/60,total%60);
         if(!ui.duration && !ui.notice[0])snprintf(small,sizeof(small),"%s",tr("Browse Internal or SD to select a recording."));
+        lv_obj_set_state(ui.key[PLAY],LV_STATE_CHECKED,ui.duration!=0);
+        lv_obj_set_state(ui.key[BROWSE],LV_STATE_CHECKED,ui.duration==0);
         lv_obj_set_state(ui.slider,LV_STATE_DISABLED,!ui.duration || ui.loading || a.active);
         key(PLAY,ui.running?tr("Pause"):ui.resume?tr("Resume"):tr("Play"),!ui.duration || ui.loading || (a.active && !ui.running));
         key(PREVIOUS,tr("Previous"),a.active || ui.loading); key(NEXT,tr("Next"),a.active || ui.loading);
@@ -187,13 +191,23 @@ static void control(lv_event_t *e)
     case QUEUE:ui.queue=!ui.queue;break;
     case STEP:ui.fine=!ui.fine;break;
     case BPM_DOWN:case BPM_UP:
+        ui.tap=0;ui.tap_count=ui.tap_index=0;
         ui.bpm+=(cmd==BPM_DOWN?-1:1)*(ui.fine?1:5);if(ui.bpm<30)ui.bpm=30;if(ui.bpm>240)ui.bpm=240;
         break;
     case METER:ui.meter=ui.meter==8?2:ui.meter+1;break;
     case TAP:{
         uint32_t now=lv_tick_get(),delta=now-ui.tap;
-        if(ui.tap && delta>=250 && delta<=2000)ui.bpm=60000/delta;
-        else strcpy(ui.notice,N_("Tap again on the next beat"));
+        if(ui.tap && delta>=250 && delta<=2000){
+            ui.tap_intervals[ui.tap_index]=(uint16_t)delta;
+            ui.tap_index=(ui.tap_index+1)%4;
+            if(ui.tap_count<4)++ui.tap_count;
+            unsigned sum=0;
+            for(unsigned i=0;i<ui.tap_count;++i)sum+=ui.tap_intervals[i];
+            ui.bpm=(60000*ui.tap_count+sum/2)/sum;
+        }else{
+            ui.tap_count=ui.tap_index=0;
+            strcpy(ui.notice,N_("Tap again on the next beat"));
+        }
         ui.tap=now;break;
     }
     case CLICK:
@@ -241,7 +255,9 @@ void instrument_media_open(unsigned id,lv_obj_t *p)
     if(id==52){
         ui.slider=kit_slider(p,17,80,286,1000);
         lv_obj_add_event_cb(ui.slider,seek_done,LV_EVENT_RELEASED,NULL);
-        media_key(8,103,148,tr("Play"),PLAY,true);media_key(162,103,150,tr("Browse"),BROWSE,true);
+        media_key(8,103,148,tr("Play"),PLAY,false);media_key(162,103,150,tr("Browse"),BROWSE,false);
+        lv_obj_set_style_bg_color(ui.key[PLAY],lv_color_hex(KIT_ROYAL),LV_STATE_CHECKED);
+        lv_obj_set_style_bg_color(ui.key[BROWSE],lv_color_hex(KIT_ROYAL),LV_STATE_CHECKED);
         media_key(8,149,99,tr("Previous"),PREVIOUS,false);media_key(111,149,98,tr("Next"),NEXT,false);
         media_key(213,149,99,tr("Queue off"),QUEUE,false);
     }else{

@@ -21,6 +21,7 @@
 #endif
 enum { WIDTH=160, HEIGHT=128, SIDE=16, HISTORY=9 };
 static const uint32_t colors[]={0x17233a,0xffffff,0xff0000,0xffbf36,0x40c990,0x337dff,0x9846be,0xff88ad};
+static const char *const brush_names[]={N_("Navy"),N_("White"),N_("Red"),N_("Gold"),N_("Mint"),N_("Blue"),N_("Purple"),N_("Pink")};
 typedef struct {unsigned w,h;uint8_t *rgb;} picture_t;
 typedef struct {unsigned count,index;uint8_t frame[HISTORY][SIDE*SIDE];} paint_history_t;
 static void record_stroke(paint_history_t *h,const uint8_t *pixels)
@@ -49,7 +50,7 @@ static struct {
     picture_t source;
     uint16_t *screen;
     lv_image_dsc_t desc;
-    lv_obj_t *parent,*img,*info,*zoom_key,*rotate_key,*undo_key,*redo_key,*fill_key,*swatch[8];
+    lv_obj_t *parent,*img,*info,*zoom_key,*fit_key,*rotate_key,*undo_key,*redo_key,*fill_key,*swatch[8];
     lv_timer_t *poll;
 } art;
 static struct {
@@ -101,8 +102,12 @@ static void pan_limits(void)
 static void palette(void)
 {
     for(int i=0;i<8;i++) {
-        lv_obj_set_style_border_width(art.swatch[i],i==art.brush?3:1,0);
-        lv_obj_set_style_border_color(art.swatch[i],lv_color_hex(i==art.brush?KIT_YELLOW:KIT_LINE),0);
+        bool selected=i==art.brush;
+        lv_obj_set_style_border_width(art.swatch[i],selected?3:1,0);
+        lv_obj_set_style_border_color(art.swatch[i],lv_color_hex(selected?KIT_YELLOW:KIT_LINE),0);
+        lv_obj_t *mark=lv_obj_get_child(art.swatch[i],0);
+        bool marked=lv_label_get_text(mark)[0]!=0;
+        if (marked!=selected) lv_label_set_text_static(mark,selected?"*":"");
     }
     lv_obj_set_state(art.undo_key,LV_STATE_DISABLED,!art.history || !art.history->index);
     lv_obj_set_state(art.redo_key,LV_STATE_DISABLED,!art.history || art.history->index+1>=art.history->count);
@@ -212,6 +217,16 @@ static bool unpack_jpg(uint8_t *compressed,size_t len,picture_t *pic,unsigned to
 }
 #endif
 static void note(const char *s){lv_label_set_text(art.info,s);}
+static void zoom_controls(void)
+{
+    unsigned width=art.zoom>1?68:140;
+    lv_obj_set_width(art.zoom_key,width);
+    lv_obj_set_flag(art.fit_key,LV_OBJ_FLAG_HIDDEN,art.zoom==1);
+    lv_obj_t *caption=lv_obj_get_child(art.zoom_key,0);
+    lv_point_t text;
+    lv_text_get_size(&text,lv_label_get_text(caption),KIT_BODY,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+    lv_obj_set_style_text_font(caption,text.x>(int)width-8?KIT_SMALL:KIT_BODY,0);
+}
 static uint16_t rgb565(uint32_t c){return ((c>>8)&0xf800)|((c>>5)&0x7e0)|((c>>3)&31);}
 static void draw(void)
 {
@@ -277,6 +292,7 @@ static void show_image(image_result_t *result)
     strcpy(art.path,result->path);art.generation=result->generation;
     free(art.source.rgb);art.source=result->picture;
     art.zoom=1;art.rotation=0;art.px=art.py=0;
+    zoom_controls();
     lv_obj_set_state(art.zoom_key,LV_STATE_DISABLED,!art.source.rgb);
     lv_obj_set_state(art.rotate_key,LV_STATE_DISABLED,!art.source.rgb);
     if(art.source.rgb){
@@ -372,14 +388,16 @@ static void action(lv_event_t *e)
     if(cmd==9){instrument_browse(art.parent,picked_image);return;}
     if(cmd==1 || cmd==4){load_image(cmd==1?1:-1);return;}
     if(cmd==2){art.zoom=art.zoom%3+1;art.px=art.py=0;}
-    if(cmd==2 || cmd==3){
+    if(cmd==11){art.zoom=1;art.px=art.py=0;}
+    if(cmd==2 || cmd==3 || cmd==11){
+        zoom_controls();
         snprintf(msg,sizeof(msg),tr("%ux / %u deg%s"),art.zoom,((art.rotation+(cmd==3))%4)*90,art.zoom>1?tr(" / drag to pan"):tr(" / fit"));
         note(msg);
     }
     if(cmd==3){art.rotation=(art.rotation+1)%4;art.px=art.py=0;}
     if(cmd==5 || (cmd>=20 && cmd<28)){
         art.brush=cmd==5?(art.brush+1)%8:(unsigned)(cmd-20);
-        snprintf(msg,sizeof(msg),tr("Brush #%06X"),(unsigned)colors[art.brush]);note(msg);
+        snprintf(msg,sizeof(msg),tr("%s brush"),tr(brush_names[art.brush]));note(msg);
     }
     if((cmd==6 || cmd==10) && recall_stroke(art.history,art.pixels,cmd==10)){
         changed();note(cmd==6?tr("Stroke undone"):tr("Stroke restored"));
@@ -461,7 +479,11 @@ void instrument_image_open(unsigned id,lv_obj_t *p)
             art.redo_key=instrument_button(p,244,4+i*37,68,tr("Redo"),action,10);
         }
         if(id==59 && i==2) art.fill_key=b;
-        if(id==58 && i==2) art.zoom_key=b;
+        if(id==58 && i==2){
+            art.zoom_key=b;
+            art.fit_key=instrument_button(p,244,4+i*37,68,tr("Fit"),action,11);
+            lv_obj_add_flag(art.fit_key,LV_OBJ_FLAG_HIDDEN);
+        }
         if(id==58 && i==3) art.rotate_key=b;
     }
     if(id==59){
@@ -472,6 +494,7 @@ void instrument_image_open(unsigned id,lv_obj_t *p)
             art.swatch[i]=instrument_button(p,6+i*39,163,36,"",action,20+i);
             lv_obj_set_height(art.swatch[i],31);
             lv_obj_set_style_bg_color(art.swatch[i],lv_color_hex(colors[i]),0);
+            lv_obj_set_style_text_color(art.swatch[i],lv_color_hex(i==0 || i==6?KIT_PAPER:KIT_INK),0);
         }
         art.poll=lv_timer_create(autosave,2800,NULL);if(art.poll)lv_timer_pause(art.poll);
         note(tr("Draw or tap a color / draft saved locally"));palette();draw();

@@ -186,7 +186,7 @@ typedef struct {
     uint8_t scale_x, scale_y;
 } pixel_size_t;
 
-static const pixel_size_t small = {1, 1}, body = {2, 2}, title = {2, 3}, clock_size = {6, 6};
+static const pixel_size_t small = {1, 1}, body = {2, 2}, title = {2, 3}, timer_size = {3, 4}, clock_size = {6, 6};
 
 static bool describe(const lv_font_t *font, lv_font_glyph_dsc_t *out, uint32_t code, uint32_t next)
 {
@@ -264,4 +264,5 @@ int pixel_font_plot(const char *text, int scale_x, int scale_y, void (*dot)(int 
 const lv_font_t day_pixel_small = PIXEL_FONT(small, 10, 2);
 const lv_font_t day_pixel_body = PIXEL_FONT(body, 18, 3);
 const lv_font_t day_pixel_title = PIXEL_FONT(title, 25, 3);
+const lv_font_t day_pixel_timer = PIXEL_FONT(timer_size, 34, 3);
 const lv_font_t day_pixel_clock = PIXEL_FONT(clock_size, 48, 3);

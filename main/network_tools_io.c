@@ -2,6 +2,7 @@
 #include "lang.h"
 #include "events.h"
 #include "wifi_service.h"
+#include "ble_service.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -46,6 +47,19 @@ bool net_clock_packet(const uint8_t *p, size_t n, const uint8_t cookie[8], int64
     *unix_us = utc * 1000000LL + ((uint64_t)u32be(p + 44) * 1000000 >> 32);
     return true;
 }
+enum { CLOCK_SAMPLE_MS = 120000 };
+/* Keep successful results with the connection that produced them, even across
+   a quick reconnect to the same SSID while the app was in its Wi-Fi panel. */
+static void filter_results(net_result_t *out, uint32_t now_ms)
+{
+    if (out->station_epoch != dl_radio_station_epoch()) {
+        out->dns[0] = out->https[0] = out->clock[0] = 0;
+        out->compared = false;
+    } else if (out->compared && now_ms - out->sample_ms >= CLOCK_SAMPLE_MS) {
+        out->compared = false;
+        out->clock[0] = 0;
+    }
+}
 #ifdef ESP_PLATFORM
 #include "board.h"
 #include "tls_clock.h"
@@ -68,7 +82,7 @@ typedef struct {
     net_job_t type;
     char host[128];
     int zone;
-    uint32_t epoch;
+    uint32_t epoch, station_epoch;
 } net_command_t;
 static bool current(uint32_t gen)
 {
@@ -91,6 +105,7 @@ void net_read(net_result_t *out)
     portENTER_CRITICAL(&lock);
     *out = snapshot;
     portEXIT_CRITICAL(&lock);
+    filter_results(out, (uint32_t)(esp_timer_get_time() / 1000));
 }
 static bool resolve(const char *host, const char *service, struct sockaddr_in *out)
 {
@@ -187,6 +202,7 @@ static void compare(const net_command_t *cmd, net_result_t *out)
     out->delta = (utc + 500000) / 1000000 + cmd->zone * 60 - rtc;
     out->rtt = (unsigned)((t4 - t1 + 500) / 1000);
     out->compared = true;
+    out->sample_ms = (uint32_t)(t4 / 1000);
     portENTER_CRITICAL(&lock);
     if (epoch == cmd->epoch) {
         sample_utc = utc;
@@ -203,17 +219,19 @@ static void execute(void *arg)
     free(arg);
     net_result_t out;
     net_read(&out);
+    out.station_epoch = cmd.station_epoch;
     if (cmd.type == NET_APPLY) {
         int64_t now = esp_timer_get_time(), utc = 0, target = 0;
         portENTER_CRITICAL(&lock);
-        if (epoch == cmd.epoch && sampled_at && now - sampled_at < 120000000 &&
+        if (out.compared && epoch == cmd.epoch && sampled_at && now - sampled_at < CLOCK_SAMPLE_MS * 1000LL &&
             cmd.zone == sample_zone) {
             utc = (sample_utc + (now - sampled_at) + 500000) / 1000000;
             target = utc + sample_zone * 60;
         }
         portEXIT_CRITICAL(&lock);
         int64_t back;
-        bool ok = target && current(cmd.epoch) && tls_clock_set_compared_utc(utc) && board_set_rtc_epoch(target) &&
+        bool ok = target && current(cmd.epoch) && cmd.station_epoch == dl_radio_station_epoch() &&
+                  tls_clock_set_compared_utc(utc) && board_set_rtc_epoch(target) &&
                   board_rtc_epoch(&back) && llabs(back - target) <= 1;
         strcpy(out.clock, ok ? N_("RTC correction verified") : N_("Sample expired or RTC write failed"));
         out.compared = false;
@@ -256,6 +274,7 @@ bool net_run(net_job_t type, const char *host, int zone)
     if (!cmd)
         return false;
     cmd->type = type;
+    cmd->station_epoch = dl_radio_station_epoch();
     cmd->zone = zone;
     snprintf(cmd->host, sizeof(cmd->host), "%s", host);
     portENTER_CRITICAL(&lock);
@@ -299,6 +318,7 @@ void net_close(void)
     portENTER_CRITICAL(&lock);
     ++epoch;
     snapshot.busy = in_flight;
+    if (snapshot.compared) snapshot.clock[0] = 0;
     snapshot.compared = false;
     sampled_at = 0;
     ++snapshot.revision;
@@ -306,7 +326,17 @@ void net_close(void)
     events_post(EVENT_NETWORK);
 }
 #else
+#include "lvgl.h"
 static net_result_t snapshot;
+void net_simulate_result(const net_result_t *result)
+{
+    uint32_t next = snapshot.revision + 1;
+    snapshot = *result;
+    snapshot.station_epoch = dl_radio_station_epoch();
+    if (snapshot.compared && !snapshot.sample_ms) snapshot.sample_ms = lv_tick_get();
+    snapshot.revision = next;
+    events_post(EVENT_NETWORK);
+}
 bool net_run(net_job_t type, const char *host, int zone)
 {
     (void)type;
@@ -324,8 +354,13 @@ bool net_run(net_job_t type, const char *host, int zone)
 void net_read(net_result_t *out)
 {
     *out = snapshot;
+    filter_results(out, lv_tick_get());
 }
-void net_close(void) {}
+void net_close(void)
+{
+    if (snapshot.compared) snapshot.clock[0] = 0;
+    snapshot.compared = false;
+}
 void net_clear_results(void)
 {
     snapshot.dns[0]=snapshot.https[0]=snapshot.clock[0]=0;
