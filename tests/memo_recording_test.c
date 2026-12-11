@@ -78,6 +78,30 @@ static void mix_inputs(void)
     assert(level.level == 0 && !level.clipping);
 }
 
+/* A small level change near an 8:1 imbalance used to switch a whole
+   syllable between equal mixing and a single microphone. */
+static void recording_balance(void)
+{
+    static const int louder[] = {3500, 4000, 4500};
+    int16_t left[64], right[64];
+    for (int side = 0; side < 2; ++side) {
+        memo_mix_t mix = {0};
+        unsigned previous_quiet_weight = 128;
+        for (size_t level = 0; level < sizeof(louder) / sizeof(louder[0]); ++level) {
+            for (size_t i = 0; i < 64; ++i) {
+                int sign = i % 2 ? 1 : -1;
+                left[i] = sign * (side == 0 ? louder[level] : 500);
+                right[i] = sign * (side == 1 ? louder[level] : 500);
+            }
+            memo_recording_mix(&mix, left, right, 64);
+            unsigned quiet_weight = side == 0 ? mix.right_weight : 256 - mix.right_weight;
+            assert(quiet_weight > 0 && quiet_weight < previous_quiet_weight);
+            assert(previous_quiet_weight - quiet_weight < 64);
+            previous_quiet_weight = quiet_weight;
+        }
+    }
+}
+
 static FILE *open_file(const char *directory, const char *name, const char *mode)
 {
     char path[160];
@@ -188,6 +212,8 @@ int main(int argc, char **argv)
     assert(argc == 2);
     alarm_priority();
     mix_inputs();
+    assert(memo_recording_selftest());
+    recording_balance();
     storage(argv[1]);
     return 0;
 }

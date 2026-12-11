@@ -767,7 +767,7 @@ typedef struct {
 static bool read_voice(capture_meter_t *capture, unsigned blocks)
 {
     if (!read_mic()) return false;
-    memo_meter_t meter = memo_capture_mix(&capture->mix, samples, right_mic, BLOCK);
+    memo_meter_t meter = memo_recording_mix(&capture->mix, samples, right_mic, BLOCK);
     /* Resampling can hide a brief overload. The indicator uses the original
        I2S input as well as the mixed stream. */
     for (size_t i = 0; !meter.clipping && i < 2 * BUS_BLOCK; ++i)

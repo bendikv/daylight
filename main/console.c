@@ -14,6 +14,7 @@
 #include "kit.h"
 #include "diagnostics.h"
 #include "memos.h"
+#include "memo_capture.h"
 #include "os_stage.h"
 #include "tls_clock.h"
 #if DAYLIGHT_STAGE >= 4
@@ -435,6 +436,9 @@ static void interpret_line(const char *line)
         printf("DL CHECK %s state=%u generation=%lu capacity=%llu detail=%s test=%s\n",
                err==ESP_OK ? "ok" : "failed", sd.state, (unsigned long)sd.generation,
                (unsigned long long)sd.capacity_bytes, sd.detail, test ? esp_err_to_name(err) : "read-only");
+    } else if (!strcmp(line,"check memo-mix")) {
+        printf("DL CHECK %s synthetic PCM: balanced, intermittent and sustained overload on both inputs\n",
+               memo_recording_selftest() ? "ok" : "failed");
     } else if (!strcmp(line,"check sd-index")) {
         char result[150];
         bool ok = files_app_check_index(result, sizeof(result));

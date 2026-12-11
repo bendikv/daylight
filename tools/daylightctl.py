@@ -294,7 +294,7 @@ def main(argv=None):
     actions.add_parser("status", help="Show live device status")
     actions.add_parser("audio-test", help="Check the speaker acoustically using two tones and the onboard mic")
     checks = actions.add_parser("check", help="Run a device qualification check")
-    checks.add_argument("stage", choices=("card","sd","sd-index","sd-rate","sd-files","files","wifi","radio","guest","programs","launcher","network","core","journeys","home","sd-pin","ble","keyboard","statusbar","system","lock","cat","netupdate","lang","browser-scroll","browser-viewer","browser-slide"))
+    checks.add_argument("stage", choices=("card","sd","sd-index","memo-mix","sd-rate","sd-files","files","wifi","radio","guest","programs","launcher","network","core","journeys","home","sd-pin","ble","keyboard","statusbar","system","lock","cat","netupdate","lang","browser-scroll","browser-viewer","browser-slide"))
     checks.add_argument("hold", nargs="?", choices=("hold",), help="With lock: leave the device locked with the check's PIN, 2580, until unlock or restart")
     bluetooth=actions.add_parser("ble",help="Drive Bluetooth: on, off, scan, near, connect N, tree, read N, show, status ...")
     bluetooth.add_argument("words",nargs="+")
