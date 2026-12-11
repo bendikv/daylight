@@ -8,7 +8,8 @@ extern "C" {
 #endif
 
 typedef enum {
-    BEZEL_NONE, BEZEL_BACK, BEZEL_HOME, BEZEL_SWITCH, BEZEL_QUIETER, BEZEL_LOUDER, BEZEL_VOICE
+    BEZEL_NONE, BEZEL_BACK, BEZEL_HOME, BEZEL_SWITCH, BEZEL_QUIETER, BEZEL_LOUDER,
+    BEZEL_VOICE, BEZEL_VOICE_END, BEZEL_VOICE_CANCEL
 } bezel_action_t;
 
 typedef struct {
@@ -23,6 +24,7 @@ bool bezel_begin(bezel_t *key, unsigned id, int x, int y, uint32_t now);
 bool bezel_matches(const bezel_t *key, unsigned id, int x, int y);
 bezel_action_t bezel_hold(bezel_t *key, uint32_t now);
 bezel_action_t bezel_release(bezel_t *key);
+bezel_action_t bezel_cancel(bezel_t *key);
 
 #ifdef __cplusplus
 }

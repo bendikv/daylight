@@ -26,6 +26,9 @@ static void (*woken)(void);
 static void (*bezel_handler)(bezel_action_t action);
 static bool bezel_pressed;
 static bezel_action_t bezel_action;
+static lv_timer_t *bezel_voice_timer;
+static bezel_action_t queued_voice;
+static bool bezel_voice_active;
 
 int ui_touch_set_asleep(int level) { return atomic_exchange(&asleep, level); }
 unsigned ui_touch_polls(bool reset) { return reset ? atomic_exchange(&polls, 0) : atomic_load(&polls); }
@@ -34,10 +37,53 @@ unsigned ui_touch_wakes(void) { return wakes; }
 
 void ui_touch_on_bezel(void (*handler)(bezel_action_t action)) { bezel_handler = handler; }
 
+/* Deliver voice actions outside LVGL's pointer dispatch. The timer is reused,
+   so a pending begin can be withdrawn and a delivered begin can always end. */
+static void dispatch_bezel_voice(lv_timer_t *timer)
+{
+    lv_timer_pause(timer);
+    bezel_action_t action = queued_voice;
+    queued_voice = BEZEL_NONE;
+    if (action == BEZEL_VOICE) {
+        if (!bezel_pressed || down || waking || atomic_load(&asleep) || !bezel_handler) return;
+        bezel_voice_active = true;
+    } else {
+        bezel_voice_active = false;
+    }
+    if (action && bezel_handler) bezel_handler(action);
+}
+
+static void queue_bezel_voice(bezel_action_t action)
+{
+    if (!bezel_voice_timer) return;
+    if (action == BEZEL_VOICE) {
+        if (bezel_voice_active) return;
+    } else if (!bezel_voice_active) {
+        queued_voice = BEZEL_NONE;
+        lv_timer_pause(bezel_voice_timer);
+        return;
+    }
+    queued_voice = action;
+    lv_timer_resume(bezel_voice_timer);
+    lv_timer_ready(bezel_voice_timer);
+}
+
+void ui_touch_cancel_bezel_start(void)
+{
+    if (queued_voice != BEZEL_VOICE) return;
+    queued_voice = BEZEL_NONE;
+    lv_timer_pause(bezel_voice_timer);
+}
+
 void ui_touch_note_bezel(bool pressed, bezel_action_t action)
 {
     bezel_pressed = pressed;
-    bezel_action = action;
+    if (action == BEZEL_VOICE_END || action == BEZEL_VOICE_CANCEL) {
+        bezel_action = BEZEL_NONE;
+        queue_bezel_voice(action);
+    } else {
+        bezel_action = action;
+    }
 }
 
 static void bezel_dispatch(void *value)
@@ -196,8 +242,10 @@ static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
     }
     if (waking) waking = contact_count != 0;
     if (route_pinch(pointer, data, awake_only)) return;
-    if (bezel_action && !awake_only && !down && edging == EDGE_NONE && bezel_handler)
-        lv_async_call(bezel_dispatch, (void *)(intptr_t)bezel_action);
+    if (bezel_action && !awake_only && !down && edging == EDGE_NONE && bezel_handler) {
+        if (bezel_action == BEZEL_VOICE) queue_bezel_voice(bezel_action);
+        else lv_async_call(bezel_dispatch, (void *)(intptr_t)bezel_action);
+    }
     if (bezel_pressed) lv_display_trigger_activity(lv_indev_get_display(pointer));
 
     bool pressed = touched;
@@ -261,6 +309,10 @@ void ui_configure_touch(lv_indev_t *pointer)
     lv_indev_set_scroll_limit(pointer, SLOP);
     lv_indev_set_scroll_throw(pointer, 14);
     lv_indev_set_long_press_time(pointer, 550);
+    if (!bezel_voice_timer) {
+        bezel_voice_timer = lv_timer_create(dispatch_bezel_voice, 1, NULL);
+        if (bezel_voice_timer) lv_timer_pause(bezel_voice_timer);
+    }
     if (lv_indev_get_mode(pointer) == LV_INDEV_MODE_TIMER)
         lv_timer_set_period(lv_indev_get_read_timer(pointer), period = IDLE_MS);
     lv_indev_set_read_cb(pointer, sample);

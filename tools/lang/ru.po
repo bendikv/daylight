@@ -5861,16 +5861,32 @@ msgid "Lift your finger now."
 msgstr "Отпустите кнопку."
 
 #: main/voice_shortcut_app.c
+msgid "No clear phrase. Try again."
+msgstr "Фраза неразборчива. Повторите."
+
+#: main/voice_shortcut_app.c
+msgid "No shortcut matched"
+msgstr "Команда не распознана"
+
+#: main/voice_shortcut_app.c
+msgid "Memory unavailable"
+msgstr "Недостаточно памяти"
+
+#: main/voice_shortcut_app.c
+msgid "Teach a shortcut first"
+msgstr "Сначала обучите команду"
+
+#: main/voice_shortcut_app.c
+msgid "Microphone busy. Try again."
+msgstr "Микрофон занят. Повторите."
+
+#: main/voice_shortcut_app.c
 msgid "Shortcut expired"
 msgstr "Время подтверждения истекло"
 
 #: main/voice_shortcut_app.c
 msgid "Hold canceled"
 msgstr "Удержание отменено"
-
-#: main/voice_shortcut_app.c
-msgid "No clear phrase. Try again."
-msgstr "Фраза неразборчива. Повторите."
 
 #: main/voice_shortcut_app.c
 msgid "Repeat the same phrase"
@@ -5891,14 +5907,6 @@ msgstr "Не удалось сохранить фразу"
 #: main/voice_shortcut_app.c
 msgid "Phrase saved"
 msgstr "Фраза сохранена"
-
-#: main/voice_shortcut_app.c
-msgid "No shortcut matched"
-msgstr "Команда не распознана"
-
-#: main/voice_shortcut_app.c
-msgid "Microphone busy. Try again."
-msgstr "Микрофон занят. Повторите."
 
 #: main/voice_shortcut_app.c
 msgid "Say a taught phrase"
@@ -5959,10 +5967,6 @@ msgstr "Распознана команда"
 #: main/voice_shortcut_app.c
 msgid "Open app"
 msgstr "Открыть"
-
-#: main/voice_shortcut_app.c
-msgid "Memory unavailable"
-msgstr "Недостаточно памяти"
 
 # ---- main/wifi_app.c ----
 

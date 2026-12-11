@@ -39,6 +39,12 @@ static bool inside_panel(const core_touch_t *touch, lv_point_t point)
     return point.x < touch->width && point.y < touch->height;
 }
 
+static void cancel_bezel(core_touch_t *touch)
+{
+    bezel_action_t action = bezel_cancel(&touch->bezel);
+    if (action) ui_touch_note_bezel(false, action);
+}
+
 static void cancel_contact(lv_indev_t *pointer, core_touch_t *touch)
 {
     if (touch->tracking) {
@@ -47,7 +53,7 @@ static void cancel_contact(lv_indev_t *pointer, core_touch_t *touch)
         lv_indev_wait_release(pointer);
     }
     touch->pair_ids = 0;
-    touch->bezel.zone = BEZEL_NONE;
+    cancel_bezel(touch);
     touch->wait_for_clear = true;
 }
 
@@ -200,6 +206,7 @@ void daylight_check_touch_contacts(lv_indev_t *pointer, const lv_point_t points[
 static void delete_touch(lv_event_t *event)
 {
     core_touch_t *touch = lv_event_get_user_data(event);
+    cancel_bezel(touch);
     i2c_master_bus_rm_device(touch->i2c);
     free(touch);
 }

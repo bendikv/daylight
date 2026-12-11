@@ -1284,6 +1284,7 @@ const lang_line_t lang_ru_lines[] = {
     {"Tasks", "Задачи"},
     {"Tea", "Чай"},
     {"Teach a shortcut", "Обучите команду"},
+    {"Teach a shortcut first", "Сначала обучите команду"},
     {"Teach phrase", "Обучить фразе"},
     {"Temperature", "Температура"},
     {"Temperature Reading", "Показание температуры"},

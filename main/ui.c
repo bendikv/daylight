@@ -1341,6 +1341,9 @@ static void offer_update(void)
         return;
     }
     char line[96];
+#if DAYLIGHT_STAGE >= 4
+    voice_shortcut_bezel_cancel();
+#endif
     ui_cancel_touch();
     ui.offer_overlay = box(lv_layer_top(), 0, 0, 320, 240, KIT_INK, 0);
     lv_obj_set_style_bg_opa(ui.offer_overlay, LV_OPA_90, 0);
@@ -1669,6 +1672,9 @@ void ui_release_kept(void) { drop_kept(); }
 
 static void paint_page(void)
 {
+#if DAYLIGHT_STAGE >= 4
+    voice_shortcut_bezel_cancel();
+#endif
     ui_cancel_touch();
     remember_program();
     if(ui.mounted && !keep_mounted()) ui.mounted->close();
@@ -2073,12 +2079,43 @@ void ui_system_button(void)
 {
     lv_display_trigger_activity(NULL);
     if(ui.view.alarm_ringing || ui.alarm_overlay || lock_locked()) return;
+#if DAYLIGHT_STAGE >= 4
+    voice_shortcut_bezel_cancel();
+#endif
     ui_cancel_touch();
     activate(NAV_SIDE_BUTTON);
 }
 
+static bool bezel_navigation_blocked(void)
+{
+    if(ui.power_overlay || ui.delete_overlay || ui.discard_overlay || ui.offer_overlay ||
+       ui.time_pad || ui.brightness_panel || ui.alarm_sound_panel || keyboard_is_open()) return true;
+#if DAYLIGHT_STAGE >= 4
+    if(ui.page == HOME && home_launcher_editing()) return true;
+#endif
+    return false;
+}
+
+#if DAYLIGHT_STAGE >= 4
+static void open_from_bezel_voice(uint8_t id)
+{
+    if(!lock_locked() && !ui.view.alarm_ringing && !ui.alarm_overlay &&
+       !ui.time_edited && !bezel_navigation_blocked()) resume_or_open(id);
+}
+#endif
+
 static void bezel_action_taken(bezel_action_t action)
 {
+#if DAYLIGHT_STAGE >= 4
+    if(action == BEZEL_VOICE_CANCEL) {
+        voice_shortcut_bezel_cancel();
+        return;
+    }
+    if(action == BEZEL_VOICE_END) {
+        voice_shortcut_bezel_release();
+        return;
+    }
+#endif
     if(ui.view.alarm_ringing || ui.alarm_overlay || lock_locked()) return;
     if(action == BEZEL_BACK) {
         activate(NAV_BACK);
@@ -2098,18 +2135,14 @@ static void bezel_action_taken(bezel_action_t action)
         }
         return;
     }
-    if(ui.power_overlay || ui.delete_overlay || ui.discard_overlay || ui.offer_overlay ||
-       ui.time_pad || ui.brightness_panel || ui.alarm_sound_panel || keyboard_is_open()) return;
-#if DAYLIGHT_STAGE >= 4
-    if(ui.page == HOME && home_launcher_editing()) return;
-#endif
+    if(bezel_navigation_blocked()) return;
     if(action == BEZEL_HOME && ui.time_edited && (ui.page == CLOCK || ui.page == ALARM)) {
         confirm_discard(NAV_HOME);
         return;
     }
 #if DAYLIGHT_STAGE >= 4
     if(action == BEZEL_VOICE) {
-        if(!ui.time_edited) resume_or_open(VOICE_SHORTCUT_APP_ID);
+        if(!ui.time_edited) voice_shortcut_bezel_begin(open_from_bezel_voice);
         return;
     }
 #endif

@@ -1,4 +1,4 @@
-"""Exercise the SE bezel's tap, repeat, and contact identity rules."""
+"""Exercise the SE bezel's tap, repeat, voice hold, and contact identity rules."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -43,12 +43,29 @@ int main(void)
     assert(bezel_hold(&key, 349) == BEZEL_NONE);
     assert(bezel_hold(&key, 350) == BEZEL_VOICE);
     assert(bezel_hold(&key, 5000) == BEZEL_NONE);
+    assert(bezel_release(&key) == BEZEL_VOICE_END);
+    assert(bezel_release(&key) == BEZEL_NONE);
+    assert(bezel_cancel(&key) == BEZEL_NONE);
+
+    assert(bezel_begin(&key, 1, 160, 270, 0));
+    assert(bezel_hold(&key, 800) == BEZEL_NONE);
+    assert(bezel_cancel(&key) == BEZEL_NONE);
+    assert(bezel_release(&key) == BEZEL_NONE);
+
+    assert(bezel_begin(&key, 1, 160, 270, 0));
+    assert(bezel_hold(&key, 850) == BEZEL_VOICE);
+    assert(!bezel_matches(&key, 1, 160, 239));
+    assert(bezel_cancel(&key) == BEZEL_VOICE_CANCEL);
+    assert(bezel_cancel(&key) == BEZEL_NONE);
     assert(bezel_release(&key) == BEZEL_NONE);
     assert(bezel_begin(&key, 1, 275, 252, 0));
     assert(bezel_release(&key) == BEZEL_SWITCH);
     assert(bezel_begin(&key, 1, 319, 279, 0));
     assert(bezel_hold(&key, 550) == BEZEL_LOUDER);
     assert(bezel_release(&key) == BEZEL_NONE);
+    assert(bezel_begin(&key, 1, 319, 279, 0));
+    assert(bezel_hold(&key, 550) == BEZEL_LOUDER);
+    assert(bezel_cancel(&key) == BEZEL_NONE);
 }
 """
 

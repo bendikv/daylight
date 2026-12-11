@@ -43,7 +43,14 @@ bezel_action_t bezel_hold(bezel_t *key, uint32_t now)
 
 bezel_action_t bezel_release(bezel_t *key)
 {
-    bezel_action_t action = key->repeated ? BEZEL_NONE : key->zone;
+    bezel_action_t action = key->zone;
+    if (key->repeated)
+        action = action == BEZEL_HOME ? BEZEL_VOICE_END : BEZEL_NONE;
     key->zone = BEZEL_NONE;
     return action;
+}
+
+bezel_action_t bezel_cancel(bezel_t *key)
+{
+    return bezel_release(key) == BEZEL_VOICE_END ? BEZEL_VOICE_CANCEL : BEZEL_NONE;
 }

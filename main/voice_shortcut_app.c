@@ -5,6 +5,7 @@
 #include "lang.h"
 #include "library.h"
 #include "lock.h"
+#include "toast.h"
 #include "touch_input.h"
 #include "voice_shortcut_capture.h"
 #include "voice_shortcut_profiles.h"
@@ -43,12 +44,41 @@ static struct {
     bool pending, held;
 } ui;
 
+static struct {
+    lv_obj_t *overlay, *circle, *status;
+    lv_timer_t *timer;
+    workspace_t *work;
+    void (*launch)(uint8_t);
+    uint32_t started, context;
+    talk_state_t talk;
+    bool held;
+} bezel;
+
 static void draw(void);
 
-static bool trained(void)
+static workspace_t *load_workspace(void)
+{
+#ifdef ESP_PLATFORM
+    workspace_t *work = heap_caps_calloc(1, sizeof(*work), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    workspace_t *work = calloc(1, sizeof(*work));
+#endif
+    if (work) for (unsigned i = 0; i < VOICE_SHORTCUT_ACTIONS; ++i) voice_profile_load(i, &work->profiles[i]);
+    return work;
+}
+
+static void free_workspace(workspace_t *work)
+{
+    if (work) {
+        memset(work, 0, sizeof(*work));
+        free(work);
+    }
+}
+
+static bool trained(const workspace_t *work)
 {
     for (unsigned i = 0; i < VOICE_SHORTCUT_ACTIONS; ++i)
-        if (ui.work->profiles[i].limit) return true;
+        if (work->profiles[i].limit) return true;
     return false;
 }
 
@@ -80,7 +110,7 @@ static void talk_state(talk_state_t state)
 
 static void discard(void)
 {
-    voice_capture_cancel();
+    if (ui.pending) voice_capture_cancel();
     ui.pending = ui.held = false;
     if (ui.timer) lv_timer_pause(ui.timer);
 }
@@ -105,7 +135,107 @@ static void go_main(const char *message)
 
 void voice_shortcut_interrupt(void)
 {
+    voice_shortcut_bezel_cancel();
     if (ui.work && (ui.page != MAIN || ui.pending)) go_main(NULL);
+}
+
+static void bezel_state(talk_state_t state)
+{
+    if (bezel.talk == state) return;
+    static const char *const labels[] = {
+        N_("Hold to talk"), N_("Opening microphone..."), N_("Listening"), N_("Release to finish"), N_("Checking phrase...")
+    };
+    bezel.talk = state;
+    bool listening = state == TALK_LISTENING;
+    lv_obj_set_style_border_color(bezel.circle, lv_color_hex(listening ? KIT_SKY : KIT_ROYAL), 0);
+    lv_obj_set_style_text_font(bezel.status, listening ? KIT_BODY : KIT_SMALL, 0);
+    lv_obj_set_style_text_color(bezel.status, lv_color_hex(listening ? KIT_PAPER : KIT_SKY), 0);
+    lv_label_set_text(bezel.status, tr(labels[state]));
+}
+
+void voice_shortcut_bezel_cancel(void)
+{
+    ui_touch_cancel_bezel_start();
+    if (!bezel.work) return;
+    voice_capture_cancel();
+    if (bezel.timer) lv_timer_delete(bezel.timer);
+    if (bezel.overlay) lv_obj_delete(bezel.overlay);
+    free_workspace(bezel.work);
+    memset(&bezel, 0, sizeof(bezel));
+}
+
+static void check_bezel(lv_timer_t *timer)
+{
+    (void)timer;
+    if (lock_locked() || !voice_capture_context_current(bezel.context)) {
+        voice_shortcut_bezel_cancel();
+        return;
+    }
+    if (bezel.held) {
+        if (lv_tick_elaps(bezel.started) >= VOICE_SHORTCUT_FRAMES * 20) bezel_state(TALK_RELEASE);
+        else if (voice_capture_listening()) bezel_state(TALK_LISTENING);
+        return;
+    }
+    voice_capture_result_t result = voice_capture_take(&bezel.work->probe);
+    if (result == VOICE_CAPTURE_WAITING) return;
+    int found = result == VOICE_CAPTURE_READY ?
+        voice_shortcut_match(bezel.work->profiles, VOICE_SHORTCUT_ACTIONS, &bezel.work->probe, NULL, NULL) : -1;
+    uint32_t context = bezel.context;
+    void (*launch)(uint8_t) = bezel.launch;
+    voice_shortcut_bezel_cancel();
+    if (!voice_capture_context_current(context)) return;
+    if (found >= 0) launch(targets[found]);
+    else toast_show(TOAST_NOTE, tr(result == VOICE_CAPTURE_EMPTY ? N_("No clear phrase. Try again.") : N_("No shortcut matched")));
+}
+
+void voice_shortcut_bezel_begin(void (*launch)(uint8_t))
+{
+    if (bezel.work || ui.pending || lock_locked()) return;
+    workspace_t *work = load_workspace();
+    if (!work) {
+        toast_show(TOAST_NOTE, tr("Memory unavailable"));
+        return;
+    }
+    if (!trained(work)) {
+        free_workspace(work);
+        toast_show(TOAST_NOTE, tr("Teach a shortcut first"));
+        return;
+    }
+    uint32_t context = voice_capture_context();
+    if (!voice_capture_begin()) {
+        free_workspace(work);
+        toast_show(TOAST_NOTE, tr("Microphone busy. Try again."));
+        return;
+    }
+    bezel.work = work;
+    bezel.context = context;
+    bezel.started = lv_tick_get();
+    bezel.launch = launch;
+    bezel.held = true;
+    bezel.timer = lv_timer_create(check_bezel, CHECK_MS, NULL);
+    if (!bezel.timer || !voice_capture_context_current(context)) {
+        voice_shortcut_bezel_cancel();
+        return;
+    }
+    bezel.overlay = kit_box(lv_layer_top(), 0, 0, 320, 240, KIT_CLEAR);
+    lv_obj_add_flag(bezel.overlay, LV_OBJ_FLAG_CLICKABLE);
+    bezel.circle = kit_box(bezel.overlay, 89, 49, 142, 142, KIT_PANEL);
+    lv_obj_set_style_radius(bezel.circle, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(bezel.circle, 3, 0);
+    lv_obj_t *heading = kit_fitted(bezel.circle, 7, 27, 128, tr("Hold to talk"), KIT_SMALL, KIT_PAPER);
+    lv_obj_set_style_text_align(heading, LV_TEXT_ALIGN_CENTER, 0);
+    app_icon_create(bezel.circle, VOICE_SHORTCUT_APP_ID, 55, 46, 2);
+    bezel.status = kit_fitted(bezel.circle, 7, 87, 128, "", KIT_BODY, KIT_PAPER);
+    lv_obj_set_style_text_align(bezel.status, LV_TEXT_ALIGN_CENTER, 0);
+    bezel_state(TALK_STARTING);
+}
+
+void voice_shortcut_bezel_release(void)
+{
+    if (!bezel.held) return;
+    bezel.held = false;
+    voice_capture_release();
+    bezel_state(TALK_CHECKING);
 }
 
 static void retry_teach(const char *message)
@@ -185,7 +315,7 @@ static void hold_event(lv_event_t *event)
         lv_indev_t *pointer = lv_event_get_indev(event);
         if (!pointer || lv_indev_get_type(pointer) != LV_INDEV_TYPE_POINTER ||
             (ui.page != MAIN && ui.page != TEACH) || !ui.work || !ui.timer || ui.pending ||
-            lock_locked() || !ui_touch_is_stationary(ui.hold) || (ui.page == MAIN && !trained())) return;
+            lock_locked() || !ui_touch_is_stationary(ui.hold) || (ui.page == MAIN && !trained(ui.work))) return;
         uint32_t context = voice_capture_context();
         if (!voice_capture_begin()) { status(N_("Microphone busy. Try again.")); return; }
         if (!voice_capture_context_current(context)) { voice_capture_cancel(); return; }
@@ -297,7 +427,7 @@ static void draw(void)
     ui.status = ui.hold = NULL;
     switch (ui.page) {
     case MAIN: {
-        bool ready = trained();
+        bool ready = trained(ui.work);
         if (ready) {
             ui.status = kit_fitted(ui.content, 8, 4, 304, tr(ui.message ? ui.message : N_("Say a taught phrase")),
                                    KIT_SMALL, KIT_SKY);
@@ -350,16 +480,11 @@ static void open_app(unsigned id, lv_obj_t *content, void (*launch)(uint8_t))
     (void)id;
     ui.content = content;
     ui.launch = launch;
-#ifdef ESP_PLATFORM
-    ui.work = heap_caps_calloc(1, sizeof(*ui.work), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-#else
-    ui.work = calloc(1, sizeof(*ui.work));
-#endif
+    ui.work = load_workspace();
     if (!ui.work) {
         kit_fitted(content, 8, 8, 304, tr("Memory unavailable"), KIT_BODY, KIT_PAPER);
         return;
     }
-    for (unsigned i = 0; i < VOICE_SHORTCUT_ACTIONS; ++i) voice_profile_load(i, &ui.work->profiles[i]);
     ui.timer = lv_timer_create(check, CHECK_MS, NULL);
     if (ui.timer) lv_timer_pause(ui.timer);
     draw();
@@ -369,10 +494,7 @@ static void close(void)
 {
     discard();
     if (ui.timer) lv_timer_delete(ui.timer);
-    if (ui.work) {
-        memset(ui.work, 0, sizeof(*ui.work));
-        free(ui.work);
-    }
+    free_workspace(ui.work);
     memset(&ui, 0, sizeof(ui));
 }
 

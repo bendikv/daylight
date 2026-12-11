@@ -84,8 +84,37 @@ void flush(lv_display_t *display, const lv_area_t *area, uint8_t *buffer)
 
 void read_pointer(lv_indev_t *, lv_indev_data_t *data)
 {
-    data->point.x = touch_x;
-    data->point.y = touch_y;
+    static bezel_t bezel{};
+    static lv_point_t display_point{};
+    static bool wait_for_lift = false;
+    data->point = display_point;
+    data->state = LV_INDEV_STATE_RELEASED;
+    if (wait_for_lift) {
+        wait_for_lift = pressed;
+        ui_touch_note_contacts(nullptr, pressed ? 1 : 0);
+        return;
+    }
+    if (bezel.zone != BEZEL_NONE) {
+        bezel_action_t action;
+        if (!bezel_matches(&bezel, 0, touch_x, touch_y)) {
+            action = bezel_cancel(&bezel);
+            wait_for_lift = pressed;
+        } else {
+            action = pressed ? bezel_hold(&bezel, lv_tick_get()) : bezel_release(&bezel);
+        }
+        ui_touch_note_contacts(nullptr, pressed ? 1 : 0);
+        ui_touch_note_bezel(pressed && !wait_for_lift, action);
+        return;
+    }
+    if (touch_y >= height) {
+        if (pressed && bezel_begin(&bezel, 0, touch_x, touch_y, lv_tick_get())) {
+            ui_touch_note_contacts(nullptr, 1);
+            ui_touch_note_bezel(true, BEZEL_NONE);
+        }
+        return;
+    }
+    display_point = {touch_x, touch_y};
+    data->point = display_point;
     data->state = pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
@@ -895,6 +924,70 @@ void hold_voice(int phrase, unsigned milliseconds = 980, bool slide_off = false,
     for (int i = 0; i < 5; ++i) step(40);
 }
 
+void test_voice_bezel(const std::filesystem::path &directory)
+{
+    from_home(41);
+    tap_label("AC");
+    tap_label("7");
+    tap_label("2");
+    expect_text("72");
+
+    enum class Outcome { wake, mismatch, drift, alarm, match };
+    auto exercise = [&](Outcome outcome) {
+        voice_prompt_sim_phrase(outcome == Outcome::mismatch ? 4 : 0);
+        unsigned previous_wakes = ui_touch_wakes();
+        if (outcome == Outcome::wake) ui_touch_set_asleep(1);
+        touch(160, 264, true);
+        bool saw_title = false, saw_listening = false;
+        for (unsigned elapsed = 20; elapsed <= 1800; elapsed += 20) {
+            step(20);
+            bool title = has_text(lv_layer_top(), "Hold to talk");
+            bool listening = has_text(lv_layer_top(), "Listening");
+            if (elapsed <= 800 || outcome == Outcome::wake)
+                expect(!title && !listening, "Voice overlay waits for an awake long press");
+            saw_title |= title;
+            saw_listening |= listening;
+            expect(ui_showing_app() == 41, "Holding the bezel keeps the current application open");
+            if (outcome == Outcome::match && elapsed == 1400) {
+                expect(listening, "Listening appears above the calculator");
+                save_png(directory / "voice-bezel-listening.png");
+            }
+        }
+        if (outcome == Outcome::wake) {
+            expect(ui_touch_wakes() == previous_wakes + 1, "A sleeping bezel contact only wakes the display");
+        } else {
+            expect(saw_title && saw_listening, "Center bezel shows the voice prompt and listening state");
+        }
+        int release_x = 160;
+        if (outcome == Outcome::drift) {
+            release_x = 202;
+            touch(release_x, 264, true);
+            step(20);
+        }
+        if (outcome == Outcome::alarm) voice_prompt_sim_alarm(true);
+        touch(release_x, 264, false);
+        for (unsigned i = 0; i < 8; ++i) step(20);
+        if (outcome == Outcome::alarm) voice_prompt_sim_alarm(false);
+        expect(!has_text(lv_layer_top(), "Listening"), "Release closes the listening overlay");
+        expect(!has_text(lv_layer_top(), "Open app") && !has_text(lv_screen_active(), "Open app"),
+               "The bezel never presents an extra confirmation");
+        if (outcome == Outcome::match) {
+            expect(ui_showing_app() == 13, "Releasing a matched phrase opens Focus Timer");
+        } else {
+            expect(ui_showing_app() == 41, "An unrecognized or interrupted hold keeps Calculator open");
+            expect_text("72");
+        }
+    };
+    exercise(Outcome::wake);
+    exercise(Outcome::mismatch);
+    exercise(Outcome::drift);
+    exercise(Outcome::alarm);
+    exercise(Outcome::match);
+    press_system_key();
+    press_system_key();
+    expect_text("Daylight");
+}
+
 void test_voice_shortcuts(const std::filesystem::path &directory)
 {
     from_home(VOICE_SHORTCUT_APP_ID);
@@ -993,6 +1086,7 @@ void test_voice_shortcuts(const std::filesystem::path &directory)
     tap_label("Open app");
     expect(ui_showing_app() == 13, "Confirmation opens the displayed shortcut");
     leave_program(13);
+    test_voice_bezel(directory);
     from_home(VOICE_SHORTCUT_APP_ID);
     tap_label("Focus Timer");
     tap_label("Forget phrase");
