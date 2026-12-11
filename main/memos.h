@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include "model.h"
+#include "os_stage.h"
 
 void memos_init(void);
 void memos_record(void);
@@ -29,6 +30,18 @@ void memos_set_volume(int percent);
 // Return output samples, or zero to finish. Callbacks run on the worker.
 bool memos_stream_start(size_t (*block)(int16_t *, size_t), void (*ended)(bool));
 void memos_stream_stop(void);
+#if DAYLIGHT_STAGE >= 4
+/* Exclusive, foreground microphone using the Voice Notes audio worker. A
+   release stops intake and returns features through the caller's callbacks.
+   An abort (including system stop/shutdown) discards the result. */
+typedef void (*memos_prompt_block_t)(const int16_t *pcm);
+typedef void (*memos_prompt_end_t)(bool valid);
+bool memos_prompt_start(memos_prompt_block_t block, memos_prompt_end_t done);
+enum { MEMOS_PROMPT_ALARM_ACTIVE = 1u };
+uint32_t memos_prompt_context(void);
+bool memos_prompt_listening(void);
+void memos_prompt_stop(bool discard);
+#endif
 // Waits up to eight seconds for queued work and the recording file to close.
 // Success pauses new requests until shutdown or memos_cancel_shutdown().
 bool memos_prepare_shutdown(void);

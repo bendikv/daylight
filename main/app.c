@@ -27,6 +27,7 @@
 #if DAYLIGHT_STAGE >= 4
 #include "ble_service.h"
 #include "programs.h"
+#include "voice_shortcut_app.h"
 #endif
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
@@ -456,6 +457,9 @@ void app_main(void)
                 standby_want(dims, inactive, model.view.alarm_ringing, !model.view.desk_standby && (audio || timing));
             /* An app waiting out of sight is let go when the light goes out. */
             if (want == SCREEN_OFF) {
+#if DAYLIGHT_STAGE >= 4
+                voice_shortcut_interrupt();
+#endif
                 ui_release_kept();
                 /* With a PIN set, a display that went dark comes back locked. */
                 ui_lock();

@@ -28,6 +28,7 @@
 #include "home_launcher.h"
 #include "home_scene.h"
 #include "programs.h"
+#include "voice_shortcut_app.h"
 #endif
 #include "pixel_font.h"
 #include "touch_input.h"
@@ -1502,6 +1503,9 @@ static void controls_values(void)
 
 static void open_controls(void)
 {
+#if DAYLIGHT_STAGE >= 4
+    voice_shortcut_interrupt();
+#endif
     ui_cancel_touch();
     ui.drawer_beneath_controls = ui.drawer != NULL;
     lv_obj_t *panel = ui.controls = box(ui.screen, 0, 0, 320, 240, KIT_INK, 0);
@@ -1614,6 +1618,9 @@ static void draw_drawer(void)
 
 static void open_drawer(void)
 {
+#if DAYLIGHT_STAGE >= 4
+    voice_shortcut_interrupt();
+#endif
     ui_cancel_touch();
     if(ui.drawer) {
         lv_obj_move_to_index(ui.drawer, -1);
@@ -2003,6 +2010,9 @@ void ui_lock(void)
     ui_cancel_touch();
     if(ui.edge_mark) lv_obj_delete(ui.edge_mark);
     ui.edge_mark = NULL;
+#if DAYLIGHT_STAGE >= 4
+    voice_shortcut_interrupt();
+#endif
     lock_engage();
     lock_refresh(ui.view.clock_valid, ui.view.hour, ui.view.minute, -1);
 }
@@ -2097,12 +2107,21 @@ static void bezel_action_taken(bezel_action_t action)
         confirm_discard(NAV_HOME);
         return;
     }
+#if DAYLIGHT_STAGE >= 4
+    if(action == BEZEL_VOICE) {
+        if(!ui.time_edited) resume_or_open(VOICE_SHORTCUT_APP_ID);
+        return;
+    }
+#endif
     if(action == BEZEL_HOME) activate(NAV_HOME);
     if(action == BEZEL_SWITCH) activate(NAV_SWITCHER);
 }
 
 static void alarm_alert(void)
 {
+#if DAYLIGHT_STAGE >= 4
+    if(ui.view.alarm_ringing && !ui.alarm_overlay) voice_shortcut_interrupt();
+#endif
     if(!ui.view.alarm_ringing) {
         if(ui.alarm_overlay) {
             lv_obj_delete(ui.alarm_overlay);

@@ -1,6 +1,7 @@
 #include "bezel.h"
+#include "os_stage.h"
 
-enum { WIDTH = 320, STRIP_TOP = 252, STRIP_BOTTOM = 280, SLOP = 18, HOLD_MS = 550, REPEAT_MS = 170 };
+enum { WIDTH = 320, STRIP_TOP = 252, STRIP_BOTTOM = 280, SLOP = 18, HOLD_MS = 550, REPEAT_MS = 170, VOICE_HOLD_MS = 850 };
 
 static bezel_action_t zone_at(int x, int y)
 {
@@ -26,6 +27,13 @@ bool bezel_matches(const bezel_t *key, unsigned id, int x, int y)
 
 bezel_action_t bezel_hold(bezel_t *key, uint32_t now)
 {
+#if DAYLIGHT_STAGE >= 4
+    if (key->zone == BEZEL_HOME) {
+        if (key->repeated || now - key->last_repeat < VOICE_HOLD_MS) return BEZEL_NONE;
+        key->repeated = true;
+        return BEZEL_VOICE;
+    }
+#endif
     if (key->zone != BEZEL_BACK && key->zone != BEZEL_SWITCH) return BEZEL_NONE;
     if (now - key->last_repeat < (key->repeated ? REPEAT_MS : HOLD_MS)) return BEZEL_NONE;
     key->last_repeat = now;

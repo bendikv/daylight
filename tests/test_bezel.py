@@ -37,8 +37,13 @@ int main(void)
     assert(bezel_release(&key) == BEZEL_NONE);
 
     assert(bezel_begin(&key, 1, 160, 279, 0));
-    assert(bezel_hold(&key, 5000) == BEZEL_NONE);
+    assert(bezel_hold(&key, 849) == BEZEL_NONE);
     assert(bezel_release(&key) == BEZEL_HOME);
+    assert(bezel_begin(&key, 1, 160, 279, UINT32_MAX - 499));
+    assert(bezel_hold(&key, 349) == BEZEL_NONE);
+    assert(bezel_hold(&key, 350) == BEZEL_VOICE);
+    assert(bezel_hold(&key, 5000) == BEZEL_NONE);
+    assert(bezel_release(&key) == BEZEL_NONE);
     assert(bezel_begin(&key, 1, 275, 252, 0));
     assert(bezel_release(&key) == BEZEL_SWITCH);
     assert(bezel_begin(&key, 1, 319, 279, 0));

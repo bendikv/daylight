@@ -5,6 +5,7 @@ extern "C" {
 #include "model.h"
 #include "browser.h"
 #include "browser_viewer.h"
+#include "voice_shortcut_app.h"
 #include "library.h"
 #include "files_app.h"
 #include "file_tools.h"
@@ -857,8 +858,108 @@ void all_programs(const std::filesystem::path &directory)
         char name[36];std::snprintf(name,sizeof(name),"app-%03u.png",id);save_png(directory/name);
         leave_program(id);
     }
-    expect(count==32 && groups.size()==7,"Curated catalog coverage");
+    expect(count==33 && groups.size()==7,"Curated catalog coverage");
     std::printf("Launched %u programs in %zu categories through the touch Library.\n",count,groups.size());
+}
+
+void hold_voice(int phrase, unsigned milliseconds = 980, bool slide_off = false)
+{
+    voice_prompt_sim_phrase(phrase);
+    auto *label = wait_label("Hold to talk");
+    lv_area_t area;
+    lv_obj_get_coords(label, &area);
+    int x = (area.x1 + area.x2) / 2, y = (area.y1 + area.y2) / 2;
+    touch(x, y, true);
+    for (unsigned elapsed = 0; elapsed < milliseconds; elapsed += 20) step(20);
+    if (slide_off) {
+        y -= 30;
+        touch(x, y, true);
+        step(80);
+    }
+    touch(x, y, false);
+    for (int i = 0; i < 5; ++i) step(40);
+}
+
+void test_voice_shortcuts(const std::filesystem::path &directory)
+{
+    from_home(VOICE_SHORTCUT_APP_ID);
+    expect_text("Choose an app to teach a phrase");
+    tap_label("Focus Timer");
+    expect_text("Example 1 of 3");
+    hold_voice(-1);
+    expect_text("No clear phrase. Try again.");
+    hold_voice(0, 780, true);
+    expect_text("Hold canceled");
+    expect_text("Example 1 of 3");
+    hold_voice(0);
+    expect_text("Example 2 of 3");
+    hold_voice(0);
+    expect_text("Example 3 of 3");
+    hold_voice(0);
+    expect_text("Phrase saved");
+    expect_text("Phrase taught");
+    save_png(directory / "voice-shortcuts.png");
+    tap_label("Daily Alarm");
+    hold_voice(0);
+    hold_voice(0);
+    hold_voice(0);
+    expect_text("Too similar. Try a different phrase.");
+    expect_text("Example 1 of 3");
+    tap_label("Cancel");
+    leave_program(VOICE_SHORTCUT_APP_ID);
+    from_home(VOICE_SHORTCUT_APP_ID);
+    expect_text("Phrase taught");
+    hold_voice(4);
+    expect_text("No shortcut matched");
+    voice_prompt_sim_alarm(true);
+    hold_voice(0, 160);
+    expect_text("Microphone busy. Try again.");
+    voice_prompt_sim_alarm(false);
+    auto *alarm = lv_timer_create([](lv_timer_t *) { voice_prompt_sim_alarm(true); }, 160, nullptr);
+    lv_timer_set_repeat_count(alarm, 1);
+    hold_voice(0);
+    voice_prompt_sim_alarm(false);
+    expect(!has_text(lv_screen_active(), "Open app"), "An alarm preempts a held voice prompt");
+    hold_voice(0);
+    expect_text("Open app");
+    voice_prompt_sim_alarm(true);
+    voice_prompt_sim_alarm(false);
+    tap_label("Open app");
+    expect(ui_showing_app() == VOICE_SHORTCUT_APP_ID && !has_text(lv_screen_active(), "Open app"),
+           "A proposal cannot survive an alarm that started and ended before the next screen refresh");
+    hold_voice(0);
+    expect_text("Heard a shortcut");
+    expect_text("Open app");
+    expect(ui_showing_app() == VOICE_SHORTCUT_APP_ID, "A voice match alone cannot open an app");
+    save_png(directory / "voice-proposed.png");
+    tap_label("Cancel");
+    expect_text("Hold to talk");
+    hold_voice(0, 2400);
+    expect_text("Open app");
+    for (int i = 0; i < 30; ++i) step(450);
+    expect_text("Shortcut expired");
+    hold_voice(0);
+    expect_text("Open app");
+    expect(lock_set("2468"), "Switchboard check can set a temporary simulator PIN");
+    ui_lock();
+    expect(lock_locked(), "Pending voice proposal is covered by the lock");
+    expect(lock_open("2468") == LOCK_RIGHT, "Temporary simulator PIN unlocks");
+    lock_clear();
+    expect_text("Hold to talk");
+    expect(!has_text(lv_screen_active(), "Open app"), "The lock discards an unconfirmed voice proposal");
+    hold_voice(0);
+    expect_text("Open app");
+    tap_label("Open app");
+    expect(ui_showing_app() == 13, "Confirmation opens the displayed shortcut");
+    leave_program(13);
+    from_home(VOICE_SHORTCUT_APP_ID);
+    tap_label("Focus Timer");
+    tap_label("Forget phrase");
+    expect_text("Forget this phrase?");
+    tap_label("Forget phrase");
+    expect_text("Phrase forgotten");
+    leave_program(VOICE_SHORTCUT_APP_ID);
+    std::puts("Voice Shortcuts passed: teach, release, cancel, timeout, alarm interruption, local persistence and confirmation.");
 }
 
 void fill_text(const char *value)
@@ -3149,6 +3250,7 @@ void screenshots(const std::filesystem::path &directory)
     std::puts(core_report);
     step(40);
     all_programs(directory);
+    test_voice_shortcuts(directory);
     test_storage_navigation(directory);
     test_document_tools(directory);
     test_keyboard(directory);

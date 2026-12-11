@@ -3,6 +3,9 @@
 #include "memo_archive.h"
 #include "memo_alarm.h"
 #include "memo_capture.h"
+#if DAYLIGHT_STAGE >= 4
+#include "voice_shortcut.h"
+#endif
 #include "esp_heap_caps.h"
 #include "settings.h"
 #include "board.h"
@@ -44,7 +47,7 @@
 #define CARD_NOTE_DIR SD_CARD_ROOT "/DAYMEMOS"
 #define RATE ((unsigned)MEMO_RATE)
 
-enum { SCAN = 1, RECORD = 2, PLAY = 4, CHIME = 8, BROWSE = 16, DELETE_NOTE = 32, AUDIO_TEST = 64, FLUSH = 128, STREAM = 256, LATEST = 512, SHORT = 1024 };
+enum { SCAN = 1, RECORD = 2, PLAY = 4, CHIME = 8, BROWSE = 16, DELETE_NOTE = 32, AUDIO_TEST = 64, FLUSH = 128, STREAM = 256, LATEST = 512, SHORT = 1024, PROMPT = 2048 };
 static TaskHandle_t worker;
 static portMUX_TYPE guard = portMUX_INITIALIZER_UNLOCKED;
 static enum { OPEN, DRAINING, DRAINED, FLUSH_FAILED } shutdown_state;
@@ -53,6 +56,15 @@ static bool storage_write_failed; // Worker-owned until the next shutdown attemp
 static int output_gain = 32768;
 static size_t (*stream_block)(int16_t *, size_t);
 static void (*stream_ended)(bool);
+#if DAYLIGHT_STAGE >= 4
+static memos_prompt_block_t prompt_block;
+static memos_prompt_end_t prompt_done;
+static bool prompt_released, prompt_ready;
+static int64_t prompt_deadline;
+/* Bit zero marks the visible alarm. The other bits identify its epoch, so a
+   proposal earned before an alarm cannot be accepted after dismissal. */
+static uint32_t prompt_context;
+#endif
 static memo_state_t state = MEMO_IDLE;
 static char message[64] = "Checking storage";
 static char visible_detail[96] = N_("Checking storage");
@@ -239,6 +251,56 @@ void memos_stream_stop(void)
     if (stream_block) stop_requested = true;
     portEXIT_CRITICAL(&guard);
 }
+#if DAYLIGHT_STAGE >= 4
+bool memos_prompt_start(memos_prompt_block_t block, memos_prompt_end_t done)
+{
+    if (!worker || !block || !done) return false;
+    int64_t deadline = esp_timer_get_time() + VOICE_SHORTCUT_FRAMES * 20000;
+    portENTER_CRITICAL(&guard);
+    bool ok = shutdown_state == OPEN && state == MEMO_IDLE && !short_audio_busy && !delete_target &&
+              !(prompt_context & MEMOS_PROMPT_ALARM_ACTIVE) && !memo_alarm_busy(&daily_alarm) &&
+              !storage_working && !(pending_commands & (SCAN | BROWSE | LATEST));
+    if (ok) {
+        prompt_block = block;
+        prompt_done = done;
+        prompt_released = prompt_ready = false;
+        stop_requested = false;
+        prompt_deadline = deadline;
+        visible_meter = (memo_meter_t){0};
+        state = MEMO_RECORDING;
+        pending_commands |= PROMPT;
+    }
+    portEXIT_CRITICAL(&guard);
+    if (ok) xTaskNotify(worker, PROMPT, eSetBits);
+    return ok;
+}
+uint32_t memos_prompt_context(void)
+{
+    portENTER_CRITICAL(&guard);
+    uint32_t context = prompt_context;
+    portEXIT_CRITICAL(&guard);
+    return context;
+}
+
+bool memos_prompt_listening(void)
+{
+    portENTER_CRITICAL(&guard);
+    bool ready = prompt_ready && !prompt_released && !stop_requested;
+    portEXIT_CRITICAL(&guard);
+    return ready;
+}
+
+void memos_prompt_stop(bool discard)
+{
+    portENTER_CRITICAL(&guard);
+    if (prompt_block) {
+        prompt_released = true;
+        if (discard) stop_requested = true;
+    }
+    portEXIT_CRITICAL(&guard);
+}
+#endif
+
 void memos_rescan(void)
 {
     if (!worker) return;
@@ -302,9 +364,16 @@ static bool request_short_audio(unsigned command)
 {
     if (!worker) return false;
     portENTER_CRITICAL(&guard);
-    bool accepted = shutdown_state == OPEN && state == MEMO_IDLE && !delete_target && !short_audio_busy &&
-                    !memo_alarm_busy(&daily_alarm);
+    bool chime_over_prompt = false;
+#if DAYLIGHT_STAGE >= 4
+    /* Pause deliberate capture for a timer chime, then let the single audio
+       worker close the microphone before opening the speaker. */
+    chime_over_prompt = command == CHIME && prompt_block != NULL;
+#endif
+    bool accepted = shutdown_state == OPEN && (state == MEMO_IDLE || chime_over_prompt) &&
+                    !delete_target && !short_audio_busy && !memo_alarm_busy(&daily_alarm);
     if (accepted) {
+        if (chime_over_prompt) stop_requested = true;
         short_audio_busy = true;
         pending_commands |= command;
     }
@@ -317,10 +386,22 @@ void memos_chime(void) { request_short_audio(CHIME); }
 
 void memos_alarm_start(int volume_percent)
 {
-    if (!worker || volume_percent <= 0) return;
+    if (!worker) return;
     int64_t deadline = esp_timer_get_time() + MEMOS_ALARM_TIMEOUT_MS * 1000LL;
     portENTER_CRITICAL(&guard);
-    bool accepted = shutdown_state == OPEN && memo_alarm_raise(&daily_alarm, state == MEMO_RECORDING, &stop_requested);
+    bool recording = state == MEMO_RECORDING;
+#if DAYLIGHT_STAGE >= 4
+    if (shutdown_state == OPEN) {
+        if (!(prompt_context & MEMOS_PROMPT_ALARM_ACTIVE))
+            prompt_context = (prompt_context + 2) | MEMOS_PROMPT_ALARM_ACTIVE;
+        if (prompt_block) {
+            stop_requested = true;
+            recording = false; /* A shortcut never has a recording file to save. */
+        }
+    }
+#endif
+    bool accepted = shutdown_state == OPEN && volume_percent > 0 &&
+                    memo_alarm_raise(&daily_alarm, recording, &stop_requested);
     if (accepted) {
         daily_alarm_volume = volume_percent;
         daily_alarm_deadline = deadline;
@@ -333,6 +414,9 @@ void memos_alarm_cancel(void)
 {
     portENTER_CRITICAL(&guard);
     memo_alarm_cancel(&daily_alarm);
+#if DAYLIGHT_STAGE >= 4
+    prompt_context &= ~MEMOS_PROMPT_ALARM_ACTIVE;
+#endif
     portEXIT_CRITICAL(&guard);
 }
 
@@ -615,10 +699,10 @@ static bool write_frames(size_t bytes)
     return i2s_channel_write(tx_chan, stereo_out, bytes, &sent, 300) == ESP_OK && sent == bytes;
 }
 
-static bool read_mic(void)
+static bool read_mic_for(int milliseconds)
 {
     size_t read = 0;
-    if (i2s_channel_read(rx_chan, stereo_in, sizeof(stereo_in), &read, 300) != ESP_OK ||
+    if (i2s_channel_read(rx_chan, stereo_in, sizeof(stereo_in), &read, milliseconds) != ESP_OK ||
         read != sizeof(stereo_in)) return false;
     for (int i = 0; i < BLOCK; ++i) {
         int frame = i * BUS_BLOCK / BLOCK;
@@ -627,6 +711,52 @@ static bool read_mic(void)
     }
     return true;
 }
+
+static bool read_mic(void) { return read_mic_for(300); }
+
+#if DAYLIGHT_STAGE >= 4
+_Static_assert((int)BLOCK == (int)VOICE_SHORTCUT_BLOCK, "Audio blocks must match the shortcut recognizer");
+
+static bool prompt_held(void)
+{
+    portENTER_CRITICAL(&guard);
+    bool held = !prompt_released && !stop_requested;
+    portEXIT_CRITICAL(&guard);
+    return held && esp_timer_get_time() < prompt_deadline;
+}
+
+static void capture_prompt(void)
+{
+    bool opened = prompt_held() && open_audio(true);
+    bool ok = opened;
+    portENTER_CRITICAL(&guard);
+    prompt_ready = opened;
+    portEXIT_CRITICAL(&guard);
+    memo_mix_t mix = {0};
+    for (unsigned frame = 0; ok && frame < VOICE_SHORTCUT_FRAMES && prompt_held(); ++frame) {
+        int64_t remaining = prompt_deadline - esp_timer_get_time();
+        if (remaining < 40000) break;
+        ok = read_mic_for(40);
+        if (ok && prompt_held()) {
+            memo_capture_mix(&mix, samples, right_mic, BLOCK);
+            prompt_block(samples);
+        }
+    }
+    if (opened) ok = close_path(true) && ok;
+    memset(samples, 0, sizeof(samples));
+    memset(right_mic, 0, sizeof(right_mic));
+    memset(stereo_in, 0, sizeof(stereo_in));
+    portENTER_CRITICAL(&guard);
+    ok = ok && !stop_requested;
+    memos_prompt_end_t done = prompt_done;
+    prompt_block = NULL;
+    prompt_done = NULL;
+    prompt_ready = false;
+    state = MEMO_IDLE;
+    portEXIT_CRITICAL(&guard);
+    done(ok);
+}
+#endif
 
 typedef struct {
     memo_mix_t mix;
@@ -1525,6 +1655,9 @@ static void audio_task(void *arg)
             storage_working = false;
             portEXIT_CRITICAL(&guard);
         }
+#if DAYLIGHT_STAGE >= 4
+        if (commands & PROMPT) capture_prompt();
+#endif
         if (commands & STREAM) {
             bool opened = !stopped() && open_audio(false);
             bool ok = opened && amp_ready;

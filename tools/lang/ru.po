@@ -283,7 +283,7 @@ msgstr "Подключение..."
 msgid "Keep the device awake and close by."
 msgstr "Держите устройство рядом и не спящим."
 
-#: main/ble_app.c main/calculator_page.c main/file_tools.c main/files_app.c main/guest_app.c main/home_launcher.c main/keyboard.c main/organizer.c main/programs.c main/ui.c main/wifi_app.c
+#: main/ble_app.c main/calculator_page.c main/file_tools.c main/files_app.c main/guest_app.c main/home_launcher.c main/keyboard.c main/organizer.c main/programs.c main/ui.c main/voice_shortcut_app.c main/wifi_app.c
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -3201,6 +3201,10 @@ msgid "Metronome"
 msgstr "Метроном"
 
 #: main/library.c
+msgid "Voice Shortcuts"
+msgstr "Команды голосом"
+
+#: main/library.c
 msgid "Image Viewer"
 msgstr "Картинки"
 
@@ -5801,6 +5805,128 @@ msgstr "Другая копия не подтверждена"
 #: main/update.c
 msgid "The other copy does not pass the check: %s"
 msgstr "Другая копия не проходит проверку: %s"
+
+# ---- main/voice_shortcut_app.c ----
+
+#: main/voice_shortcut_app.c
+msgid "Shortcut expired"
+msgstr "Время подтверждения истекло"
+
+#: main/voice_shortcut_app.c
+msgid "Hold canceled"
+msgstr "Удержание отменено"
+
+#: main/voice_shortcut_app.c
+msgid "Release to finish"
+msgstr "Отпустите кнопку"
+
+#: main/voice_shortcut_app.c
+msgid "Listening... Release to finish"
+msgstr "Слушаю. Отпустите кнопку."
+
+#: main/voice_shortcut_app.c
+msgid "No clear phrase. Try again."
+msgstr "Фраза неразборчива. Повторите."
+
+#: main/voice_shortcut_app.c
+msgid "Use a shorter phrase"
+msgstr "Выберите фразу покороче"
+
+#: main/voice_shortcut_app.c
+msgid "Repeat the same phrase"
+msgstr "Повторите ту же фразу"
+
+#: main/voice_shortcut_app.c
+msgid "Phrases differed. Try again."
+msgstr "Фразы различаются. Повторите."
+
+#: main/voice_shortcut_app.c
+msgid "Too similar. Try a different phrase."
+msgstr "Похожа на другую. Скажите иначе."
+
+#: main/voice_shortcut_app.c
+msgid "Could not save the phrase"
+msgstr "Не удалось сохранить фразу"
+
+#: main/voice_shortcut_app.c
+msgid "Phrase saved"
+msgstr "Фраза сохранена"
+
+#: main/voice_shortcut_app.c
+msgid "No shortcut matched"
+msgstr "Команда не распознана"
+
+#: main/voice_shortcut_app.c
+msgid "Microphone busy. Try again."
+msgstr "Микрофон занят. Повторите."
+
+#: main/voice_shortcut_app.c
+msgid "Opening microphone..."
+msgstr "Включение микрофона..."
+
+#: main/voice_shortcut_app.c
+msgid "Checking phrase..."
+msgstr "Проверка фразы..."
+
+#: main/voice_shortcut_app.c
+msgid "Say a short, distinct phrase"
+msgstr "Скажите короткую уникальную фразу"
+
+#: main/voice_shortcut_app.c
+msgid "Could not forget the phrase"
+msgstr "Не удалось удалить фразу"
+
+#: main/voice_shortcut_app.c
+msgid "Phrase forgotten"
+msgstr "Фраза удалена"
+
+#: main/voice_shortcut_app.c
+msgid "Hold to talk"
+msgstr "Удерживайте для речи"
+
+#: main/voice_shortcut_app.c
+msgid "Phrase taught"
+msgstr "Фраза задана"
+
+#: main/voice_shortcut_app.c
+msgid "Teach phrase"
+msgstr "Обучить фразе"
+
+#: main/voice_shortcut_app.c
+msgid "Choose an app to teach a phrase"
+msgstr "Выберите приложение для обучения"
+
+#: main/voice_shortcut_app.c
+msgid "Say a taught phrase"
+msgstr "Скажите сохранённую фразу"
+
+#: main/voice_shortcut_app.c
+msgid "Offline. Only phrase features are saved."
+msgstr "Офлайн. Сохраняются признаки речи."
+
+#: main/voice_shortcut_app.c
+msgid "Example %u of 3"
+msgstr "Пример %u из 3"
+
+#: main/voice_shortcut_app.c
+msgid "Forget phrase"
+msgstr "Удалить фразу"
+
+#: main/voice_shortcut_app.c
+msgid "Forget this phrase?"
+msgstr "Удалить эту фразу?"
+
+#: main/voice_shortcut_app.c
+msgid "Heard a shortcut"
+msgstr "Распознана команда"
+
+#: main/voice_shortcut_app.c
+msgid "Open app"
+msgstr "Открыть"
+
+#: main/voice_shortcut_app.c
+msgid "Memory unavailable"
+msgstr "Недостаточно памяти"
 
 # ---- main/wifi_app.c ----
 

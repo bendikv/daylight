@@ -25,7 +25,9 @@ add_executable(daylight-sim simulator.cpp ../main/ui.c ../main/kit.c ../main/set
     ../main/wifi_app.c ../main/wifi_service.c ../main/ble_app.c ../main/ble_service.c ../main/network_tools.c ../main/network_tools_io.c
     ../main/network_tools_transfer.c ../main/network_tools_check.c ../main/network_tools_ui.c
     ../main/browser.c ../main/browser_net.c ../main/browser_page.c ../main/browser_store.c
-    ../main/browser_image.c ../main/browser_search.c ../main/browser_viewer.c guest_adapter.c)
+    ../main/browser_image.c ../main/browser_search.c ../main/browser_viewer.c guest_adapter.c
+    ../main/voice_shortcut.c ../main/voice_shortcut_app.c ../main/voice_shortcut_capture.c
+    ../main/voice_shortcut_profiles.c voice_prompt.c)
 find_package(Threads REQUIRED)
 target_link_libraries(daylight-sim PRIVATE Threads::Threads)
 if(APPLE)

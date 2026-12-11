@@ -3,6 +3,7 @@
 #if DAYLIGHT_STAGE >= 4
 #include "device_journeys.h"
 #include "browser.h"
+#include "voice_shortcut_app.h"
 #include "library.h"
 #include "ui.h"
 #include "calculator_page.h"
@@ -41,6 +42,7 @@ static const journey_t journeys[]={
     {42,{{SOURCE_UNIT,"From unit"},{"Cancel","Swap"}}},
     {52,{{"Browse","Internal"},{"Cancel","Browse"}}},
     {53,{{"Step 5","+1 BPM"},{"Step 1","+5 BPM"}}},
+    {VOICE_SHORTCUT_APP_ID,{{"Focus Timer","Hold to talk"},{"Cancel","Daily Alarm"}}},
     {58,{{"Browse","Internal"},{"Cancel","Browse"}}},
     {59,{{"Fill","Tap an area to fill"},{"Fill","Draw on the grid"}}},
     {71,{{"Add hidden network","Enter passphrase"},{"Enter passphrase","Show"},{"Show","Hide"},{"Hide","Show"},{"Cancel","Enter passphrase"}}},

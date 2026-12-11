@@ -4,6 +4,7 @@
 #include "kit.h"
 #include "app_icons.h"
 #include "browser.h"
+#include "voice_shortcut_app.h"
 #include "os_stage.h"
 #include "pixel_font.h"
 #include "touch_input.h"
@@ -35,6 +36,7 @@ static const char *const names[101] = {
     [51] = N_("Voice Notes"),
     [52] = N_("Audio Player"),
     [53] = N_("Metronome"),
+    [VOICE_SHORTCUT_APP_ID] = N_("Voice Shortcuts"),
     [58] = N_("Image Viewer"),
     [59] = N_("Pixel Paint"),
     [71] = N_("Wi-Fi Manager"),

@@ -13,7 +13,7 @@ else()
     list(APPEND extra_deps json pthread wasm-micro-runtime)
 endif()
 if(stage LESS 4)
-    list(FILTER app_sources EXCLUDE REGEX "^(home_launcher|instruments|programs|organizer|network_tools|workshop|reference|file_tools|calculator|time_tools|ble_|browser)")
+    list(FILTER app_sources EXCLUDE REGEX "^(home_launcher|instruments|programs|organizer|network_tools|workshop|reference|file_tools|calculator|time_tools|ble_|browser|voice_shortcut)")
 else()
     list(APPEND extra_deps esp_jpeg esp_http_client esp_http_server bt)
 endif()
@@ -33,7 +33,7 @@ endif()
 if(CONFIG_COMPILER_OPTIMIZATION_SIZE)
     # Keep the display pipeline and time-sensitive per-frame/sample work at -O2.
     set_source_files_properties(board.c cat.c cat_voice.c core_touch.c
-        home_scene.c memos.c pixel_font.c sd_card.c touch_input.c
+        home_scene.c memos.c pixel_font.c sd_card.c touch_input.c voice_shortcut.c
         PROPERTIES COMPILE_OPTIONS "-O2")
     foreach(component lvgl__lvgl esp_lcd esp_driver_spi esp_driver_i2s)
         idf_component_get_property(component_target ${component} COMPONENT_LIB)
