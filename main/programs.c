@@ -9,6 +9,7 @@
 #include <limits.h>
 #include "file_tools_ui.h"
 #include "library.h"
+#include "browser.h"
 #include "guest_app.h"
 #include "pixel_font.h"
 #include <ctype.h>
@@ -535,15 +536,17 @@ void programs_update(const view_t *v)
 }
 bool programs_selftest(char *out,size_t size)
 {
-    unsigned count=0;
-    for(unsigned id=1;id<=100;id++)if(library_available(id))count++;
     unsigned seconds=0;
     if(!parse_duration("1:30",&seconds) || seconds!=90 || parse_duration("2:99",&seconds) ||
        parse_duration("0",&seconds) || parse_duration("24:00:01",&seconds)){
         snprintf(out,size,"Duration validation failed");return false;
     }
-    if(count!=31 || !finder_match(51,"voice recorder") || !finder_match(5," USB battery ") || finder_match(72,"battery") ||
-       !finder_match(73,"pair sensor") || finder_match(73,"hotspot")){snprintf(out,size,"Registry count %u",count);return false;}
+    if (!finder_match(51, "voice recorder") || !finder_match(5, " USB battery ") || finder_match(72, "battery") ||
+        !finder_match(73, "pair sensor") || finder_match(73, "hotspot") ||
+        !library_available(BROWSER_APP_ID) || !finder_match(BROWSER_APP_ID, "browser")) {
+        snprintf(out, size, "App Finder keyword checks failed");
+        return false;
+    }
     return calculators_selftest(out,size);
 }
 

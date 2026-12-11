@@ -24,6 +24,7 @@ extern "C" {
 #include "cat_voice.h"
 #include "status_icons.h"
 #include "apps.h"
+#include "programs.h"
 #include "settings.h"
 #include "worker.h"
 #include "crashlog.h"
@@ -838,6 +839,8 @@ void leave_program(unsigned id)
 
 void all_programs(const std::filesystem::path &directory)
 {
+    char report[128] = {};
+    expect(programs_selftest(report, sizeof(report)), report);
     std::set<std::string> groups;
     unsigned count=0;
     for(unsigned id=1;id<=100;++id){
