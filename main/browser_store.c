@@ -34,8 +34,9 @@ enum {
     THUMBNAIL_WIDTH = 320, THUMBNAIL_HEIGHT = 240,
     THUMBNAIL_RECORD = THUMBNAIL_WIDTH * THUMBNAIL_HEIGHT * 2 + PICTURE_OVERHEAD,
     SNAPSHOT_V4_MAX = SNAPSHOT_TEXT_MAX + 2 + BROWSER_PAGE_IMAGE_MAX * THUMBNAIL_RECORD,
-    SNAPSHOT_MAX = 12 * 1024 * 1024, PIXEL_IO_CHUNK = 4096
+    SNAPSHOT_MAX = 12 * 1024 * 1024, PIXEL_IO_CHUNK = 4096, SD_SECTOR_BYTES = 512
 };
+_Static_assert(PIXEL_IO_CHUNK % SD_SECTOR_BYTES == 0, "Pixel reads must preserve sector alignment");
 
 struct browser_saved_writer {
     uint32_t generation;
@@ -343,20 +344,28 @@ static bool read_head(FILE *f, snapshot_info_t *info)
            web_url_valid(info->url) && text_in(f, info->title, title) && title_valid(info->title, title);
 }
 
-static FILE *open_snapshot(const char *path)
+static bool snapshot_size(const char *path, off_t *size)
 {
     struct stat st;
-    if (disk_stat(path, &st)) return NULL;
+    if (disk_stat(path, &st)) return false;
     if (!S_ISREG(st.st_mode) || st.st_size < 0 || st.st_size > SNAPSHOT_MAX) {
         errno = EINVAL;
-        return NULL;
+        return false;
     }
+    *size = st.st_size;
+    return true;
+}
+
+static FILE *open_snapshot(const char *path)
+{
+    off_t size;
+    if (!snapshot_size(path, &size)) return NULL;
     FILE *file = fopen(path, "rb");
-    if (file && st.st_size > SNAPSHOT_TEXT_MAX) {
+    if (file && size > SNAPSHOT_TEXT_MAX) {
         char magic[sizeof(detail_magic) - 1];
         if (fread(magic, 1, sizeof(magic), file) != sizeof(magic) ||
             (memcmp(magic, detail_magic, sizeof(magic)) &&
-             (st.st_size > SNAPSHOT_V4_MAX || memcmp(magic, pixels_magic, sizeof(magic)))) ||
+             (size > SNAPSHOT_V4_MAX || memcmp(magic, pixels_magic, sizeof(magic)))) ||
             fseek(file, 0, SEEK_SET)) {
             fclose(file);
             errno = EINVAL;
@@ -820,61 +829,72 @@ browser_store_result_t browser_saved_open(uint32_t generation, const char *key, 
     return browser_saved_open_indexed(generation, key, page, url, NULL);
 }
 
-static bool read_pixels(FILE *file, const browser_saved_image_t *entry, const browser_image_t *image,
+static bool read_pixels(int fd, const browser_saved_image_t *entry, const browser_image_t *image,
                         bool (*cancelled)(void *), void *context)
 {
     unsigned char checksum[PICTURE_CHECKSUM];
     uint32_t crc = 0;
-    size_t source_width = entry->width * 2u;
-    if (image->width == entry->width && image->height == entry->height) {
-        unsigned char *raw = (unsigned char *)image->pixels;
-        size_t bytes = source_width * entry->height;
-        /* Limit SD requests because the card and LCD share SPI. Read through
-           aligned stack memory so the driver can DMA before the PSRAM copy. */
-        _Alignas(4) unsigned char buffer[PIXEL_IO_CHUNK];
-        for (size_t at = 0; at < bytes;) {
-            if (cancelled && cancelled(context)) return false;
-            size_t chunk = bytes - at;
-            if (chunk > sizeof(buffer)) chunk = sizeof(buffer);
-            if (fread(buffer, 1, chunk, file) != chunk) return false;
-            crc = crc32_pixels(crc, buffer, chunk);
+    size_t source_stride = entry->width * 2u, bytes = source_stride * entry->height;
+    bool scaled = image->width != entry->width || image->height != entry->height;
+    unsigned char *raw = (unsigned char *)image->pixels;
+    unsigned x = 0, y = 0;
+    size_t sample_row = (size_t)sample_at(0, entry->height, image->height) * source_stride;
+    /* FatFs combines whole sectors when the file position and internal DMA
+       buffer are aligned. The prefix reads an incomplete first sector, and
+       the carry byte preserves RGB565 pixels split at an odd file offset. */
+    _Alignas(4) unsigned char scratch[4 + PIXEL_IO_CHUNK];
+    unsigned char *buffer = scratch + 4;
+    size_t misalignment = entry->offset % SD_SECTOR_BYTES;
+    size_t limit = misalignment ? SD_SECTOR_BYTES - misalignment : PIXEL_IO_CHUNK;
+    for (size_t at = 0; at < bytes;) {
+        if (cancelled && cancelled(context)) return false;
+        size_t chunk = bytes - at;
+        if (chunk > limit) chunk = limit;
+        if (read(fd, buffer, chunk) != (ssize_t)chunk) return false;
+        crc = crc32_pixels(crc, buffer, chunk);
+        size_t end = at + chunk;
+        if (!scaled) {
             memcpy(raw + at, buffer, chunk);
-            at += chunk;
+        } else {
+            while (y < image->height) {
+                size_t sample = sample_row + 2u * sample_at(x, entry->width, image->width);
+                if (sample + 2 > end) break;
+                const unsigned char *pixel = sample < at ? buffer - 1 : buffer + (sample - at);
+                image->pixels[(size_t)y * image->width + x] = (uint16_t)from_pair(pixel);
+                if (++x == image->width) {
+                    x = 0;
+                    if (++y < image->height)
+                        sample_row = (size_t)sample_at(y, entry->height, image->height) * source_stride;
+                }
+            }
+            buffer[-1] = buffer[chunk - 1];
         }
-#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
-        for (size_t i = 0; i < bytes / 2; ++i) image->pixels[i] = (uint16_t)from_pair(raw + i * 2);
-#endif
-    } else {
-        _Alignas(4) unsigned char row[BROWSER_SAVED_IMAGE_WIDTH * 2];
-        unsigned output_y = 0;
-        for (unsigned y = 0; y < entry->height; ++y) {
-            if (cancelled && cancelled(context)) return false;
-            if (fread(row, 1, source_width, file) != source_width) return false;
-            crc = crc32_pixels(crc, row, source_width);
-            if (output_y == image->height || sample_at(output_y, entry->height, image->height) != y) continue;
-            uint16_t *line = image->pixels + (size_t)output_y * image->width;
-            for (unsigned x = 0; x < image->width; ++x)
-                line[x] = (uint16_t)from_pair(row + 2u * sample_at(x, entry->width, image->width));
-            ++output_y;
-        }
-        if (output_y != image->height) return false;
+        at = end;
+        limit = PIXEL_IO_CHUNK;
     }
-    return fread(checksum, 1, sizeof(checksum), file) == sizeof(checksum) &&
+    if (scaled && y != image->height) return false;
+#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+    if (!scaled) {
+        for (size_t i = 0; i < bytes / 2; ++i) image->pixels[i] = (uint16_t)from_pair(raw + i * 2);
+    }
+#endif
+    return read(fd, checksum, sizeof(checksum)) == sizeof(checksum) &&
            entry->crc32 == from_word(checksum) && crc == entry->crc32;
 }
 
-static browser_store_result_t read_picture(FILE *file, const browser_saved_image_t *entry, browser_image_t *image,
+static browser_store_result_t read_picture(int fd, off_t size, const browser_saved_image_t *entry, browser_image_t *image,
                                            unsigned max_width, unsigned max_height,
                                            bool (*cancelled)(void *), void *context)
 {
     char magic[sizeof(detail_magic) - 1];
-    if (fread(magic, 1, sizeof(magic), file) != sizeof(magic)) return BROWSER_STORE_INVALID;
+    if (read(fd, magic, sizeof(magic)) != sizeof(magic)) return BROWSER_STORE_INVALID;
     bool detail = !memcmp(magic, detail_magic, sizeof(magic));
     unsigned char header[PICTURE_HEADER];
-    if ((!detail && memcmp(magic, pixels_magic, sizeof(magic))) ||
+    off_t start = (off_t)entry->offset - PICTURE_HEADER;
+    if ((!detail && (size > SNAPSHOT_V4_MAX || memcmp(magic, pixels_magic, sizeof(magic)))) ||
         !picture_bytes(entry->width, entry->height, detail) ||
-        fseek(file, (long)(entry->offset - PICTURE_HEADER), SEEK_SET) ||
-        fread(header, 1, sizeof(header), file) != sizeof(header) || from_pair(header) != entry->block + 1u ||
+        lseek(fd, start, SEEK_SET) != start ||
+        read(fd, header, sizeof(header)) != sizeof(header) || from_pair(header) != entry->block + 1u ||
         from_pair(header + 2) != entry->width || from_pair(header + 4) != entry->height) return BROWSER_STORE_INVALID;
     unsigned width = entry->width, height = entry->height;
     fit_picture(&width, &height, max_width, max_height);
@@ -886,7 +906,7 @@ static browser_store_result_t read_picture(FILE *file, const browser_saved_image
 #endif
     if (!pixels) return BROWSER_STORE_IO;
     browser_image_t output = {(uint16_t)width, (uint16_t)height, pixels};
-    if (!read_pixels(file, entry, &output, cancelled, context) || (cancelled && cancelled(context))) {
+    if (!read_pixels(fd, entry, &output, cancelled, context) || (cancelled && cancelled(context))) {
         free(pixels);
         return BROWSER_STORE_INVALID;
     }
@@ -914,10 +934,13 @@ browser_store_result_t browser_saved_load_image(uint32_t generation, const char 
     char directory[PATH_CAP], path[PATH_CAP];
     browser_store_result_t result = open_shelf(root, directory, false);
     if (result == BROWSER_STORE_OK) {
-        FILE *file = path_join(path, directory, key) ? open_snapshot(path) : NULL;
-        if (file) {
-            result = read_picture(file, entry, image, max_width, max_height, cancelled, context);
-            fclose(file);
+        off_t file_size;
+        int fd = path_join(path, directory, key) && snapshot_size(path, &file_size) ? open(path, O_RDONLY) : -1;
+        if (fd >= 0) {
+            result = BROWSER_STORE_INVALID;
+            if ((size_t)file_size >= entry->offset + size + PICTURE_CHECKSUM)
+                result = read_picture(fd, file_size, entry, image, max_width, max_height, cancelled, context);
+            close(fd);
         } else result = errno == ENOENT ? BROWSER_STORE_MISSING : BROWSER_STORE_INVALID;
     }
     files_access_end(1);

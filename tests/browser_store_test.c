@@ -68,7 +68,8 @@ static void test_saved_pictures(void)
     const char *url = "https://example.com/pictures";
     browser_page_t *page = browser_page_create();
     assert(page);
-    browser_page_set_title(page, "Offline pixels");
+    /* This title keeps the tested RGB565 sample split across a sector boundary. */
+    browser_page_set_title(page, "Offline browser snapshots");
     assert(browser_page_append_image(page, "", "one.png", NULL));
     assert(browser_page_append_image(page, "Unavailable", "missing.png", NULL));
     assert(browser_page_append(page, BROWSER_PAGE_BODY, "Read in between", NULL));
@@ -110,7 +111,7 @@ static void test_saved_pictures(void)
     size_t staged;
     assert(browser_saved_list(7, entries, &staged) == BROWSER_STORE_OK && staged == listed);
     assert(browser_saved_finish(writer, &saved) == BROWSER_STORE_OK && !leased);
-    assert(!strcmp(saved.title, "Offline pixels") && access(stage, F_OK) != 0);
+    assert(!strcmp(saved.title, "Offline browser snapshots") && access(stage, F_OK) != 0);
     assert(browser_saved_list(7, entries, &staged) == BROWSER_STORE_OK && staged == listed + 1);
     expect(occupied, "A pre-existing temporary file");
 
@@ -145,13 +146,20 @@ static void test_saved_pictures(void)
     assert(!checks && !sample.pixels && !leased);
     assert(browser_saved_read_image_scaled(7, saved.key, &index.images[2], 100, 120, &sample) == BROWSER_STORE_OK);
     assert(sample.width == 96 && sample.height == 120 && !leased);
+    size_t offset = index.images[2].offset;
+    size_t first_sector = (offset + 511) / 512 * 512;
+    bool crosses_chunk = false;
     for (unsigned y = 0; y < sample.height; ++y) {
         unsigned row = (2 * y + 1) * maximum.height / (2 * sample.height);
         for (unsigned x = 0; x < sample.width; ++x) {
             unsigned column = (2 * x + 1) * maximum.width / (2 * sample.width);
-            assert(sample.pixels[(size_t)y * sample.width + x] == maximum.pixels[(size_t)row * maximum.width + column]);
+            size_t source = (size_t)row * maximum.width + column;
+            assert(sample.pixels[(size_t)y * sample.width + x] == maximum.pixels[source]);
+            size_t high_byte = offset + 2 * source + 1;
+            if (high_byte >= first_sector && (high_byte - first_sector) % 4096 == 0) crosses_chunk = true;
         }
     }
+    assert(crosses_chunk);
     free(sample.pixels);
     free(maximum.pixels);
 
@@ -164,6 +172,14 @@ static void test_saved_pictures(void)
     assert(file && fseek(file, index.images[0].offset, SEEK_SET) == 0 && fputc(1, file) == 1 && fclose(file) == 0);
     assert(browser_saved_read_image(7, saved.key, &index.images[0], &sample) == BROWSER_STORE_INVALID && !sample.pixels);
     assert(browser_saved_read_image_scaled(7, saved.key, &index.images[0], 1, 1, &sample) == BROWSER_STORE_INVALID && !sample.pixels);
+    /* The preview never samples the first source row, but still checks its CRC. */
+    browser_saved_image_t last_image = index.images[2];
+    file = fopen(saved_path, "r+b");
+    assert(file && fseek(file, last_image.offset, SEEK_SET) == 0 && fputc(1, file) == 1 && fclose(file) == 0);
+    assert(browser_saved_read_image_scaled(7, saved.key, &last_image, 100, 120, &sample) == BROWSER_STORE_INVALID &&
+           !sample.pixels && !leased);
+    file = fopen(saved_path, "r+b");
+    assert(file && fseek(file, last_image.offset, SEEK_SET) == 0 && fputc(0, file) == 0 && fclose(file) == 0);
     assert(browser_saved_read_image(7, saved.key, &index.images[1], &sample) == BROWSER_STORE_OK);
     free(sample.pixels);
     file = fopen(saved_path, "r+b");
@@ -171,6 +187,9 @@ static void test_saved_pictures(void)
     loaded = browser_page_create();
     assert(browser_saved_open_indexed(7, saved.key, loaded, location, &index) == BROWSER_STORE_INVALID && !leased);
     assert(!index.count && !index.version && !*location);
+    assert(truncate(saved_path, (off_t)last_image.offset + (off_t)(words * 2) + 3) == 0);
+    assert(browser_saved_read_image_scaled(7, saved.key, &last_image, 100, 120, &sample) == BROWSER_STORE_INVALID &&
+           !sample.pixels && !leased);
     browser_page_free(loaded);
     browser_page_free(page);
 }
