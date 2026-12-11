@@ -140,12 +140,6 @@ void voice_shortcut_interrupt(void)
     if (ui.work && (ui.page != MAIN || ui.pending)) go_main(NULL);
 }
 
-static void draw_disc(lv_layer_t *layer, const lv_draw_rect_dsc_t *fill, int x, int y, int radius)
-{
-    lv_area_t disc = {x - radius, y - radius, x + radius - 1, y + radius - 1};
-    lv_draw_rect(layer, fill, &disc);
-}
-
 static void draw_bezel_badge(lv_event_t *event)
 {
     lv_obj_t *object = lv_event_get_current_target(event);
@@ -158,14 +152,15 @@ static void draw_bezel_badge(lv_event_t *event)
     lv_draw_rect_dsc_init(&fill);
     fill.bg_color = lv_color_hex(KIT_ROYAL);
     fill.radius = LV_RADIUS_CIRCLE;
-    draw_disc(layer, &fill, centre_x, centre_y, 63);
-    /* Overlap the discs around the edge so the two waves move one solid shape. */
-    for (int angle = 0; angle < 360; angle += 18) {
-        int ripple = 5 * lv_trigo_sin(3 * angle + bezel.wave) + 2 * lv_trigo_sin(2 * angle - bezel.wave);
-        int orbit = 51 + ripple / LV_TRIGO_SIN_MAX;
+    /* Three discs share the same fill, so only their overlapping silhouette moves. */
+    int radius = 67;
+    for (int offset = 0; offset < 360; offset += 120) {
+        int angle = bezel.wave + offset;
+        int orbit = 6 + 3 * lv_trigo_sin(2 * bezel.wave + offset + 30) / LV_TRIGO_SIN_MAX;
         int x = centre_x + orbit * lv_trigo_cos(angle) / LV_TRIGO_SIN_MAX;
         int y = centre_y + orbit * lv_trigo_sin(angle) / LV_TRIGO_SIN_MAX;
-        draw_disc(layer, &fill, x, y, 19);
+        lv_area_t disc = {x - radius, y - radius, x + radius - 1, y + radius - 1};
+        lv_draw_rect(layer, &fill, &disc);
     }
 }
 
