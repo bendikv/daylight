@@ -1611,6 +1611,7 @@ bool browser_check_viewer(char *message, size_t capacity)
     uint32_t builds = kit_last().serial;
     unsigned picture = ui.viewer_picture;
     unsigned zoom = 0, width = 0, height = 0, double_zoom = 0, spread_zoom = 0, close_zoom = 0;
+    snprintf(message, capacity, "Viewer check interrupted at Fit or double tap");
     if (!tap_viewer_control(pointer, BROWSER_VIEWER_FIT)) return false;
     lv_point_t start = center_of(image_area);
     lv_point_t tap_point = {start.x, start.y + 24};
@@ -1622,25 +1623,42 @@ bool browser_check_viewer(char *message, size_t capacity)
     const lv_point_t narrow[2] = {{start.x - 24, start.y}, {start.x + 24, start.y}};
     const lv_point_t wide[2] = {{start.x - 46, start.y + 17}, {start.x + 46, start.y + 17}};
     int pinch_y = 0;
+    snprintf(message, capacity, "Viewer check interrupted during pinch");
     if (!ui_check_pointer_pinch(pointer, narrow, wide) ||
         !browser_viewer_report(&spread_zoom, NULL, &pinch_y, NULL, NULL) ||
         !ui_check_pointer_pinch(pointer, wide, narrow) ||
         !browser_viewer_report(&close_zoom, NULL, NULL, NULL, NULL)) return false;
-    for (unsigned i = 0; i < 6; ++i)
-        if (!tap_viewer_control(pointer, BROWSER_VIEWER_ZOOM_IN)) return false;
+    for (unsigned i = 0; i < 6; ++i) {
+        if (!tap_viewer_control(pointer, BROWSER_VIEWER_ZOOM_IN)) {
+            snprintf(message, capacity, "Viewer check interrupted at Zoom + %u/6", i + 1);
+            return false;
+        }
+    }
     int x = 0, y = 0, start_x = 0, start_y = 0;
+    snprintf(message, capacity, "Viewer closed before pan");
     if (!browser_viewer_report(&zoom, &start_x, &start_y, &width, &height)) return false;
-    lv_point_t end = {start.x + 48, start.y + 52};
-    bool dragged = ui_check_pointer_stroke(pointer, start, end);
-    lv_point_t edge = {image_area.x1 + 8, start.y}, inward = {edge.x + 64, edge.y};
+    /* Move left and down first, so the inward stroke has room even on
+       images where one of the two axes is already clamped. */
+    lv_point_t end = {start.x - 48, start.y + 52};
+    /* A rejected press can leave LVGL waiting for a release. In that state
+       the next edge stroke would go Back instead of dragging the canvas. */
+    if (!ui_check_pointer_stroke(pointer, start, end) ||
+        !browser_viewer_report(NULL, &x, &y, NULL, NULL)) {
+        snprintf(message, capacity, "Viewer check interrupted during center drag");
+        return false;
+    }
+    int center_x = x, center_y = y;
+    bool center_moved = center_x < start_x || center_y > start_y;
+    lv_point_t edge = {image_area.x1 + 8, start.y}, inward = {edge.x + 64, edge.y - 16};
     bool edge_drag = ui_check_pointer_stroke(pointer, edge, inward) &&
-                     browser_viewer_report(NULL, &x, &y, NULL, NULL);
+                     browser_viewer_report(NULL, &x, &y, NULL, NULL) &&
+                     (x > center_x || y < center_y);
     bool steady = ui.viewport && lv_obj_get_scroll_y(ui.viewport) == scroll && kit_last().serial == builds &&
                   ui.viewer_picture == picture;
-    snprintf(message, capacity, "image=%ux%u double=%u pinch=%u pinch_in=%u zoom=%u pan_delta=%d,%d stable_reader=%d edge_drag=%d",
-             width, height, double_zoom, spread_zoom, close_zoom, zoom, x - start_x, y - start_y, steady, edge_drag);
+    snprintf(message, capacity, "image=%ux%u double=%u pinch=%u pinch_in=%u zoom=%u pan_delta=%d,%d stable_reader=%d center_drag=%d edge_drag=%d",
+             width, height, double_zoom, spread_zoom, close_zoom, zoom, x - start_x, y - start_y, steady, center_moved, edge_drag);
     return double_zoom == 200 && anchored_y < 0 && spread_zoom == 192 && pinch_y > 0 && close_zoom == 100 &&
-           dragged && edge_drag && zoom > 100 && (x != start_x || y != start_y) && steady;
+           center_moved && edge_drag && zoom == 800 && steady;
 }
 
 bool browser_check_scroll(char *message, size_t capacity)

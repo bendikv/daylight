@@ -64,6 +64,7 @@ std::array<uint16_t, width * height> pixels{};
 model_t model{};
 lv_indev_t *pointer;
 bool pressed, dirty;
+unsigned invalid_pan_reports;
 int touch_x, touch_y;
 int64_t clock_base;
 uint64_t now_ms, clock_set_ms;
@@ -90,6 +91,14 @@ void read_pointer(lv_indev_t *, lv_indev_data_t *data)
     static bool wait_for_lift = false;
     data->point = display_point;
     data->state = LV_INDEV_STATE_RELEASED;
+    if (invalid_pan_reports) {
+        unsigned zoom = 0;
+        if (browser_viewer_report(&zoom, nullptr, nullptr, nullptr, nullptr) && zoom == 800) {
+            --invalid_pan_reports;
+            ui_touch_note_contacts(nullptr, UI_TOUCH_CONTACTS_INVALID);
+            return;
+        }
+    }
     if (wait_for_lift) {
         wait_for_lift = pressed;
         ui_touch_note_contacts(nullptr, pressed ? 1 : 0);
@@ -117,6 +126,7 @@ void read_pointer(lv_indev_t *, lv_indev_data_t *data)
     display_point = {touch_x, touch_y};
     data->point = display_point;
     data->state = pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    ui_touch_note_contacts(nullptr, pressed ? 1 : 0);
 }
 
 int64_t local_epoch()
@@ -1348,7 +1358,25 @@ void test_browser(const std::filesystem::path &directory)
     expect(ui_check_pointer_pinch(pointer, over_controls, inside_canvas) && zoom_is_fit(),
            "A pinch that starts on a control cannot capture the canvas mid-gesture");
     char viewer_result[180] = "Viewer controls did not finish";
+    // Fail the idle guard just before panning. A second failed read must
+    // stop the test without interpreting its next stroke as Back.
+    invalid_pan_reports = 2;
+    expect(!browser_check_viewer(viewer_result, sizeof(viewer_result)) && !invalid_pan_reports &&
+           std::strstr(viewer_result, "center drag") && browser_viewer_active(),
+           "Repeated invalid reports stop the check and keep the image open");
+    touch(160, 112, false);
+    invalid_pan_reports = 1;
+    pressed = true;
+    expect(!ui_check_pointer_idle(pointer) && !invalid_pan_reports,
+           "A finger still on the screen blocks injection after an invalid sample");
+    touch(160, 112, false);
+    lv_area_t fit_after_cancel;
+    expect(browser_viewer_control_area(BROWSER_VIEWER_FIT, &fit_after_cancel), "Fit available after cancellation");
+    tap((fit_after_cancel.x1 + fit_after_cancel.x2) / 2, (fit_after_cancel.y1 + fit_after_cancel.y2) / 2);
+    expect(zoom_is_fit(), "Fit still works after a confirmed lift");
+    invalid_pan_reports = 1;
     expect(browser_check_viewer(viewer_result, sizeof(viewer_result)), viewer_result);
+    expect(!invalid_pan_reports, "One invalid sample is followed by a fresh idle read before panning");
     int initial_pan_x = 0, final_pan_x = 0;
     browser_viewer_report(nullptr, &initial_pan_x, nullptr, nullptr, nullptr);
     expect(browser_check_swipe_viewer(-1), "Horizontal drag completes when zoomed");

@@ -5,6 +5,8 @@
 #ifdef ESP_PLATFORM
 #include "core_touch.h"
 #include "io_wake.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #endif
 
 // The CoreS3 has a single touch surface. Keep the first point for the entire
@@ -346,6 +348,15 @@ bool ui_check_pointer_idle(lv_indev_t *pointer)
     lv_indev_data_t real={0};
     contact_count = CONTACTS_UNREPORTED;
     read_pointer(pointer,&real);
+    /* Rapid injected strokes still sample the physical panel between actions.
+       Retry one unreadable report, never a real touch. Only an explicit
+       all-up report can resume a check after a failed sample. */
+    if (contact_count == UI_TOUCH_CONTACTS_INVALID && real.state != LV_INDEV_STATE_PRESSED) {
+#ifdef ESP_PLATFORM
+        vTaskDelay(pdMS_TO_TICKS(CONTACT_MS) + 1);
+#endif
+        read_pointer(pointer, &real);
+    }
     if(real.state!=LV_INDEV_STATE_PRESSED && (!contact_count || contact_count == CONTACTS_UNREPORTED)) return true;
     lv_indev_wait_release(pointer);
     ui_cancel_touch();
