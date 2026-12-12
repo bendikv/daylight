@@ -1176,13 +1176,19 @@ static void shelf(void)
     kit_enable(control(ui.root, 6, 1, 112, 34, tr("Bookmarks"), MARKS, marks ? KIT_DEEP : KIT_PANEL), !ui.active);
     kit_enable(control(ui.root, 123, 1, 112, 34, tr("Offline"), OFFLINE, marks ? KIT_PANEL : KIT_DEEP), !ui.active);
     kit_enable(control(ui.root, 240, 1, 74, 34, tr("Back"), BACK, KIT_PANEL), !ui.active);
-    context_line(41, ui.message, KIT_YELLOW);
     size_t count = marks ? ui.mark_count : ui.saved_count;
+    bool list_error = !marks && !count && !ui.active && ui.message[0];
+    if (!list_error) context_line(41, ui.message, KIT_YELLOW);
     ui.scroll = NULL;
     if (ui.active) {
         context_line(67, ui.active->op == LIST_FILES ? tr("Reading saved pages...") : tr("Opening saved page..."), KIT_MUTED);
     } else if (!count) {
-        context_line(67, marks ? tr("No bookmarks yet") : tr("No saved pages"), KIT_MUTED);
+        lv_obj_t *message = kit_label(ui.root, 10, 57, list_error ? ui.message :
+                                      marks ? tr("No bookmarks yet") : tr("No saved pages"),
+                                      KIT_BODY, list_error ? KIT_YELLOW : KIT_PAPER);
+        lv_obj_set_width(message, 300);
+        control(ui.root, 8, 120, 304, 42, list_error ? tr("Retry") : tr("Search or address"),
+                list_error ? OFFLINE : ADDRESS, KIT_ROYAL);
     } else {
         ui.scroll = kit_scroll(ui.root, 6, 56, 308, marks ? 100 : 139);
         kit_rows_t rows = kit_rows(ui.scroll, (unsigned)count, 46, 0, paint);

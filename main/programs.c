@@ -81,7 +81,7 @@ static void update_live(void)
         if(t->done) time_text(text,sizeof(text),0,false);
         else {
             uint64_t remain=t->end?(t->end>now?t->end-now:0):t->paused_ms?t->paused_ms:t->seconds*1000ULL;
-            time_text(text,sizeof(text),remain,false);
+            time_text(text,sizeof(text),remain+999,false);
         }
     } else return;
     set_text(p.live,text);
@@ -174,6 +174,16 @@ typedef struct {
     unsigned serial,count;
     char query[40],titles[5][49],ids[5][64];
 } search_job_t;
+/* Keep catalog order among equally good matches. Compare English names as
+   well, so switching the interface language doesn't hide a known app. */
+static unsigned finder_rank(unsigned id,const char *query)
+{
+    if(!*query)return 1;
+    const char *name=library_name(id), *english=library_name_english(id);
+    if(!lang_compare(name,query) || !lang_compare(english,query))return 1;
+    if(contains(name,query) || contains(english,query))return 2;
+    return finder_match(id,query)?3:0;
+}
 static void find_packages(void *arg)
 {
     search_job_t *job=arg;
@@ -208,10 +218,14 @@ static void finder(void)
     if(p.pinned)lv_obj_set_style_bg_color(fav,lv_color_hex(KIT_ROYAL),0);
     lv_obj_t *list=ft_scroll(p.parent,44,152);
     p.finder_list=list;
-    uint8_t ids[100];
+    uint8_t ids[100],rank[101]={0};
     unsigned apps=0;
     for(unsigned id=1;id<=100;id++)
-        if(library_available(id) && (!p.pinned || p.favorites[id]) && finder_match(id,p.query))ids[apps++]=(uint8_t)id;
+        if(library_available(id) && (!p.pinned || p.favorites[id]))rank[id]=finder_rank(id,p.query);
+    unsigned bands=p.query[0]?3:1;
+    for(unsigned band=1;band<=bands;band++)
+        for(unsigned id=1;id<=100;id++)
+            if(rank[id]==band)ids[apps++]=(uint8_t)id;
     unsigned y=apps+(p.pinned?0:p.sd_count);
     /* Only the rows near the window are built; scrolling hands them on. */
     kit_rows_t rows=kit_rows(list,y,42,p.finder_scroll,display);
@@ -245,21 +259,27 @@ static void update_readings(void)
         if(last.battery>=0)snprintf(summary,sizeof(summary),"%d%%",last.battery);
         else snprintf(summary,sizeof(summary),"%s",tr("Gauge unavailable"));
     }else snprintf(summary,sizeof(summary),tr("%d KiB"),p.external_memory?last.psram:last.heap);
+    const lv_font_t *reading_font=power && last.battery<0?KIT_BODY:&day_pixel_timer;
+    if(lv_obj_get_style_text_font(p.reading,0)!=reading_font)
+        lv_obj_set_style_text_font(p.reading,reading_font,0);
     set_text(p.reading,summary);
     if(power)snprintf(summary,sizeof(summary),"%s / %s",tr(power_source_name(last.source)),tr(charge_state_name(last.charge)));
     else snprintf(summary,sizeof(summary),tr("Low %u KiB / frame %u ms"),p.external_memory ? p.low_psram : p.low_internal,p.last_frame_ms);
     set_text(p.source,summary);
     sample_t oldest=p.samples[(p.next+SAMPLE_COUNT-p.count)%SAMPLE_COUNT];
     unsigned span=last.t-oldest.t;
+    char elapsed[32];
+    if(span<60)snprintf(elapsed,sizeof(elapsed),tr("%u s"),span);
+    else snprintf(elapsed,sizeof(elapsed),tr("%u min %u s"),span/60,span%60);
     if(power){
         if(!span || last.battery<0 || oldest.battery<0)
             snprintf(summary,sizeof(summary),"%s",tr("Collecting battery trend"));
         else if(last.battery==oldest.battery)
-            snprintf(summary,sizeof(summary),tr("Level steady over %u s"),span);
-        else snprintf(summary,sizeof(summary),tr("%+d percentage points over %u s"),last.battery-oldest.battery,span);
+            snprintf(summary,sizeof(summary),tr("Level steady over %s"),elapsed);
+        else snprintf(summary,sizeof(summary),tr("%+d percentage points over %s"),last.battery-oldest.battery,elapsed);
     } else {
         int delta=p.external_memory?last.psram-oldest.psram:last.heap-oldest.heap;
-        snprintf(summary,sizeof(summary),tr("%+d KiB over %u s / worst frame %u ms"),delta,span,p.slowest_frame_ms);
+        snprintf(summary,sizeof(summary),tr("%+d KiB over %s / worst frame %u ms"),delta,elapsed,p.slowest_frame_ms);
     }
     set_text(p.trend,summary);
 }
@@ -298,7 +318,7 @@ static void monitor(void)
     p.reading=ft_heading(hero,11,28,276,tr("Waiting for a reading"));
     lv_obj_set_style_text_font(p.reading,&day_pixel_title,0);
     p.source=ft_heading(p.parent,10,85,302,"");
-    p.trend=ft_text(p.parent,11,114,300,"",false);
+    p.trend=ft_text(p.parent,11,111,300,"",true);
     update_readings();
     if(power)button(8,148,304,tr("Power history"),8);
     else {
@@ -318,10 +338,12 @@ static void watch(void)
     lv_obj_t *split=ft_button(hero,218,6,80,39,p.total_laps?tr("Totals"):tr("Splits"),6,action);
     lv_obj_set_style_bg_color(split,lv_color_hex(KIT_DEEP),0);
     lv_obj_set_style_text_font(p.live,&day_pixel_timer,0); update_live();
-    ft_primary(p.parent,7,61,116,39,p.started?tr("Pause"):p.elapsed?tr("Resume"):tr("Start"),1,action);
-    disable(button(128,61,83,tr("Lap"),2),!p.started || p.lap_count==LAP_COUNT);
-    disable(button(216,61,97,tr("Reset"),3),p.started || !p.elapsed);
-    lv_obj_t *list=ft_scroll(p.parent,108,86);
+    /* Pause and Lap consume most of the width while timing. Reset stays
+       separate and requires the existing confirmation. */
+    ft_primary(p.parent,7,60,116,47,p.started?tr("Pause"):p.elapsed?tr("Resume"):tr("Start"),1,action);
+    disable(ft_button(p.parent,128,60,106,47,tr("Lap"),2,action),!p.started || p.lap_count==LAP_COUNT);
+    disable(ft_button(p.parent,239,60,74,47,tr("Reset"),3,action),p.started || !p.elapsed);
+    lv_obj_t *list=ft_scroll(p.parent,113,81);
     if(!p.lap_count){ft_text(list,5,6,294,p.started?tr("Tap Lap to save a split."):tr("Start to time your first lap."),true);return;}
     uint64_t best=UINT64_MAX,worst=0;
     for(unsigned i=0;i<p.lap_count;i++){
@@ -353,8 +375,11 @@ static void countdown(void)
     }
     for(unsigned i=0;i<TIMERS;i++){
         countdown_t *slot=&p.timers[i];
-        snprintf(label,sizeof(label),"%s%s",slot->end?"* ":"",slot->name);
-        lv_obj_t *b=button(6+104*i,1,100,label,10+i);
+        lv_obj_t *b=ft_button(p.parent,6+104*i,1,100,46,slot->name,10+i,action);
+        lv_obj_align(lv_obj_get_child(b,0),LV_ALIGN_TOP_MID,0,4);
+        const char *status=slot->end?tr("Counting down"):slot->paused_ms?tr("Paused"):slot->done?tr("Done"):tr("Ready");
+        lv_obj_t *state=kit_fitted(b,3,29,94,status,KIT_SMALL,slot->done?KIT_YELLOW:KIT_PAPER);
+        lv_obj_set_style_text_align(state,LV_TEXT_ALIGN_CENTER,0);
         if(i==p.slot)lv_obj_set_style_bg_color(b,lv_color_hex(KIT_ROYAL),0);
     }
     lv_obj_t *hero=ft_card(p.parent,8,50,304,67);
@@ -396,6 +421,11 @@ static void display(void)
     kit_begin(p.parent,display_key());
     display_page();
     kit_end(p.parent);
+    if(p.clock){
+        bool running=p.active==14?p.started!=0:p.timers[p.slot].end!=0;
+        if(running && !p.editing && p.panel==DASHBOARD)lv_timer_resume(p.clock);
+        else lv_timer_pause(p.clock);
+    }
 }
 
 static void action(int code)
@@ -492,8 +522,8 @@ void programs_open(unsigned id,lv_obj_t *parent,void (*launch)(uint8_t))
         calculator_page_open(id,parent,&p.data,calculator_save);
         return;
     }
-    display();
     if(id==14 || id==15)p.clock=lv_timer_create(tick,id==14?100:500,NULL);
+    display();
 }
 bool programs_back(void)
 {
@@ -509,13 +539,18 @@ void programs_close(void)
     if(p.clock)lv_timer_delete(p.clock);
     p.clock=NULL;p.parent=NULL;p.live=NULL;p.input=NULL;p.active=0;p.editing=false;
 }
+uint64_t programs_next_countdown(void)
+{
+    uint64_t first=0;
+    for (unsigned i = 0; i < TIMERS; ++i) {
+        uint64_t end=p.timers[i].end;
+        if(end && (!first || end<first))first=end;
+    }
+    return first;
+}
 bool programs_timer_active(void)
 {
-    if (p.started) return true;
-    for (unsigned i = 0; i < TIMERS; ++i) {
-        if (p.timers[i].end) return true;
-    }
-    return false;
+    return p.started || programs_next_countdown();
 }
 
 void programs_update(const view_t *v)
@@ -547,7 +582,8 @@ bool programs_selftest(char *out,size_t size)
        parse_duration("0",&seconds) || parse_duration("24:00:01",&seconds)){
         snprintf(out,size,"Duration validation failed");return false;
     }
-    if (!finder_match(51, "voice recorder") || !finder_match(5, " USB battery ") || finder_match(72, "battery") ||
+    if (finder_rank(11,"clock")!=1 || finder_rank(80,"clock")!=2 || finder_rank(51,"recorder")!=3 ||
+        !finder_match(51, "voice recorder") || !finder_match(5, " USB battery ") || finder_match(72, "battery") ||
         !finder_match(73, "pair sensor") || finder_match(73, "hotspot") ||
         !library_available(BROWSER_APP_ID) || !finder_match(BROWSER_APP_ID, "web bookmarks") || !finder_match(VOICE_SHORTCUT_APP_ID, "voice command")) {
         snprintf(out, size, "App Finder keyword checks failed");

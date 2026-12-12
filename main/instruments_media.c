@@ -11,7 +11,7 @@
 enum { PLAY=1, PREVIOUS, NEXT, SEEK, QUEUE, BPM_DOWN, BPM_UP, METER, TAP, CLICK, BROWSE, STEP };
 static struct {
     unsigned id;
-    lv_obj_t *parent, *main, *info, *slider, *beat[8], *key[STEP+1];
+    lv_obj_t *parent, *main, *info, *time, *slider, *beat[8], *key[STEP+1];
     lv_timer_t *timer;
     char path[256], notice[80], resume_key[16];
     int bpm, meter;
@@ -128,7 +128,9 @@ static void refresh(lv_timer_t *timer)
         else lv_slider_set_value(ui.slider,ui.duration?(uint64_t)pos*1000/ui.duration:0,LV_ANIM_OFF);
         unsigned seconds=pos/1000, total=(ui.duration+999)/1000;
         snprintf(small,sizeof(small),"%u:%02u / %u:%02u",seconds/60,seconds%60,total/60,total%60);
-        if(!ui.duration && !ui.notice[0])snprintf(small,sizeof(small),"%s",tr("Browse Internal or SD to select a recording."));
+        label(ui.time,ui.duration?small:"");
+        snprintf(small,sizeof(small),"%s",!ui.duration?tr("Browse Internal or SD to select a recording."):
+                 ui.running?tr("Playing"):ui.resume?tr("Paused"):tr("Ready"));
         lv_obj_set_state(ui.key[PLAY],LV_STATE_CHECKED,ui.duration!=0);
         lv_obj_set_state(ui.key[BROWSE],LV_STATE_CHECKED,ui.duration==0);
         lv_obj_set_state(ui.slider,LV_STATE_DISABLED,!ui.duration || ui.loading || a.active);
@@ -253,7 +255,9 @@ void instrument_media_open(unsigned id,lv_obj_t *p)
     lv_label_set_long_mode(ui.main,LV_LABEL_LONG_DOT);
     ui.info=instrument_label(p,10,44,300,"");
     if(id==52){
-        ui.slider=kit_slider(p,17,80,286,1000);
+        lv_obj_set_y(ui.info,58);
+        ui.time=kit_fitted(p,10,33,300,"",KIT_BODY,KIT_SKY);
+        ui.slider=kit_slider(p,17,82,286,1000);
         lv_obj_add_event_cb(ui.slider,seek_done,LV_EVENT_RELEASED,NULL);
         media_key(8,103,148,tr("Play"),PLAY,false);media_key(162,103,150,tr("Browse"),BROWSE,false);
         lv_obj_set_style_bg_color(ui.key[PLAY],lv_color_hex(KIT_ROYAL),LV_STATE_CHECKED);
@@ -261,17 +265,20 @@ void instrument_media_open(unsigned id,lv_obj_t *p)
         media_key(8,149,99,tr("Previous"),PREVIOUS,false);media_key(111,149,98,tr("Next"),NEXT,false);
         media_key(213,149,99,tr("Queue off"),QUEUE,false);
     }else{
-        lv_obj_set_width(ui.main,188);
-        media_key(216,1,95,tr("Step 5"),STEP,false);
+        lv_obj_set_width(ui.main,111);
+        media_key(124,1,91,tr("-5 BPM"),BPM_DOWN,false);
+        media_key(220,1,92,tr("+5 BPM"),BPM_UP,false);
         for(int i=0;i<8;i++){
             ui.beat[i]=lv_obj_create(p);lv_obj_remove_style_all(ui.beat[i]);
             lv_obj_set_pos(ui.beat[i],10+i*38,71);lv_obj_set_size(ui.beat[i],33,12);
             lv_obj_set_style_bg_opa(ui.beat[i],LV_OPA_COVER,0);
             lv_obj_remove_flag(ui.beat[i],LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
         }
-        const int ids[]={PLAY,BPM_DOWN,BPM_UP,TAP,METER,CLICK};
-        const char *const labels[]={tr("Start"),tr("-5 BPM"),tr("+5 BPM"),tr("Tap tempo"),tr("Meter"),tr("Mute click")};
-        for(int i=0;i<6;i++)media_key(8+102*(i%3),102+46*(i/3),98,labels[i],ids[i],i==0);
+        media_key(8,98,148,tr("Start"),PLAY,true);
+        media_key(162,98,150,tr("Tap tempo"),TAP,false);
+        media_key(8,147,96,tr("Step 5"),STEP,false);
+        media_key(109,147,90,tr("Meter"),METER,false);
+        media_key(204,147,108,tr("Mute click"),CLICK,false);
     }
     ui.timer=lv_timer_create(refresh,750,NULL);
     if(id==52 && last_track.path[0])select_file(last_track.path,last_track.generation,0,false);

@@ -216,6 +216,9 @@ void model_action(model_t *m, action_t action, uint64_t now_ms)
         v->edit_minute = v->alarm_minute;
         v->edit_repeat = v->alarm_repeat;
         break;
+    case ACT_REPEAT_DAILY: case ACT_REPEAT_WEEKDAYS: case ACT_REPEAT_WEEKENDS:
+        v->edit_repeat = action - ACT_REPEAT_DAILY;
+        break;
     case ACT_ALARM_REPEAT:
         v->edit_repeat = (v->edit_repeat + 1) % ALARM_REPEATS;
         break;

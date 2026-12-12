@@ -31,7 +31,7 @@ static struct {
     lv_obj_t *p,*field,*progress;lv_timer_t *progress_timer;screen_t state,back;cmd_t key,discard_action;
     request_t *doc,*pending;
     char previous[FILES_TEXT+1],search[64],notice[130],folder[FILES_PATH];
-    bool have_undo,selected;size_t match;
+    bool have_undo,selected,mark_from_list;size_t match;
 } t;
 static request_t *saved_draft;
 static struct { unsigned volume;uint32_t serial;char path[FILES_PATH]; } last_book;
@@ -188,7 +188,7 @@ static void complete(void *a)
     }
     if(j->op==READ_FILE){t.have_undo=false;t.search[0]=0;t.match=0;}
     if(j->op==WRITE_MARK){
-        t.state=PANEL;show();
+        t.state=t.mark_from_list?MARKS:PANEL;show();
         toast_show(TOAST_NOTE,removed_mark?tr("Bookmark removed"):tr("Bookmark saved"));
         return;
     }
@@ -212,6 +212,7 @@ static void submit(operation_t op, const request_t *src)
     request_t *j=malloc(sizeof(*j));if(!j){note(tr("Not enough memory"),t.selected?PANEL:LAND);return;}
     *j=*src;j->op=op;j->message[0]=0;j->ok=false;atomic_init(&j->canceled,false);atomic_init(&j->percent,0);j->total=0;
     if(!worker_submit_told(&t,j,work,complete,told)){free(j);note(tr("Worker unavailable"),t.selected?PANEL:LAND);return;}
+    t.mark_from_list=op==WRITE_MARK && t.state==MARKS;
     t.pending=j;t.state=WAIT;show();
     if(t.progress)t.progress_timer=lv_timer_create(update_progress,220,NULL);
 }
@@ -293,7 +294,12 @@ static void show_page(void)
     }
     if(t.state==MARKS){
         ft_heading(t.p,6,5,300,tr("Bookmarks"));
-        for(unsigned k=0;k<j->book.count;++k){char s[52];snprintf(s,sizeof(s),tr("Page %llu"),(unsigned long long)(j->book.marks[k]+1));button(6,28+32*k,210,29,s,(cmd_t)(MARK_BASE+k));button(222,28+32*k,90,29,tr("Remove"),(cmd_t)(MARK_REMOVE_BASE+k));}
+        lv_obj_t *list=ft_scroll(t.p,29,122);
+        for(unsigned k=0;k<j->book.count;++k){
+            char s[52];snprintf(s,sizeof(s),tr("Page %llu"),(unsigned long long)(j->book.marks[k]+1));
+            ft_button(list,2,43*k,198,39,s,(int)(MARK_BASE+k),action);
+            ft_button(list,205,43*k,97,39,tr("Remove"),(int)(MARK_REMOVE_BASE+k),action);
+        }
         if(!j->book.count)ft_text(t.p,8,56,299,tr("No bookmarks for this book"),false);
         button(6,159,150,35,tr("Back"),BACK);return;
     }
@@ -315,13 +321,21 @@ static void show_page(void)
     if(j->app==30)button(114,1,115,34,page_marked(&j->book)?tr("Unmark page"):tr("Mark page"),MARK);
     button(232,1,81,34,tr("More"),MORE);
     if(j->app==27){
-        lv_obj_t *card=ft_card(t.p,7,41,306,94);
+        lv_obj_t *card=ft_card(t.p,7,39,306,104);
         const char *verdict=!j->expected[0]?(j->invalid_manifest?tr("Check .sha256 file"):tr("No expected digest")):strcmp(j->hash,j->expected)?tr("Mismatch"):tr("Match");
         lv_obj_t *status=ft_heading(card,9,7,288,verdict);
         lv_obj_set_style_text_color(status,lv_color_hex(j->expected[0] && strcmp(j->hash,j->expected)?KIT_YELLOW:KIT_MUTED),0);
-        ft_text(card,9,39,290,"SHA-256",false);
-        // Fixed rows keep all 64 hexadecimal characters readable.
-        char digest[70];snprintf(digest,sizeof(digest),"%.32s\n%.32s",j->hash,j->hash+32);ft_text(card,9,54,290,digest,true);
+        /* Two fixed lines per digest show every hex digit. */
+        bool mismatch=j->expected[0] && strcmp(j->hash,j->expected);
+        char digest[70];
+        ft_text(card,9,32,290,mismatch?tr("File SHA-256"):"SHA-256",false);
+        snprintf(digest,sizeof(digest),"%.32s\n%.32s",j->hash,j->hash+32);
+        ft_text(card,9,45,290,digest,true);
+        if(mismatch){
+            ft_text(card,9,69,290,tr("Expected SHA-256"),false);
+            snprintf(digest,sizeof(digest),"%.32s\n%.32s",j->expected,j->expected+32);
+            ft_text(card,9,81,290,digest,true);
+        }
         if(j->expected[0]){
             ft_primary(t.p,7,146,147,45,tr("Verify again"),VERIFY,action);
             button(161,146,152,45,tr("Enter digest"),EXPECTED);
@@ -335,8 +349,13 @@ static void show_page(void)
         lv_obj_t *pane=ft_scroll(t.p,35,101);
         lv_obj_set_style_text_font(ft_text(pane,3,4,295,j->text[0]?j->text:tr("(empty)"),true),&day_pixel_body,0);
         ft_text(t.p,6,137,306,strcmp(j->text,j->original)||j->create?tr("Unsaved draft"):tr("Saved on disk"),false);
-        button(5,155,98,40,tr("Edit"),EDIT);if(t.have_undo)button(108,155,98,40,tr("Undo"),UNDO);
-        if(dirty())ft_primary(t.p,211,155,102,40,tr("Save file"),SAVE,action);
+        if(dirty()) {
+            button(5,155,t.have_undo?98:201,40,tr("Edit"),EDIT);
+            ft_primary(t.p,211,155,102,40,tr("Save file"),SAVE,action);
+        } else {
+            ft_primary(t.p,5,155,t.have_undo?201:308,40,tr("Edit"),EDIT,action);
+        }
+        if(t.have_undo)button(dirty()?108:211,155,98,40,tr("Undo"),UNDO);
         return;
     }
     lv_obj_t *pane=ft_scroll(t.p,34,117);lv_obj_set_style_text_font(ft_text(pane,4,4,294,j->text[0]?j->text:tr("(empty)"),true),&day_pixel_body,0);

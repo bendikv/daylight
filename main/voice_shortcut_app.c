@@ -477,10 +477,13 @@ static void draw(void)
         for (unsigned i = 0; i < VOICE_SHORTCUT_EXAMPLES; ++i)
             kit_box(ui.content, 245 + (int)i * 22, 42, 16, 4,
                     i < ui.examples ? KIT_SKY : i == ui.examples ? KIT_ROYAL : KIT_PANEL);
-        kit_fitted(ui.content, 8, 57, 304, tr(prompts[ui.slot]), KIT_SMALL, KIT_PAPER);
-        ui.status = kit_fitted(ui.content, 8, 73, 304,
+        const char *prompt = tr(prompts[ui.slot]);
+        lv_point_t extent;
+        lv_text_get_size(&extent, prompt, KIT_BODY, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        kit_fitted(ui.content, 8, 55, 304, prompt, extent.x <= 304 ? KIT_BODY : KIT_SMALL, KIT_PAPER);
+        ui.status = kit_fitted(ui.content, 8, 79, 304,
                                tr(ui.message ? ui.message : N_("Say the same words each time.")), KIT_SMALL, KIT_SKY);
-        hold(91);
+        hold(96);
         kit_button(ui.content, 8, 161, 139, 36, tr("Cancel"), KIT_PANEL, KIT_PAPER, cancel, NULL);
         if (ui.work->profiles[ui.slot].limit)
             kit_button(ui.content, 154, 161, 158, 36, tr("Forget phrase"), KIT_PANEL, KIT_PAPER, ask_forget, NULL);

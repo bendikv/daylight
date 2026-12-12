@@ -379,14 +379,13 @@ static void navigation(lv_obj_t *p,int y,bool editing)
         lv_obj_set_style_text_align(name,LV_TEXT_ALIGN_CENTER,0);
         button(p,8,y,38,31,"<",PREV,KIT_PANEL);button(p,274,y,38,31,">",NEXT,KIT_PANEL);
     } else {
-        /* Only the dots: one for each page of tiles and one for the last page. */
-        int height=240-y,count=(int)pages+1,x=160-(count*8-3)/2;
-        if(scenic()) { /* smaller, under the dock and the search bar */
-            count=(int)shown();x=160-(count*8-4)/2;
-            for(int i=0;i<count && i<=MAX_PAGES;i++)home.dots[i]=box(p,x+i*8,DOTS_Y,4,4,i==home.page?KIT_YELLOW:KIT_LINE);
-            return;
+        int count = (int)shown();
+        int row_y = scenic() ? DOTS_Y : y + (240 - y - 4) / 2;
+        int x = (320 - (count - 1) * 12 - 9) / 2;
+        for (int i = 0; i < count; ++i) {
+            int width = i == home.page ? 9 : 4;
+            home.dots[i] = box(p, x + i*12, row_y, width, 4, i == home.page ? KIT_YELLOW : KIT_LINE);
         }
-        for(int i=0;i<count;i++)home.dots[i]=box(p,x+i*8,y+(height-5)/2,5,5,i==home.page?KIT_YELLOW:KIT_LINE);
     }
 }
 /* Two rows of two tiles. Coordinates are relative to the slide, which starts
@@ -548,7 +547,11 @@ static void commit(void)
     slide_t leaving=home.cur;home.cur=home.peek;home.peek=leaving;
     home.offset+=home.side*SLIDE_W;home.side=-home.side;
     for(unsigned i=0;i<shown();i++)
-        if(home.dots[i])lv_obj_set_style_bg_color(home.dots[i],lv_color_hex(i==home.cur.page?KIT_YELLOW:KIT_LINE),0);
+        if (home.dots[i]) {
+            bool selected = i == home.cur.page;
+            lv_obj_set_width(home.dots[i], selected ? 9 : 4);
+            lv_obj_set_style_bg_color(home.dots[i], lv_color_hex(selected ? KIT_YELLOW : KIT_LINE), 0);
+        }
     home.page=home.cur.page;
     if(home.page<home.saved.pages)home.near=home.page;
 }

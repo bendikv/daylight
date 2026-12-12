@@ -85,11 +85,14 @@ static void check_page(void)
     bool show_results = online && !ui.result.busy;
     const char *dns = show_results && ui.result.dns[0] ? tr(ui.result.dns) : tr("Not checked");
     const char *https = show_results && ui.result.https[0] ? tr(ui.result.https) : tr("Not checked");
-    lv_obj_t *panel = netui_box(ui.root, 8, 55, 304, 74, KIT_PANEL);
-    netui_text(panel, 8, 7, 59, "DNS", false, KIT_SKY);
-    netui_text(panel, 74, 9, 222, ui.result.busy ? tr("Checking...") : dns, true, KIT_PAPER);
-    netui_text(panel, 8, 42, 63, "HTTPS", false, KIT_SKY);
-    netui_text(panel, 74, 43, 222, ui.result.busy ? tr("Checking...") : https, true, KIT_PAPER);
+    lv_obj_t *panel = netui_box(ui.root, 8, 53, 304, 79, KIT_PANEL);
+    netui_text(panel, 8, 2, 290, "DNS", true, KIT_SKY);
+    kit_fitted(panel, 8, 14, 288, ui.result.busy ? tr("Checking...") : dns, KIT_BODY, KIT_PAPER);
+    netui_text(panel, 8, 40, 290, "HTTPS", true, KIT_SKY);
+    const char *verdict = ui.result.busy ? tr("Checking...") : https;
+    lv_point_t measure;
+    lv_text_get_size(&measure, verdict, KIT_BODY, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    kit_fitted(panel, 8, 53, 288, verdict, measure.x > 288 ? KIT_SMALL : KIT_BODY, KIT_PAPER);
     if (ui.message[0]) kit_fitted(ui.root, 9, 135, 300, tr(ui.message), KIT_SMALL, KIT_YELLOW);
     kit_enable(button(8, 154, 169, 40, !online ? tr("Connect Wi-Fi") : ui.result.busy ? tr("Checking...") : tr("Check HTTPS"),
                       online ? RUN : WIFI_SETUP, KIT_ROYAL), !online || !ui.result.busy);
@@ -113,9 +116,33 @@ static void clock_page(void)
                           !compared ? tr("Review the difference before setting the clock.") :
                           ui.result.delta > 0 ? tr("Your clock is behind") :
                           ui.result.delta < 0 ? tr("Your clock is ahead") : tr("Your clock matches");
-    text(9, 93, 300, summary, !compared, compared ? KIT_PAPER : KIT_MUTED);
-    if (ui.message[0] || ui.result.clock[0])
-        text(9, 119, 300, tr(ui.message[0] ? ui.message : ui.result.clock), true, KIT_YELLOW);
+    if (compared) {
+        lv_obj_t *panel = netui_box(ui.root, 8, 89, 304, 59, KIT_PANEL);
+        netui_text(panel, 8, 4, 289, summary, false, KIT_PAPER);
+        unsigned long long seconds = (unsigned long long)llabs(ui.result.delta);
+        char difference[64], roundtrip[48];
+        if (seconds >= 3600)
+            snprintf(difference, sizeof(difference), tr("%llu h %02u min"), seconds / 3600, (unsigned)(seconds % 3600 / 60));
+        else if (seconds >= 60)
+            snprintf(difference, sizeof(difference), tr("%u min %02u s"), (unsigned)(seconds / 60), (unsigned)(seconds % 60));
+        else
+            snprintf(difference, sizeof(difference), tr("%u s"), (unsigned)seconds);
+        if (ui.message[0]) {
+            kit_fitted(panel, 8, 29, 288, tr(ui.message), KIT_BODY, KIT_YELLOW);
+        } else {
+            kit_fitted(panel, 8, 29, 183, difference, KIT_BODY, KIT_YELLOW);
+            snprintf(roundtrip, sizeof(roundtrip), tr("RTT %lu ms"), (unsigned long)ui.result.rtt);
+            kit_fitted(panel, 198, 33, 98, roundtrip, KIT_SMALL, KIT_MUTED);
+        }
+    } else {
+        const char *detail = ui.message[0] ? ui.message : ui.result.clock;
+        if (detail[0]) {
+            lv_obj_t *message = netui_text(ui.root, 9, 90, 300, tr(detail), false, KIT_YELLOW);
+            lv_obj_set_height(message, 58);
+        } else {
+            netui_text(ui.root, 9, 93, 300, summary, false, KIT_MUTED);
+        }
+    }
     const char *primary = !online ? tr("Connect Wi-Fi") : ui.result.busy ?
                           (ui.result.compared ? tr("Setting clock...") : tr("Comparing...")) : tr("Compare");
     kit_enable(button(8, 154, compared ? 145 : 304, 40, primary, online ? RUN : WIFI_SETUP,
@@ -219,23 +246,22 @@ static void files_page(void)
         return;
     }
     if (ui.transfer.active) {
-        char line[80];
+        char line[96];
+        snprintf(line, sizeof(line), tr("Join %s"), ui.wifi.ap_name);
+        kit_fitted(ui.root, 9, 2, 303, line, KIT_BODY, KIT_PAPER);
+        button(9, 26, 138, 35, ui.reveal ? tr("Hide key") : tr("Wi-Fi key"), REVEAL, KIT_PANEL);
+        if (ui.reveal)
+            kit_fitted(ui.root, 155, 34, 156, ui.wifi.ap_password, KIT_BODY, KIT_YELLOW);
+        text(9, 69, 300, tr("Open in your phone browser"), true, KIT_MUTED);
         snprintf(line, sizeof(line), "http://%s:8080", ui.wifi.ip);
-        text(9, 2, 300, line, false, KIT_PAPER);
+        kit_fitted(ui.root, 9, 81, 301, line, KIT_BODY, KIT_PAPER);
         snprintf(line, sizeof(line), tr("Pairing code  %s"), ui.transfer.code);
-        text(9, 34, 300, line, false, KIT_YELLOW);
-        snprintf(line, sizeof(line), tr("%u s left / %s"), ui.transfer.left,
-                 ui.receive ? tr("receive one named file") : tr("send selected file"));
-        text(9, 65, 300, line, true, KIT_MUTED);
-        text(9, 84, 300, tr(ui.transfer.status), true, KIT_MUTED);
-        snprintf(line,sizeof(line),tr("Join %s"),ui.wifi.ap_name);
-        text(9, 103, 300, line, true, KIT_MUTED);
-        if (ui.reveal) {
-            snprintf(line,sizeof(line),tr("Wi-Fi key  %s"),ui.wifi.ap_password);
-            text(9, 121, 300, line, true, KIT_YELLOW);
-        }
-        button(9, 146, 140, 41, ui.reveal ? tr("Hide key") : tr("Wi-Fi key"), REVEAL, KIT_PANEL);
-        button(160, 146, 152, 41, tr("End session"), END, KIT_ROYAL);
+        kit_fitted(ui.root, 9, 108, 302, line, KIT_BODY, KIT_YELLOW);
+        kit_fitted(ui.root, 9, 132, 302, tr(ui.transfer.status), KIT_SMALL, KIT_PAPER);
+        kit_fitted(ui.root, 9, 145, 302, ui.path, KIT_SMALL, KIT_MUTED);
+        ui.phone_time = netui_text(ui.root, 9, 166, 156, "", false, KIT_MUTED);
+        phone_time();
+        button(170, 159, 142, 36, tr("End session"), END, KIT_PANEL);
         return;
     }
     if (ui.wifi.state != WF_AP) {
@@ -296,6 +322,13 @@ static void draw(void)
         clock_page();
     kit_end(ui.root);
 }
+static void start_file_session(bool receive)
+{
+    ui.reveal = false;
+    ui.user_session = transfer_start(receive, ui.volume, ui.generation, ui.path);
+    status(ui.user_session ? "" : N_("Could not start sharing"));
+}
+
 static void poll(lv_timer_t *t)
 {
     (void)t;
@@ -310,9 +343,8 @@ static void poll(lv_timer_t *t)
     transfer_read(&ui.transfer);
     if(ui.share_on_ready && ui.wifi.state==WF_AP && ui.wifi.ip[0]){
         ui.share_on_ready=false;
-        ui.user_session=transfer_start(false,ui.volume,ui.generation,ui.path);
+        start_file_session(false);
         transfer_read(&ui.transfer);
-        status(ui.user_session?"":N_("Could not start sharing"));
         draw();
     } else if(ui.share_on_ready && lv_tick_elaps(ui.requested_at)>10000){
         ui.share_on_ready=false;
@@ -537,9 +569,7 @@ static void action(int id)
         if (!ui.has_selection)
             status(ui.receive ? N_("Pick a destination folder first.") : N_("Pick a file first."));
         else if (!ui.transfer.working) {
-            ui.reveal = false;
-            ui.user_session=transfer_start(ui.receive, ui.volume, ui.generation, ui.path);
-            status(ui.user_session?"":N_("Could not start sharing"));
+            start_file_session(ui.receive);
         }
     } else if (id == END) {
         transfer_end();

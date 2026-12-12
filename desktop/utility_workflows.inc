@@ -5,18 +5,36 @@ void utility_workflows()
     from_home(3);
     if(has_text(lv_screen_active(),"Clear"))tap_label("Clear");
     tap_label("Search apps");fill_text("voice recorder");tap_label("Search");
-    wait_label("Voice Notes");tap_label("Clear");leave_program(3);
+    wait_label("Voice Notes");tap_label("Clear");
+    tap_label("Search apps");fill_text("time");tap_label("Search");
+    auto *focus=wait_label("Focus Timer");
+    auto *clock=wait_label("Clock");
+    expect(lv_obj_get_y(lv_obj_get_parent(lv_obj_get_parent(focus))) <
+           lv_obj_get_y(lv_obj_get_parent(lv_obj_get_parent(clock))),
+           "An app name precedes a keyword match");
+    tap_label("Clear");leave_program(3);
 
     from_home(5);tap_label("Power history");wait_label("Live");tap_label("Live");leave_program(5);
     from_home(6);tap_label("PSRAM");wait_label("EXTERNAL MEMORY FREE");
     tap_label("Internal RAM");wait_label("INTERNAL MEMORY FREE");leave_program(6);
     from_home(14);tap_label("Splits");wait_label("Totals");tap_label("Totals");leave_program(14);
     from_home(15);tap_label("Edit timer");tap_label("5 min");wait_label("00:05:00");
-    tap_label("Cancel");leave_program(15);
+    tap_label("Cancel");tap_label("Start");wait_label("Counting down");
+    uint64_t tea_due=programs_next_countdown();
+    expect(tea_due>lv_tick_get(),"Running timer gives standby an absolute deadline");
+    tap_label("Oven");tap_label("Start");
+    expect(programs_next_countdown()==tea_due,"Standby uses the earlier timer even while viewing another");
+    tap_label("Tea");tap_label("Pause");tap_label("Oven");wait_label("Paused");
+    expect(programs_next_countdown()>tea_due,"Pausing the earliest timer exposes the next deadline");
+    // In Russian, an inactive timer's paused caption and the live Pause
+    // button have the same text. Touch the wide action below the readout.
+    tap(82,202);tap_label("Reset");tap_label("Tea");tap_label("Reset");
+    expect(programs_next_countdown()==0,"Stopped timers release the standby deadline");leave_program(15);
 
     from_home(41);tap_label("AC");tap_label("6");tap_label("*");tap_label("7");tap_label("=");
     tap_label("History");tap_label("42");tap_label("+");tap_label("1");tap_label("=");
-    wait_label("43");leave_program(41);
+    wait_label("43");tap_label("AC");tap_label("7");tap_label("+");tap_label("=");
+    wait_label("Check expression");wait_label("7+");tap_label("2");tap_label("=");wait_label("9");leave_program(41);
 
     from_home(42);tap(80,61);tap_label("Length");tap(77,197);tap_label("ft");
     wait_label("Feet");tap_label("Length");tap_label("Mass");tap_label("Mass");tap_label("Length");

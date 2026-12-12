@@ -52,7 +52,7 @@ static struct {
     uint16_t value, service;
     char value_uuid[37], service_uuid[37];
     dl_ble_addr_t bond, named;
-    char peer_name[32], feedback[64], draft[BLE_VALUE_MAX + 1];
+    char peer_name[32], feedback[64], broadcast_address[18], draft[BLE_VALUE_MAX + 1];
     bool sending, confirming, opening_paired;
 } ui;
 /* Keep the two screen snapshots in PSRAM while the app is open. */
@@ -101,13 +101,18 @@ static void row(lv_obj_t *container, int index, const char *name, int id, bool p
     lv_obj_align(lv_obj_get_child(b, 0), LV_ALIGN_LEFT_MID, 12, 0);
 }
 /* Two lines: what it is, then the detail someone needs to choose it. */
-static void entry(lv_obj_t *container, int index, const char *title, const char *detail, int id)
+static lv_obj_t *entry(lv_obj_t *container, int index, const char *title, const char *detail, int id)
 {
     lv_obj_t *b = button(container, 0, index * 45, 302, 41, "", id, KIT_PANEL, true);
     fitted(b, 9, 2, 285, title, false, KIT_PAPER);
     fitted(b, 9, 24, 285, detail, true, KIT_MUTED);
+    return b;
 }
-static void note(const char *s) { snprintf(ui.feedback, sizeof(ui.feedback), "%s", s); }
+static void note(const char *s)
+{
+    ui.broadcast_address[0] = 0;
+    snprintf(ui.feedback, sizeof(ui.feedback), "%s", s);
+}
 static void route(page_t page)
 {
     if (ui.page == EDIT && page != EDIT) memset(ui.draft, 0, sizeof(ui.draft));
@@ -270,11 +275,23 @@ static void nearby(void)
         snprintf(detail, sizeof(detail), tr("%s signal  /  %d dBm%s"),
                  peer->rssi >= -60 ? tr("Strong") : peer->rssi >= -78 ? tr("Good") : tr("Weak"), peer->rssi,
                  peer->connectable ? "" : tr("  /  broadcast only"));
-        entry(l, i, name, detail, SELECT_NEAR + i);
+        lv_obj_t *tile = entry(l, i, name, detail, SELECT_NEAR + i);
+        lv_obj_set_width(lv_obj_get_child(tile, 1), 211);
+        fitted(tile, 226, 6, 67, peer->connectable ? tr("Connect") : tr("Info"), true, KIT_SKY);
+    }
+    if (ui.feedback[0]) {
+        lv_obj_set_height(l, 117);
+        if (ui.broadcast_address[0]) {
+            fitted(ui.parent, 10, 154, 300, tr("This device only broadcasts."), true, KIT_YELLOW);
+            fitted(ui.parent, 10, 170, 170, ui.feedback, false, KIT_PAPER);
+            fitted(ui.parent, 185, 174, 125, ui.broadcast_address, true, KIT_MUTED);
+        } else {
+            fitted(ui.parent, 10, 155, 300, tr(ui.feedback), true, KIT_YELLOW);
+        }
+        return;
     }
     text(l, 4, i * 45 + 6,
-         ui.feedback[0] ? tr(ui.feedback)
-         : scanning     ? (i ? tr("Still scanning...") : tr("Scanning..."))
+         scanning     ? (i ? tr("Still scanning...") : tr("Scanning..."))
          : i            ? tr("Tap a device to connect.")
                         : tr("No devices found. Rescan with the device awake."),
          true, KIT_YELLOW);
@@ -677,7 +694,8 @@ static void press(lv_event_t *e)
     if (id >= SELECT_NEAR && id < SELECT_NEAR + v->near_count) {
         const dl_ble_peer_t *peer = &v->near[id - SELECT_NEAR];
         if (!peer->connectable) {
-            note(N_("This device only broadcasts."));
+            peer_label(peer, ui.feedback, sizeof(ui.feedback));
+            dl_ble_format_addr(peer->addr, ui.broadcast_address);
             paint();
             return;
         }

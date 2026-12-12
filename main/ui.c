@@ -58,7 +58,8 @@ enum {
     NAV_LANGUAGE, NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME,
     NAV_UPDATE, NAV_UPDATE_CHECK, NAV_UPDATE_INSTALL, NAV_UPDATE_CANCEL, NAV_UPDATE_LATER, NAV_UPDATE_NOW,
     NAV_STANDBY, NAV_SLEEP_UNTIL_ALARM,
-    NAV_DOCK_FIRST, NAV_DOCK_LAST = NAV_DOCK_FIRST + 4, NAV_SIDE_BUTTON, NAV_ALARM_SOUND, NAV_ALARM_SOUND_BACK
+    NAV_DOCK_FIRST, NAV_DOCK_LAST = NAV_DOCK_FIRST + 4, NAV_SIDE_BUTTON, NAV_ALARM_SOUND, NAV_ALARM_SOUND_BACK,
+    NAV_REPEAT_MENU, NAV_CHOICE_BACK, NAV_PICK_ENGLISH, NAV_PICK_RUSSIAN, NAV_PICK_DAILY, NAV_PICK_WEEKDAYS, NAV_PICK_WEEKENDS
 };
 
 /* The pages the shell draws itself, by Library number. Every other app
@@ -111,7 +112,8 @@ static struct {
     lv_obj_t *update_title, *update_detail, *update_bar, *awake_value;
     lv_obj_t *alarm_repeat_text, *alarm_sound_text, *desk_value, *standby_message;
     lv_obj_t *alarm_sound_panel, *alarm_sound_choices[ALARM_VOLUME_LEVELS];
-    lv_obj_t *settings_list;
+    lv_obj_t *settings_list, *choice_panel;
+    lv_obj_t *focus_progress, *focus_progress_fill, *focus_progress_text;
     int32_t settings_scroll;
     uint32_t focus_reset_tick;
     bool reset_armed, time_edited;
@@ -143,6 +145,8 @@ enum { OFFER_WAITS, OFFER_ASKED, OFFER_FOUND, OFFER_OVER };
 static void confirm_delete(void);
 static void brightness_levels(void);
 static void alarm_sound_levels(void);
+static void open_choice(bool language);
+static const char *const repeat_names[] = {N_("Every day"), N_("Weekdays"), N_("Weekends")};
 static void confirm_power(action_t action);
 static void confirm_discard(int route);
 static void ask_pin(void);
@@ -207,7 +211,8 @@ static void activate(int id)
         else if(ui.delete_overlay) id = NAV_KEEP;
         else if(keyboard_cancel()) return;
         else if(!ui.controls && !ui.drawer) {
-            if(ui.time_pad) id = NAV_TIME_CANCEL;
+            if(ui.choice_panel) id = NAV_CHOICE_BACK;
+            else if(ui.time_pad) id = NAV_TIME_CANCEL;
             else if(ui.brightness_panel) id = NAV_BRIGHT_CANCEL;
             else if(ui.alarm_sound_panel) id = NAV_ALARM_SOUND_BACK;
         }
@@ -310,8 +315,25 @@ static void activate(int id)
         case NAV_CAT: ui.cat_page = true; break;
         case NAV_STANDBY: ui.standby_page = true; break;
         case NAV_SLEEP_UNTIL_ALARM: confirm_power(ACT_SLEEP_UNTIL_ALARM); return;
-        case NAV_LANGUAGE:
-            lang_set(lang() == LANG_RUSSIAN ? LANG_ENGLISH : LANG_RUSSIAN);
+        case NAV_REPEAT_MENU: open_choice(false); return;
+        case NAV_LANGUAGE: open_choice(true); return;
+        case NAV_CHOICE_BACK:
+            if (ui.choice_panel) lv_obj_delete(ui.choice_panel);
+            ui.choice_panel = NULL;
+            return;
+        case NAV_PICK_DAILY: case NAV_PICK_WEEKDAYS: case NAV_PICK_WEEKENDS:
+            if (!ui.choice_panel) return;
+            lv_obj_delete(ui.choice_panel);
+            ui.choice_panel = NULL;
+            ui.time_edited = ui.view.edit_hour != ui.view.alarm_hour || ui.view.edit_minute != ui.view.alarm_minute ||
+                             id - NAV_PICK_DAILY != ui.view.alarm_repeat;
+            ui.dispatch((action_t)(ACT_REPEAT_DAILY + id - NAV_PICK_DAILY));
+            return;
+        case NAV_PICK_ENGLISH: case NAV_PICK_RUSSIAN:
+            if (!ui.choice_panel) return;
+            lv_obj_delete(ui.choice_panel);
+            ui.choice_panel = NULL;
+            lang_set(id == NAV_PICK_RUSSIAN ? LANG_RUSSIAN : LANG_ENGLISH);
             keyboard_letters(lang() == LANG_RUSSIAN);
             break;
         case NAV_UPDATE: ui.update_page = true; break;
@@ -803,10 +825,13 @@ static void horizon_home(lv_obj_t *page)
     ui.value = label(page, 14, 16, "", value_font, KIT_PAPER);
     ui.tag = label(page, 16, 66, "", body_font, KIT_PAPER);
     ui.caption = label(page, 16, 90, "", small_font, KIT_PAPER);
+    static const char *const dock_names[] = {N_("Focus"), N_("Notes"), N_("Tasks"), N_("Alarm"), N_("Files")};
     for(int n = 0; n < 5; ++n) {
-        lv_obj_t *tile = box(page, 12 + n * 60, 190, 56, 38, KIT_PANEL, 0);
+        lv_obj_t *tile = box(page, 12 + n * 60, HOME_SCENE_TALL, 56, 44, KIT_PANEL, 0);
         clickable(tile, NAV_DOCK_FIRST + n);
-        app_icon_create(tile, dock_apps[n], 12, 3, 2);
+        app_icon_create(tile, dock_apps[n], 12, 1, 2);
+        lv_obj_t *name = kit_fitted(tile, 1, 32, 54, tr(dock_names[n]), small_font, KIT_PAPER);
+        lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
     }
     horizon_values();
     cat_attach_at(page, &on_the_ground);
@@ -929,12 +954,11 @@ static void focus_page(void)
         lv_obj_set_style_bg_color(ui.presets[i], colour(KIT_DEEP), LV_STATE_CHECKED);
         lv_obj_set_style_border_color(ui.presets[i], colour(KIT_SKY), LV_STATE_CHECKED);
         lv_obj_set_style_border_width(ui.presets[i], 1, LV_STATE_CHECKED);
-        lv_obj_set_style_bg_color(ui.presets[i], colour(KIT_DEEP),
-                                  LV_STATE_CHECKED | LV_STATE_DISABLED);
-        lv_obj_set_style_border_color(ui.presets[i], colour(KIT_YELLOW),
-                                      LV_STATE_CHECKED | LV_STATE_DISABLED);
-        lv_obj_set_style_border_width(ui.presets[i], 2, LV_STATE_CHECKED | LV_STATE_DISABLED);
     }
+    ui.focus_progress = box(ui.screen, 12, 140, 296, 37, KIT_PANEL, 0);
+    ui.focus_progress_text = label(ui.focus_progress, 9, 2, "", body_font, KIT_PAPER);
+    lv_obj_t *track = box(ui.focus_progress, 9, 27, 278, 5, KIT_LINE, 0);
+    ui.focus_progress_fill = box(track, 0, 0, 0, 5, KIT_YELLOW, 0);
     ui.primary = button(ui.screen, 12, 187, 195, 44, KIT_PAPER, KIT_INK, "", ACT_FOCUS_TOGGLE, &ui.primary_text);
     ui.alternate = button(ui.screen, 215, 187, 93, 44, KIT_RAISED, KIT_PAPER, tr("Reset"), ACT_FOCUS_RESET, &ui.alternate_text);
 }
@@ -975,8 +999,13 @@ static void note_capture_values(const view_t *v)
     bool playing = v->memo_state == MEMO_PLAYING;
     bool idle = v->memo_state == MEMO_IDLE;
     lv_obj_set_flag(ui.primary, LV_OBJ_FLAG_HIDDEN, playing);
-    lv_obj_set_flag(ui.alternate, LV_OBJ_FLAG_HIDDEN, recording);
-    lv_obj_set_width(ui.primary, recording ? 296 : 144);
+    bool empty = idle && !v->has_memo;
+    lv_obj_set_flag(ui.alternate, LV_OBJ_FLAG_HIDDEN, recording || empty);
+    lv_obj_set_flag(ui.previous, LV_OBJ_FLAG_HIDDEN, v->memo_count < 2 || !idle);
+    lv_obj_set_flag(ui.next, LV_OBJ_FLAG_HIDDEN, v->memo_count < 2 || !idle);
+    lv_obj_set_flag(ui.latest, LV_OBJ_FLAG_HIDDEN, empty || !idle);
+    lv_obj_set_flag(ui.delete_button, LV_OBJ_FLAG_HIDDEN, empty || !idle);
+    lv_obj_set_width(ui.primary, recording || empty ? 296 : 144);
     lv_obj_set_x(ui.alternate, playing ? 12 : 164);
     lv_obj_set_width(ui.alternate, playing ? 296 : 144);
     lv_obj_set_flag(ui.tag, LV_OBJ_FLAG_HIDDEN, idle);
@@ -1062,23 +1091,23 @@ static void clock_page(void)
     lv_obj_t *fields = box(ui.screen, 12, 45, 296, alarm ? 75 : 89, KIT_ROYAL, 1);
     clickable(fields, NAV_TYPE_TIME);
     lv_obj_t *edit = label(fields, 0, 0, tr("Edit time"), small_font, KIT_YELLOW);
-    lv_obj_align(edit, LV_ALIGN_TOP_RIGHT, -9, 14);
-    if (alarm) ui.extra = label(fields, 16, 14, "", small_font, KIT_YELLOW);
+    lv_obj_align(edit, LV_ALIGN_TOP_RIGHT, -9, alarm ? 6 : 14);
+    if (alarm) ui.extra = label(fields, 16, 6, "", small_font, KIT_YELLOW);
     else {
         label(fields, 19, 14, tr("HOURS"), small_font, KIT_MUTED);
         label(fields, 165, 14, tr("MINUTES"), small_font, KIT_MUTED);
     }
-    int digits_y = alarm ? 27 : 32;
+    int digits_y = alarm ? 22 : 32;
     ui.value = label(fields, 16, digits_y, "", value_font, KIT_PAPER);
     label(fields, 132, digits_y - 2, ":", value_font, KIT_YELLOW);
     ui.secondary = label(fields, 162, digits_y, "", value_font, KIT_PAPER);
-    clock_step(12, "-", ACT_HOUR_DOWN);
-    clock_step(87, "+", ACT_HOUR_UP);
-    clock_step(165, "-", ACT_MIN_DOWN);
-    clock_step(240, "+", ACT_MIN_UP);
+    clock_step(12, tr("-1 h"), ACT_HOUR_DOWN);
+    clock_step(87, tr("+1 h"), ACT_HOUR_UP);
+    clock_step(165, tr("-1 min"), ACT_MIN_DOWN);
+    clock_step(240, tr("+1 min"), ACT_MIN_UP);
     if(alarm) {
         button(ui.screen, 12, 163, 144, 32, KIT_PANEL, KIT_SKY,
-               tr("Every day"), ACT_ALARM_REPEAT, &ui.alarm_repeat_text);
+               tr("Every day"), NAV_REPEAT_MENU, &ui.alarm_repeat_text);
         button(ui.screen, 164, 163, 144, 32, KIT_PANEL, KIT_PAPER,
                "", NAV_ALARM_SOUND, &ui.alarm_sound_text);
         ui.primary = button(ui.screen, 12, 199, 165, 35, KIT_PAPER, KIT_INK,
@@ -1088,6 +1117,31 @@ static void clock_page(void)
     } else {
         ui.primary = button(ui.screen, 12, 187, 296, 44, KIT_PAPER, KIT_INK,
                             tr("Save time"), ACT_CLOCK_SAVE, &ui.primary_text);
+    }
+}
+
+static void open_choice(bool language)
+{
+    if (ui.choice_panel) return;
+    ui_cancel_touch();
+    lv_obj_t *panel = ui.choice_panel = box(ui.screen, 0, 0, 320, 240, KIT_INK, 0);
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
+    button(panel, 8, 3, 66, 40, KIT_PANEL, KIT_PAPER, tr("Back"), NAV_CHOICE_BACK, NULL);
+    label(panel, 86, 9, language ? tr("Language") : tr("Repeat alarm"), title_font, KIT_PAPER);
+    static const char *const languages[] = {"English", "Русский"};
+    int current = language ? (int)lang() : ui.view.edit_repeat;
+    for (int i = 0; i < (language ? LANGS : ALARM_REPEATS); ++i) {
+        const char *name = language ? languages[i] : tr(repeat_names[i]);
+        int action = (language ? NAV_PICK_ENGLISH : NAV_PICK_DAILY) + i;
+        lv_obj_t *row = button(panel, 12, 51 + 60*i, 296, 52, i == current ? KIT_DEEP : KIT_PANEL,
+                               KIT_PAPER, name, action, NULL);
+        if (i == current) {
+            lv_obj_add_state(row, LV_STATE_CHECKED);
+            box(row, 16, 25, 4, 4, KIT_YELLOW, 0);
+            box(row, 20, 29, 4, 4, KIT_YELLOW, 0);
+            box(row, 24, 25, 4, 4, KIT_YELLOW, 0);
+            box(row, 28, 21, 4, 4, KIT_YELLOW, 0);
+        }
     }
 }
 
@@ -1669,7 +1723,7 @@ static void paint_page(void)
     ui.scene = ui.status_zone = NULL;
     ui.horizon = false;
     ui.mounted_id = 0;
-    ui.time_pad = ui.alarm_sound_panel = NULL;
+    ui.time_pad = ui.alarm_sound_panel = ui.choice_panel = NULL;
     ui.time_edited = false;
     ui.reset_armed = false;
     /* The page is built first and refreshed once (kit_hold). */
@@ -1835,10 +1889,20 @@ static void focus_values(void)
     const int times[] = {5, 25, 50};
     for(int i = 0; i < 3; ++i) {
         lv_obj_set_state(ui.presets[i], LV_STATE_CHECKED, times[i] == v->focus_preset);
-        disabled(ui.presets[i], active);
+        lv_obj_set_flag(ui.presets[i], LV_OBJ_FLAG_HIDDEN, active);
     }
-    disabled(ui.alternate, v->focus_state == FOCUS_IDLE);
+    lv_obj_set_flag(ui.focus_progress, LV_OBJ_FLAG_HIDDEN, !active);
+    lv_obj_set_flag(ui.alternate, LV_OBJ_FLAG_HIDDEN, v->focus_state == FOCUS_IDLE);
+    lv_obj_set_width(ui.primary, v->focus_state == FOCUS_IDLE ? 296 : 195);
     int full = v->focus_preset * 60;
+    if (active && full > 0) {
+        int elapsed = full - v->focus_seconds;
+        if (elapsed < 0) elapsed = 0;
+        if (elapsed > full) elapsed = full;
+        snprintf(buf, sizeof(buf), tr("%d of %d min elapsed"), elapsed / 60, v->focus_preset);
+        text_if_changed(ui.focus_progress_text, buf);
+        lv_obj_set_width(ui.focus_progress_fill, 278 * elapsed / full);
+    }
     int progress = full > 0 ? 360 - v->focus_seconds * 360 / full : 0;
     if(v->focus_state == FOCUS_IDLE) progress = 0;
     if(v->focus_state == FOCUS_DONE) progress = 360;
@@ -1891,7 +1955,6 @@ static void render_values(void)
             snprintf(buf, sizeof(buf), "%02d", v->edit_minute);
             text_if_changed(ui.secondary, buf);
             if(ui.page == ALARM) {
-                static const char *const repeats[] = {N_("Every day"), N_("Weekdays"), N_("Weekends")};
                 bool changed = alarm_edited(v);
                 int64_t now = (int64_t)v->day * 86400 + v->hour * 3600 + v->minute * 60 + v->second;
                 int64_t due = model_next_alarm(now, v->edit_hour, v->edit_minute, v->edit_repeat);
@@ -1901,7 +1964,7 @@ static void render_values(void)
                 else if(due < 0) snprintf(buf,sizeof(buf),"%s",tr("No upcoming alarm"));
                 else snprintf(buf,sizeof(buf),tr("%s %dH %02dM"),changed ? tr("IF SET:") : tr("RINGS IN"),minutes/60,minutes%60);
                 text_if_changed(ui.extra, buf);
-                text_if_changed(ui.alarm_repeat_text, tr(repeats[v->edit_repeat]));
+                text_if_changed(ui.alarm_repeat_text, tr(repeat_names[v->edit_repeat]));
                 snprintf(buf, sizeof(buf), tr("Sound %u%%"), (unsigned)v->alarm_volume);
                 text_if_changed(ui.alarm_sound_text, v->alarm_volume ? buf : tr("Sound off"));
                 select_alarm_sound();
@@ -2074,7 +2137,7 @@ void ui_system_button(void)
 static bool bezel_navigation_blocked(void)
 {
     if(ui.power_overlay || ui.delete_overlay || ui.discard_overlay || ui.offer_overlay ||
-       ui.time_pad || ui.brightness_panel || ui.alarm_sound_panel || keyboard_is_open()) return true;
+       ui.time_pad || ui.brightness_panel || ui.alarm_sound_panel || ui.choice_panel || keyboard_is_open()) return true;
 #if DAYLIGHT_STAGE >= 4
     if(ui.page == HOME && home_launcher_editing()) return true;
 #endif
@@ -2457,6 +2520,12 @@ bool ui_check_core(char *summary, size_t cap)
         !ui_check_pointer_stroke(pointer, (lv_point_t){27, 21}, (lv_point_t){27, 21}) ||
         !ui.settings_list || lv_obj_get_scroll_y(ui.settings_list) != place) goto done;
 
+    stage = "Language selection and cancel";
+    lang_t before_language = lang();
+    activate(NAV_LANGUAGE);
+    if (!ui.choice_panel) goto done;
+    check_tap(lv_obj_get_child(ui.choice_panel, 0));
+    if (ui.choice_panel || lang() != before_language) goto done;
     stage = "Clock keypad and quick controls";
     if(!ui_check_launch(11) || !check_editor(true)) goto done;
     activate(NAV_CLOCK_SYNC);
@@ -2466,6 +2535,12 @@ bool ui_check_core(char *summary, size_t cap)
 
     stage = "Daily Alarm keypad";
     if(!ui_check_launch(12) || !check_editor(false) || !ui.extra || !*lv_label_get_text(ui.extra)) goto done;
+
+    int before_repeat = ui.view.edit_repeat;
+    check_tap(lv_obj_get_parent(ui.alarm_repeat_text));
+    if (!ui.choice_panel) goto done;
+    check_tap(lv_obj_get_child(ui.choice_panel, 0));
+    if (ui.choice_panel || ui.view.edit_repeat != before_repeat) goto done;
 
     stage = "Focus Timer";
     if(!ui_check_launch(13) || !ui.primary || !ui.presets[1] || !ui.extra || (ui.view.clock_valid && !*lv_label_get_text(ui.extra))) goto done;

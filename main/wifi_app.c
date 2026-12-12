@@ -215,6 +215,11 @@ static void nearby(void)
     }
     button(l, 0, i * 45, 302, 36, tr("Add hidden network"), HIDDEN, KIT_ROYAL, false);
 }
+static const char *key_hint(void)
+{
+    return ui.draft.network.auth == WF_WPA2 ? N_("Use 8-63 bytes or a 64-digit hex key.") :
+                                             N_("Use a passphrase of 8-63 bytes.");
+}
 static void join_page(void)
 {
     header(ui.hidden ? tr("Hidden network") : tr("Join network"));
@@ -222,31 +227,33 @@ static void join_page(void)
     display_name(name, sizeof(name), ui.draft.network.ssid);
     lv_obj_t *l = list(32);
     char meta[66];
-    snprintf(meta, sizeof(meta), tr("Name: %.36s"), name[0] ? name : tr("enter SSID"));
-    if (ui.hidden)
-        button(l, 0, 0, 302, 32, meta, EDIT_NAME, KIT_PANEL, true);
-    else
-        text(l, 7, 10, meta, true, KIT_PAPER);
-    snprintf(meta, sizeof(meta), tr("Security: %s"), tr(wf_auth_name(ui.draft.network.auth)));
-    if (ui.hidden)
-        button(l, 0, 36, 302, 30, meta, SECURITY, KIT_PANEL, true);
-    else
-        text(l, 7, 43, meta, true, KIT_MUTED);
+    const bool needs_name = !name[0];
+    const bool ready = wf_valid_network(&ui.draft.network, ui.draft.password);
+    if (ui.hidden) {
+        snprintf(meta, sizeof(meta), tr("Name: %.36s"), needs_name ? tr("enter SSID") : name);
+        button(l, 0, 0, 302, 35, meta, EDIT_NAME, needs_name ? KIT_ROYAL : KIT_PANEL, false);
+        snprintf(meta, sizeof(meta), tr("Security: %s"), tr(wf_auth_name(ui.draft.network.auth)));
+        button(l, 0, 38, 302, 31, meta, SECURITY, KIT_PANEL, false);
+    } else {
+        kit_fitted(l, 7, 2, 288, name, KIT_BODY, KIT_PAPER);
+        kit_fitted(l, 7, 25, 288, tr(wf_auth_name(ui.draft.network.auth)), KIT_SMALL, KIT_MUTED);
+    }
+    int field_y = ui.hidden ? 72 : 46;
     if (ui.draft.network.auth == WF_UNSUPPORTED) {
-        text(l, 7, 81, tr("This security mode is unavailable."), true, KIT_YELLOW);
+        text(l, 7, field_y, tr("This security mode is unavailable."), true, KIT_YELLOW);
         return;
     }
     if (ui.draft.network.auth != WF_OPEN)
-        button(l, 0, 70, 302, 31, ui.draft.password[0] ? tr("Change passphrase") : tr("Enter passphrase"),
-               EDIT_KEY, KIT_PANEL, false);
+        button(l, 0, field_y, 302, 35, ui.draft.password[0] ? tr("Change passphrase") : tr("Enter passphrase"),
+               EDIT_KEY, !needs_name && !ready ? KIT_ROYAL : KIT_PANEL, false);
     else
-        text(l, 7, 80, tr("Open network / no link encryption"), true, KIT_YELLOW);
-    button(l, 0, 107, 145, 35, tr("Join once"), JOIN_ONCE, KIT_ROYAL, false);
-    button(l, 151, 107, 151, 35, tr("Join + save"), JOIN_SAVE, KIT_PANEL, false);
-    text(l, 3, 147,
-         ui.feedback[0]         ? tr(ui.feedback)
-                        : tr("Save rejoins this network after a restart."),
-         true, KIT_YELLOW);
+        text(l, 7, field_y + 8, tr("Open network / no link encryption"), true, KIT_YELLOW);
+    kit_enable(button(l, 0, field_y + 54, 145, 37, tr("Join once"), JOIN_ONCE, KIT_ROYAL, false), ready);
+    kit_enable(button(l, 151, field_y + 54, 151, 37, tr("Join + save"), JOIN_SAVE, KIT_PANEL, false), ready);
+    const char *hint = needs_name ? tr("Enter the network name first.") :
+                       !ready ? tr(key_hint()) :
+                       tr("Save rejoins this network after a restart.");
+    text(l, 3, field_y + 39, ui.feedback[0] ? tr(ui.feedback) : hint, true, KIT_MUTED);
 }
 static void saved(void)
 {
@@ -553,7 +560,7 @@ static void press(lv_event_t *e)
     case JOIN_SAVE:
         if (!wf_valid_network(&ui.draft.network, ui.draft.password)) {
             note(!ui.draft.network.ssid[0] ? N_("Enter the network name first.")
-                                           : N_("Enter an 8-63 character passphrase."));
+                                           : key_hint());
             paint();
             break;
         }

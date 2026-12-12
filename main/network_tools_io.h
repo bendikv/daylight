@@ -23,6 +23,7 @@ bool net_run(net_job_t type, const char *hostname, int offset);
 void net_read(net_result_t *result);
 #ifndef ESP_PLATFORM
 void net_simulate_result(const net_result_t *result);
+void transfer_simulate_result(const transfer_result_t *result);
 #endif
 bool net_host_valid(const char *hostname);
 bool net_clock_packet(const uint8_t *data, size_t n, const uint8_t cookie[8], int64_t *unix_us);

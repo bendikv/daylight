@@ -3040,11 +3040,21 @@ void test_scenic_home(const std::filesystem::path &directory)
     scenic_home_again();
     static const char *const docked[] = {"Focus timer", "Notes", "Tasks", "Daily alarm", "Files"};
     for (int n = 0; n < 5; ++n) {
-        tap(40 + n * 60, 209);
+        tap(40 + n * 60, 221);
         for (int wait = 0; wait < 20 && !has_text(lv_screen_active(), docked[n]); ++wait) step(40);
         expect_text(docked[n]);
         scenic_home_again();
     }
+    // A tap under the resting cat's feet belongs to the visible Files tile.
+    cat_rest(1);
+    cat_rest(0);
+    lv_area_t files_tile;
+    lv_obj_get_coords(lv_obj_get_parent(wait_label("Files")),&files_tile);
+    int cat_x=cat_number("x");
+    expect(cat_x>=files_tile.x1 && cat_x<=files_tile.x2,"The home cat rests above Files");
+    tap(cat_x,files_tile.y1);
+    wait_label("Choose storage");
+    scenic_home_again();
     // The icons at the top right open the controls, which lead to the other apps in use.
     tap(290, 12);
     expect_text("Quick controls");
@@ -3300,7 +3310,7 @@ void screenshots(const std::filesystem::path &directory)
     step(40);
     tap(230,207);
     tap(31,159);
-    expect(last_action == ACT_MEMO_STOP, "Empty recorder disables play and previous");
+    expect(last_action == ACT_MEMO_RECORD, "Empty recorder offers Record across the full action row");
     tap(86, 207);
     expect(last_action == ACT_MEMO_RECORD, "Record action");
     model.view.memo_state = MEMO_RECORDING;
@@ -3315,6 +3325,7 @@ void screenshots(const std::filesystem::path &directory)
     expect(last_action == ACT_MEMO_STOP, "Recording stops from the right half of the expanded control");
     model.view.memo_state = MEMO_IDLE;
     model.view.memo_clipping = false;
+    std::snprintf(model.view.memo_detail, sizeof(model.view.memo_detail), "%s", tr("Ready to record"));
     tap(27, 21);
     tap(160, 88);
     expect_text("Set time");
@@ -3365,6 +3376,9 @@ void screenshots(const std::filesystem::path &directory)
     int original_alarm_minute=model.view.alarm_minute;
     tap(275, 142);
     tap_label("Every day");
+    expect_text("Repeat alarm");
+    save_png(directory / "alarm-schedule.png");
+    tap_label("Weekdays");
     expect_text("Weekdays");
     expect_text("Revert edits");
     const int speaker_before = model.view.volume;
@@ -3424,13 +3438,17 @@ void screenshots(const std::filesystem::path &directory)
     expect_text("Display and power");expect_text("Personalization");expect_text("Device");
     expect_text("Auto dim");
     {
-        // Language: a tap changes it, keeps it and builds the page again in the other; the row
-        // names both in their own words whichever is on. A second tap comes back.
         lang_t was = lang(), other = was == LANG_RUSSIAN ? LANG_ENGLISH : LANG_RUSSIAN;
         expect_text("Language");
         expect_text("ENGLISH / РУССКИЙ");
         expect_text(was == LANG_RUSSIAN ? "RU" : "EN");
         tap_setting("Language");
+        expect(lang() == was, "Opening the language picker keeps the current language");
+        save_png(directory / "language-choice.png");
+        tap(38,22);
+        expect(lang() == was, "Back from the language picker keeps the current language");
+        tap_setting("Language");
+        tap(154, other == LANG_RUSSIAN ? 135 : 76);
         expect(lang() == other && settings_int("daylight", "lang_v1", -1) == other, "A tap on Language changes it and keeps it");
         expect(settings_int("dl_keys", "lang_v1", 0) == (other == LANG_RUSSIAN), "The keyboard's letters follow the language");
         lv_obj_t *title = find_label(lv_screen_active(), "Settings");
@@ -3441,6 +3459,7 @@ void screenshots(const std::filesystem::path &directory)
         expect_text("Auto dim");
         if (!russian_run) save_png(directory / "settings-russian.png");
         tap_setting("Language");
+        tap(154, was == LANG_RUSSIAN ? 135 : 76);
         expect(lang() == was && settings_int("daylight", "lang_v1", -1) == was, "A second tap comes back");
         expect_text(was == LANG_RUSSIAN ? "RU" : "EN");
         // The rest of the suite types in Latin letters whatever the language.

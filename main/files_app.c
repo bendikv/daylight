@@ -361,6 +361,16 @@ static void button(lv_obj_t *p,int x,int y,int w,int h,const char *s,command_t i
     kit_button(p,x,y,w,h,s,small?KIT_PANEL:KIT_ROYAL,KIT_PAPER,tapped,(void *)(uintptr_t)id);
 }
 
+static void drive_row(int y, const char *name, const char *detail, command_t action)
+{
+    lv_obj_t *row = kit_button(ui.parent, 7, y, 305, 49, name, KIT_RAISED, KIT_PAPER, tapped,
+                               (void *)(uintptr_t)action);
+    lv_obj_t *title = lv_obj_get_child(row, 0);
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 10, 4);
+    label(row, 10, 29, 265, detail, true);
+    kit_label(row, 281, 12, ">", KIT_BODY, KIT_SKY);
+}
+
 static void buttons(const char *const names[],const command_t ids[],int count)
 {
     for(int i=0;i<count;++i)
@@ -434,13 +444,11 @@ static void draw_page(void)
     case VOLUMES: {
         ui.card=read_card();
         label(ui.parent,8,5,304,ui.picked?(ui.pick_directory?tr("Choose a folder"):tr("Choose a file")):ui.have_clip?tr("Choose destination"):tr("Choose storage"),false);
-        button(ui.parent,7,39,149,48,tr("Internal"),ACT_INTERNAL,false);
-        button(ui.parent,161,39,151,48,tr("SD card"),ACT_SD,false);
-        label(ui.parent,10,96,143,tr("Device storage"),true);
-        label(ui.parent,164,96,144,tr(ui.card.detail),true);
-        button(ui.parent,7,140,149,42,tr("SD manager"),ACT_CARD,true);
-        if(ui.picked)button(ui.parent,161,140,151,42,tr("Cancel"),ACT_CANCEL_PICK,true);
-        else if(ui.have_clip)button(ui.parent,161,140,151,42,tr("Clear selection"),ACT_CLEAR_CLIP,true);
+        drive_row(32, tr("Internal"), tr("Device storage"), ACT_INTERNAL);
+        drive_row(87, tr("SD card"), tr(ui.card.detail), ACT_SD);
+        button(ui.parent,7,149,149,42,tr("SD manager"),ACT_CARD,true);
+        if(ui.picked)button(ui.parent,161,149,151,42,tr("Cancel"),ACT_CANCEL_PICK,true);
+        else if(ui.have_clip)button(ui.parent,161,149,151,42,tr("Clear selection"),ACT_CLEAR_CLIP,true);
         break;
     }
     case BROWSER: browser();break;
@@ -530,7 +538,11 @@ static void draw_page(void)
     }
     case CONFIRM:
         label(ui.parent,9,18,304,ui.confirm==FS_SD_EJECT?tr("Eject SD card?"):ui.confirm==FS_PURGE?tr("Permanently delete?"):tr("Move to Trash?"),false);
-        if(ui.confirm!=FS_SD_EJECT) label(ui.parent,9,60,301,ui.entry.label,true);
+        if(ui.confirm==FS_SD_EJECT) {
+            lv_obj_t *hint=label(ui.parent,9,56,300,tr("Wait for Safe to remove before taking out the card."),true);
+            lv_label_set_long_mode(hint,LV_LABEL_LONG_MODE_WRAP);
+            lv_obj_set_height(hint,LV_SIZE_CONTENT);
+        } else label(ui.parent,9,60,301,ui.entry.label,true);
         button(ui.parent,8,116,145,46,tr("Cancel"),ACT_BACK,true);
         button(ui.parent,159,116,151,46,ui.confirm==FS_PURGE?tr("Delete"):ui.confirm==FS_SD_EJECT?tr("Eject"):tr("Trash"),ACT_CONFIRM,false);break;
     case NOTICE:

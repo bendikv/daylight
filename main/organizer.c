@@ -19,12 +19,12 @@
 
 typedef enum { LIST,OPTIONS,FORM,KEY,ITEM,TOTALS,CONFIRM,BUSY,MESSAGE,CHOICES,FORM_CHOICES,PRIORITY } state_t;
 typedef enum { LOAD,SAVE,EXPORT } io_t;
-enum{NEW=1,MORE,PREV,NEXT,BACK,EDIT,TOGGLE,COMPLETED,FILTER,TRIP,SUMS,EXPORT_CSV,
+enum{NEW=1,MORE,BACK,EDIT,TOGGLE,COMPLETED,FILTER,TRIP,SUMS,EXPORT_CSV,
      REMOVE,ACCEPT,FORM_SAVE,KEY_SAVE,RELOAD,ALL_GROUPS,CHOOSE_GROUP,TODAY,TOMORROW,NO_DATE,NEEDED,REPEAT,PICK_CATEGORY,PRIORITY_BASE=35,FIELD_BASE=40,ROW_BASE=100,TOGGLE_ROW=200,GROUP_ROW=300};
 typedef struct{unsigned id;io_t op;bool ok;int64_t today;org_db_t db;char message[160];} job_t;
 static struct{
- lv_obj_t *p,*field;unsigned id,index,page;bool completed,new_record,needed;int64_t today;
- state_t state,job_origin;int key,confirm;char query[40],form[4][100],status[160];org_db_t *db;
+ lv_obj_t *p,*field,*list;unsigned id,index;int scroll;bool completed,new_record,needed;int64_t today;
+ state_t state,job_origin,filter_origin;int key,confirm;char query[40],form[4][100],status[160];org_db_t *db;
 } o;
 static const char *const field_names[3][4]={
  {N_("Task"),N_("Priority 1-3"),N_("Due YYYY-MM-DD"),""},
@@ -33,6 +33,11 @@ static const char *const field_names[3][4]={
 static int fields(void){return o.id==33?4:3;}
 static void render(void);
 static void command(int cmd);
+static void list_scrolled(void)
+{
+ o.scroll=lv_obj_get_scroll_y(o.list);
+ render();
+}
 static bool matches(const char *s,const char *q)
 {
  return lang_contains(s,q);
@@ -87,6 +92,12 @@ static void io_done(void *ptr)
  snprintf(o.status,sizeof(o.status),"%s",j->message);
  if(!j->ok && j->op==SAVE && o.job_origin==FORM)o.state=FORM;
  else o.state=j->ok&&o.db&&j->op!=EXPORT?LIST:MESSAGE;
+ if(o.state==LIST && j->op==SAVE && o.job_origin==FORM && o.new_record){
+  /* New records are appended. Bring the saved entry into view. */
+  if(o.id==31)o.completed=false;
+  if(!visible(&o.db->rows[o.db->count-1]))o.query[0]=0;
+  o.scroll=ORG_MAX*51;
+ }
  render();
 }
 static job_t *job(io_t op)
@@ -115,13 +126,13 @@ static uint32_t render_key(void)
 {
  if(o.state==KEY)return KIT_FRESH;
  uint32_t key=kit_key(0,o.id<<16|(unsigned)o.state<<8|(unsigned)o.completed);
- key=kit_key(key,o.page);key=kit_key(key,o.state==LIST?0:o.index);
+ key=kit_key(key,o.needed);key=kit_key(key,o.state==LIST?0:o.index);
  return kit_key_text(key,o.query);
 }
 static void render_page(void)
 {
  if(!o.p)return;
- o.field=NULL;ft_canvas(o.p);
+ o.field=NULL;o.list=NULL;ft_canvas(o.p);
  if(o.state==BUSY){ft_heading(o.p,10,57,298,o.job_origin==FORM?tr("Saving record..."):tr("Reading records..."));return;}
  if(o.state==MESSAGE){ft_text(o.p,9,26,302,tr(o.status),true);button(7,130,148,42,o.db?tr("Back"):tr("Retry"),o.db?BACK:RELOAD);return;}
  if(o.state==KEY){
@@ -219,29 +230,36 @@ static void render_page(void)
  if(o.id==32)snprintf(status,sizeof(status),tr("%u / %u packed%s%.39s"),marked,total,*o.query?" / ":"",o.query);
  if(o.id==33)snprintf(status,sizeof(status),tr_n(total,"%u purchase%s%.39s","%u purchases%s%.39s"),total,*o.query?" / ":"",o.query);
  ft_text(o.p,7,9,198,status,false);button(206,1,107,32,tr("Options"),MORE);
- lv_obj_t *list=ft_scroll(o.p,38,113);unsigned seen=0,shown=0;
- for(unsigned i=0;i<o.db->count;++i)if(visible(&o.db->rows[i]) && !(o.id==32 && o.needed && o.db->rows[i].flags)){
-  if(seen>=o.page*5 && seen<(o.page+1)*5){
+ o.list=ft_scroll(o.p,38,113);
+ unsigned count=0;
+ uint8_t indices[ORG_MAX];
+ for(unsigned i=0;i<o.db->count;++i)
+  if(visible(&o.db->rows[i]) && !(o.id==32 && o.needed && o.db->rows[i].flags))indices[count++]=i;
+ if(count){
+  kit_rows_t rows=kit_rows(o.list,count,51,o.scroll,list_scrolled);
+  for(unsigned n=0;n<rows.count;++n){
+   unsigned position;
+   lv_obj_t *box=kit_row(&rows,n,&position);
+   unsigned i=indices[position];
    char text[150];row_detail(&o.db->rows[i],text,sizeof(text));
    bool toggle=o.id!=33;
-   ft_row(list,shown*51,toggle?239:303,o.db->rows[i].name,text,ROW_BASE+(int)i,command);
-   if(toggle)ft_button(list,244,shown*51,59,47,o.id==32?(o.db->rows[i].flags?tr("Undo"):tr("Pack")):(o.completed?tr("Undo"):tr("Done")),TOGGLE_ROW+i,command);
-   ++shown;
-  }++seen;
- }
- if(!shown){
+   ft_row(box,0,toggle?239:303,o.db->rows[i].name,text,ROW_BASE+(int)i,command);
+   if(toggle)ft_button(box,244,0,59,47,o.id==32?(o.db->rows[i].flags?tr("Undo"):tr("Pack")):(o.completed?tr("Undo"):tr("Done")),TOGGLE_ROW+i,command);
+  }
+ }else{
   const char *empty=o.id==32 && o.needed && total && marked==total?tr("Everything packed"):*o.query?tr("No matching records"):o.id==31?(o.completed?tr("No completed tasks"):tr("No active tasks")):o.id==32?tr("Nothing to pack yet"):tr("No expenses yet");
-  lv_obj_t *card=ft_card(list,1,1,302,98);
+  lv_obj_t *card=ft_card(o.list,1,1,302,98);
   ft_heading(card,10,11,282,empty);
-  const char *help=o.id==32 && o.needed && marked==total && total?tr("Tap All items to review this kit."):*o.query?tr("Change the filter in Options."):o.id==31?(o.completed?tr("Completed tasks appear here."):tr("Tap New to add your first task.")):o.id==32?tr("Add the first item to a kit."):tr("Add a purchase and its amount.");
+  const char *help=o.id==32 && o.needed && marked==total && total?tr("Tap All items to review this kit."):*o.query?tr("Clear the filter to see all records."):o.id==31?(o.completed?tr("Completed tasks appear here."):tr("Tap New to add your first task.")):o.id==32?tr("Add the first item to a kit."):tr("Add a purchase and its amount.");
   ft_text(card,10,55,280,help,true);
  }
  ft_primary(o.p,5,156,102,40,tr("New"),NEW,command);
- if(o.page)button(112,156,94,40,tr("Prev"),PREV);
- else if(o.id==31)button(110,156,98,40,o.completed?tr("Active"):tr("Completed"),COMPLETED);
+ if(o.id==31)button(110,156,98,40,o.completed?tr("Active"):tr("Completed"),COMPLETED);
  else if(o.id==32)button(110,156,98,40,o.needed?tr("All items"):tr("To pack"),NEEDED);
- else if(o.id==33)button(110,156,98,40,tr("Totals"),SUMS);
- if((o.page+1)*5<seen)button(212,156,102,40,tr("Next"),NEXT);
+ else button(110,156,98,40,tr("Totals"),SUMS);
+ if(*o.query)button(212,156,102,40,tr("Clear filter"),ALL_GROUPS);
+ else if(o.id==31)button(212,156,102,40,tr("Find task"),FILTER);
+ else button(212,156,102,40,o.id==32?tr("Choose kit"):tr("Category"),CHOOSE_GROUP);
 
 }
 static void render(void)
@@ -253,12 +271,13 @@ static void render(void)
 }
 static void command(int c)
 {
+ if(o.state==LIST && o.list)o.scroll=lv_obj_get_scroll_y(o.list);
  if(c>=GROUP_ROW){
   unsigned i=(unsigned)(c-GROUP_ROW);if(!o.db||i>=o.db->count)return;
   if(o.state==FORM_CHOICES){
    snprintf(o.form[1],sizeof(o.form[1]),"%s",o.db->rows[i].group);o.status[0]=0;o.state=FORM;
   }else{
-   snprintf(o.query,sizeof(o.query),"%s",o.db->rows[i].group);o.page=0;o.state=LIST;
+   snprintf(o.query,sizeof(o.query),"%s",o.db->rows[i].group);o.scroll=0;o.state=LIST;
   }
   render();return;
  }
@@ -277,47 +296,41 @@ static void command(int c)
   if(gmtime_r(&epoch,&day) && strftime(o.form[2],sizeof(o.form[2]),"%Y-%m-%d",&day))o.status[0]=0;
   break;}
  case NO_DATE:strcpy(o.form[2],"-");o.status[0]=0;break;
- case NEEDED:o.needed=!o.needed;o.page=0;break;
+ case NEEDED:o.needed=!o.needed;o.scroll=0;break;
  case REPEAT:
   if(o.db->count>=ORG_MAX){strcpy(o.status,N_("Record limit reached"));o.state=MESSAGE;break;}
   o.status[0]=0;o.new_record=false;fill_form();o.new_record=true;o.state=FORM;break;
- case CHOOSE_GROUP:o.state=CHOICES;break;
+ case CHOOSE_GROUP:o.filter_origin=o.state;o.state=CHOICES;break;
  case PICK_CATEGORY:o.state=FORM_CHOICES;break;
- case ALL_GROUPS:o.query[0]=0;o.page=0;o.state=LIST;break;
+ case ALL_GROUPS:o.query[0]=0;o.scroll=0;o.state=LIST;break;
  case NEW:case EDIT:o.status[0]=0;o.new_record=c==NEW;if(o.new_record&&o.db->count==ORG_MAX){strcpy(o.status,N_("Record limit reached"));o.state=MESSAGE;break;}fill_form();o.state=FORM;break;
  case MORE:o.state=OPTIONS;break;
- case PREV:if(o.page)--o.page;break;
- case NEXT:++o.page;break;
- case COMPLETED:o.completed=!o.completed;o.page=0;o.state=LIST;break;
- case FILTER:o.key=-1;o.state=KEY;break;
+ case COMPLETED:o.completed=!o.completed;o.scroll=0;o.state=LIST;break;
+ case FILTER:o.filter_origin=o.state;o.key=-1;o.state=KEY;break;
  case KEY_SAVE:{const char *s=lv_textarea_get_text(o.field);size_t cap=o.key<0?sizeof(o.query):sizeof(o.form[0]);
   if(strlen(s)>=cap){strcpy(o.status,N_("Value exceeds byte limit"));o.state=MESSAGE;break;}
-  if(o.key<0){strcpy(o.query,s);o.page=0;o.state=LIST;}else{strcpy(o.form[o.key],s);o.state=FORM;}break;}
+  if(o.key<0){strcpy(o.query,s);o.scroll=0;o.state=LIST;}else{strcpy(o.form[o.key],s);o.state=FORM;}break;}
  case FORM_SAVE:{
   char input[450];snprintf(input,sizeof(input),"%s\n%s\n%s%s%s",o.form[0],o.form[1],o.form[2],fields()==4?"\n":"",fields()==4?o.form[3]:"");
   org_item_t row;if(!org_parse(o.id,input,o.db,&row,o.status,sizeof(o.status))){o.state=FORM;break;}
-  job_t *j=job(SAVE);if(!j)return;unsigned at=o.new_record?j->db.count++:o.index;row.flags=o.new_record?0:j->db.rows[at].flags;j->db.rows[at]=row;o.page=0;submit(j);return;}
+  job_t *j=job(SAVE);if(!j)return;unsigned at=o.new_record?j->db.count++:o.index;row.flags=o.new_record?0:j->db.rows[at].flags;j->db.rows[at]=row;submit(j);return;}
  case TOGGLE:{
   job_t *j=job(SAVE);if(!j)return;
   j->db.rows[o.index].flags^=1;
-  if(o.id==32 && o.needed && o.page){
-   unsigned left=0;
-   for(unsigned i=0;i<j->db.count;++i)if(visible(&j->db.rows[i]) && !j->db.rows[i].flags)++left;
-   if(left<=o.page*5)--o.page;
-  }else if(o.id!=32)o.page=0;
   submit(j);return;}
  case TRIP:case REMOVE:o.confirm=c;o.state=CONFIRM;break;
  case ACCEPT:{job_t *j=job(SAVE);if(!j)return;if(o.confirm==TRIP){
   for(unsigned i=0;i<j->db.count;++i)if(visible(&j->db.rows[i]))j->db.rows[i].flags=0;
  }else{memmove(j->db.rows+o.index,j->db.rows+o.index+1,(j->db.count-o.index-1)*sizeof(org_item_t));--j->db.count;}
- o.page=0;submit(j);return;}
+ if(o.confirm==TRIP)o.scroll=0;
+ submit(j);return;}
  case SUMS:o.state=TOTALS;break;
  case EXPORT_CSV:submit(job(EXPORT));return;
  case RELOAD:submit(job(LOAD));return;
  case BACK:
   if(o.state==PRIORITY || o.state==FORM_CHOICES)o.state=FORM;
-  else if(o.state==CHOICES)o.state=OPTIONS;
-  else if(o.state==KEY)o.state=o.key<0?OPTIONS:FORM;
+  else if(o.state==CHOICES)o.state=o.filter_origin;
+  else if(o.state==KEY)o.state=o.key<0?o.filter_origin:FORM;
   else if(o.state==FORM&&!o.new_record)o.state=ITEM;
   else if(o.state==CONFIRM)o.state=o.confirm==TRIP?OPTIONS:ITEM;
   else o.state=LIST;

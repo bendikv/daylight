@@ -22,6 +22,9 @@ void programs_close(void);
 void programs_update(const view_t *model);
 /* Under the display lock. A cold timed wake loses these running clocks. */
 bool programs_timer_active(void);
+/* Earliest running countdown on the monotonic milliseconds clock; 0 if none.
+   Read under the same display lock as timer edits and programs_update. */
+uint64_t programs_next_countdown(void);
 bool programs_selftest(char *out,size_t size);
 
 void programs_frame(unsigned elapsed_ms);

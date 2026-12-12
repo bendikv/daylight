@@ -50,7 +50,7 @@ static struct {
     picture_t source;
     uint16_t *screen;
     lv_image_dsc_t desc;
-    lv_obj_t *parent,*img,*info,*zoom_key,*fit_key,*rotate_key,*undo_key,*redo_key,*fill_key,*swatch[8];
+    lv_obj_t *parent,*img,*info,*view_status,*zoom_key,*fit_key,*rotate_key,*undo_key,*redo_key,*fill_key,*swatch[8];
     lv_timer_t *poll;
 } art;
 static struct {
@@ -219,13 +219,7 @@ static bool unpack_jpg(uint8_t *compressed,size_t len,picture_t *pic,unsigned to
 static void note(const char *s){lv_label_set_text(art.info,s);}
 static void zoom_controls(void)
 {
-    unsigned width=art.zoom>1?68:140;
-    lv_obj_set_width(art.zoom_key,width);
-    lv_obj_set_flag(art.fit_key,LV_OBJ_FLAG_HIDDEN,art.zoom==1);
-    lv_obj_t *caption=lv_obj_get_child(art.zoom_key,0);
-    lv_point_t text;
-    lv_text_get_size(&text,lv_label_get_text(caption),KIT_BODY,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
-    lv_obj_set_style_text_font(caption,text.x>(int)width-8?KIT_SMALL:KIT_BODY,0);
+    lv_obj_set_state(art.fit_key,LV_STATE_DISABLED,art.zoom==1);
 }
 static uint16_t rgb565(uint32_t c){return ((c>>8)&0xf800)|((c>>5)&0x7e0)|((c>>3)&31);}
 static void draw(void)
@@ -293,6 +287,7 @@ static void show_image(image_result_t *result)
     free(art.source.rgb);art.source=result->picture;
     art.zoom=1;art.rotation=0;art.px=art.py=0;
     zoom_controls();
+    lv_label_set_text(art.view_status,"");
     lv_obj_set_state(art.zoom_key,LV_STATE_DISABLED,!art.source.rgb);
     lv_obj_set_state(art.rotate_key,LV_STATE_DISABLED,!art.source.rgb);
     if(art.source.rgb){
@@ -392,7 +387,7 @@ static void action(lv_event_t *e)
     if(cmd==2 || cmd==3 || cmd==11){
         zoom_controls();
         snprintf(msg,sizeof(msg),tr("%ux / %u deg%s"),art.zoom,((art.rotation+(cmd==3))%4)*90,art.zoom>1?tr(" / drag to pan"):tr(" / fit"));
-        note(msg);
+        lv_label_set_text(art.view_status,msg);
     }
     if(cmd==3){art.rotation=(art.rotation+1)%4;art.px=art.py=0;}
     if(cmd==5 || (cmd>=20 && cmd<28)){
@@ -470,26 +465,15 @@ void instrument_image_open(unsigned id,lv_obj_t *p)
     lv_obj_add_flag(art.img,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_add_event_cb(art.img,touch,LV_EVENT_PRESSED,NULL);lv_obj_add_event_cb(art.img,touch,LV_EVENT_PRESSING,NULL);
     lv_obj_add_event_cb(art.img,touch,LV_EVENT_RELEASED,NULL);lv_obj_add_event_cb(art.img,touch,LV_EVENT_PRESS_LOST,NULL);
-    const char *const viewer[]={tr("Next file"),tr("Previous"),tr("Zoom"),tr("Rotate")},*const painting[]={tr("Color"),tr_at("paint","Undo"),tr("Fill"),tr("Export BMP")};
-    const int vc[]={1,4,2,3},pc[]={5,6,7,8};
-    for(int i=0;i<4;++i){
-        lv_obj_t *b=instrument_button(p,172,4+i*37,140,id==59?painting[i]:viewer[i],action,id==59?pc[i]:vc[i]);
-        if(id==59 && i==1){
-            art.undo_key=b;lv_obj_set_width(b,68);
-            art.redo_key=instrument_button(p,244,4+i*37,68,tr("Redo"),action,10);
-        }
-        if(id==59 && i==2) art.fill_key=b;
-        if(id==58 && i==2){
-            art.zoom_key=b;
-            art.fit_key=instrument_button(p,244,4+i*37,68,tr("Fit"),action,11);
-            lv_obj_add_flag(art.fit_key,LV_OBJ_FLAG_HIDDEN);
-        }
-        if(id==58 && i==3) art.rotate_key=b;
-    }
     if(id==59){
+        instrument_button(p,172,2,140,tr("Color"),action,5);
+        art.undo_key=instrument_button(p,172,38,68,tr_at("paint","Undo"),action,6);
+        art.redo_key=instrument_button(p,244,38,68,tr("Redo"),action,10);
+        art.fill_key=instrument_button(p,172,74,140,tr("Fill"),action,7);
+        instrument_button(p,172,110,140,tr("Export BMP"),action,8);
         if(!paint_draft(false))memset(art.pixels,0,sizeof(art.pixels));
         art.history=calloc(1,sizeof(*art.history));if(art.history)record_stroke(art.history,art.pixels);
-        lv_obj_set_pos(art.info,7,146);
+        lv_obj_set_pos(art.info,7,148);
         for(int i=0;i<8;i++){
             art.swatch[i]=instrument_button(p,6+i*39,163,36,"",action,20+i);
             lv_obj_set_height(art.swatch[i],31);
@@ -500,8 +484,18 @@ void instrument_image_open(unsigned id,lv_obj_t *p)
         note(tr("Draw or tap a color / draft saved locally"));palette();draw();
     }
     else{
-        instrument_button(p,172,152,140,tr("Browse"),action,9);
-        lv_obj_set_pos(art.info,6,145);lv_obj_set_width(art.info,160);
+        lv_obj_t *browse=instrument_button(p,172,4,140,tr("Browse"),action,9);
+        lv_obj_set_style_bg_color(browse,lv_color_hex(KIT_ROYAL),0);
+        art.zoom_key=instrument_button(p,172,43,68,tr("Zoom"),action,2);
+        art.fit_key=instrument_button(p,244,43,68,tr("Fit"),action,11);
+        art.rotate_key=instrument_button(p,172,82,140,tr("Rotate"),action,3);
+        art.view_status=instrument_label(p,172,121,140,"");
+        lv_obj_set_pos(art.info,7,140);
+        lv_obj_set_height(art.info,lv_font_get_line_height(KIT_SMALL));
+        lv_label_set_long_mode(art.info,LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(instrument_button(p,7,157,149,tr("Previous"),action,4),39);
+        lv_obj_set_height(instrument_button(p,162,157,150,tr("Next file"),action,1),39);
+        zoom_controls();
         lv_obj_add_state(art.zoom_key,LV_STATE_DISABLED);
         lv_obj_add_state(art.rotate_key,LV_STATE_DISABLED);
         if(last_image.path[0])request_image(last_image.path,last_image.generation,0);

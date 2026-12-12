@@ -22,7 +22,7 @@
 typedef struct { const char *control, *result; } step_t;
 typedef struct {
     unsigned id;
-    step_t steps[7];
+    step_t steps[9];
 } journey_t;
 
 /* The converter's source button is named after whichever unit was last saved. */
@@ -38,13 +38,13 @@ static const journey_t journeys[]={
     {15,{{"Edit timer","5 min"},{"5 min","00:05:00"},{"Cancel","Edit timer"}}},
     {21,{{"Internal","Find"},{"Find","Filter"},{"Cancel","Menu"}}},
     {22,{{"Browse","Find"},{"Up","CARD ONLINE"},{"SD Trash","SD / Trash"},{"Up","CARD ONLINE"}}},
-    {23,{{"Pocket Counter","org.example.counter"},{NULL,"SHA-256   5294c7434f777f14..."},{"Run once","Count"},{"Count","1"},{"Close app","Reopen last app"},{"Reopen last app","Run once"}}},
+    {23,{{"Pocket Counter","org.example.counter"},{NULL,"SHA-256   5294c7434f777f14..."},{"Details","SHA-256"},{"Back","Run once"},{"Run once","Count"},{"Count","1"},{"Close app","Reopen last app"},{"Reopen last app","Run once"}}},
     {24,{{"Quick note","Edit draft"},{"Cancel","Quick note"}}},
     {27,{{"Open file","Choose a file"},{"Cancel","Check a file"}}},
     {30,{{"Open file","Choose a file"},{"Cancel","Open file"}}},
-    {31,{{"New","Today"},{"Today","No date"},{"No date","Due YYYY-MM-DD: -"}}},
-    {32,{{"To pack","All items"},{"All items","To pack"}}},
-    {33,{{"Totals","Back"},{"Back","New"}}},
+    {31,{{"Find task","Find"},{"Cancel","New"},{"New","Today"},{"Today","No date"},{"No date","Due YYYY-MM-DD: -"}}},
+    {32,{{"Choose kit","All kits"},{"All kits","New"},{"To pack","All items"},{"All items","To pack"}}},
+    {33,{{"Category","All categories"},{"All categories","New"},{"Totals","Back"},{"Back","New"}}},
     {41,{{"History","Recent results"},{"Done","="}}},
     {42,{{SOURCE_UNIT,"From unit"},{"Cancel","Swap"}}},
     {52,{{"Browse","Internal"},{"Cancel","Browse"}}},
@@ -150,7 +150,7 @@ bool device_journeys(char *summary,size_t capacity)
             if(j->id==76 && wifi!=WF_OFF && wifi!=WF_IDLE)
                 steps=wifi==WF_AP?transfer_on_hotspot:transfer_with_wifi;
         }
-        for(unsigned k=0;!miss && k<7 && steps[k].result;k++){
+        for(unsigned k=0;!miss && k<sizeof(j->steps)/sizeof(j->steps[0]) && steps[k].result;k++){
             const char *control=steps[k].control;
             if(control==SOURCE_UNIT)control=calculator_page_source_unit();
             if(control && (!*control || !step(control,true)))miss=steps[k].control;

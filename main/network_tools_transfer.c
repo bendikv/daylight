@@ -442,7 +442,7 @@ static void server_task(void *unused)
         ++host.ui.revision;
         portEXIT_CRITICAL(&guard);
         events_post(EVENT_NETWORK);
-        say(N_("Open the local address in a browser"));
+        say(host.ui.receive ? N_("Receive here") : N_("Send to phone"));
         while (live()) {
             vTaskDelay(pdMS_TO_TICKS(400));
             wf_read(&wifi);
@@ -519,6 +519,13 @@ bool transfer_phone_start(bool receive, const char *folder, uint32_t session)
 }
 #else
 static transfer_result_t sim;
+void transfer_simulate_result(const transfer_result_t *result)
+{
+    uint32_t next = sim.revision + 1;
+    sim = *result;
+    sim.revision = next;
+    events_post(EVENT_NETWORK);
+}
 bool transfer_start(bool receive, unsigned volume, uint32_t generation, const char *path)
 {
     (void)receive;

@@ -107,7 +107,7 @@ msgstr "ОТКРЫТО"
 
 # ---- main/ble_app.c ----
 
-#: main/ble_app.c main/browser.c main/browser_viewer.c main/file_tools.c main/files_app.c main/home_launcher.c main/network_tools.c main/organizer.c main/ui.c main/wifi_app.c
+#: main/ble_app.c main/browser.c main/browser_viewer.c main/file_tools.c main/files_app.c main/guest_app.c main/home_launcher.c main/network_tools.c main/organizer.c main/ui.c main/wifi_app.c
 msgid "Back"
 msgstr "Назад"
 
@@ -266,6 +266,18 @@ msgstr "слабый"
 #: main/ble_app.c
 msgid "  /  broadcast only"
 msgstr "  /  только вещает"
+
+#: main/ble_app.c main/wifi_app.c
+msgid "Connect"
+msgstr "Подключить"
+
+#: main/ble_app.c main/files_app.c
+msgid "Info"
+msgstr "Инфо"
+
+#: main/ble_app.c
+msgid "This device only broadcasts."
+msgstr "Это устройство только вещает."
 
 #: main/ble_app.c
 msgid "Scanning..."
@@ -438,10 +450,6 @@ msgstr "Ключи устройства хранятся на CoreS3."
 msgid "Read values with Wi-Fi connected"
 msgstr "Чтение данных при включённом Wi-Fi"
 
-#: main/ble_app.c main/wifi_app.c
-msgid "Connect"
-msgstr "Подключить"
-
 #: main/ble_app.c
 msgid "Phone link"
 msgstr "Телефон"
@@ -527,10 +535,6 @@ msgid "The code has six digits."
 msgstr "В коде шесть цифр."
 
 #: main/ble_app.c
-msgid "This device only broadcasts."
-msgstr "Это устройство только вещает."
-
-#: main/ble_app.c
 msgid "Turning Wi-Fi off"
 msgstr "Выключаю Wi-Fi"
 
@@ -552,7 +556,7 @@ msgstr "Не хватает памяти для Bluetooth"
 
 # ---- main/ble_service.c ----
 
-#: main/ble_service.c
+#: main/ble_service.c main/instruments_media.c main/programs.c
 msgid "Ready"
 msgstr "Готов"
 
@@ -1310,7 +1314,7 @@ msgstr "Закладок пока нет"
 msgid "No saved pages"
 msgstr "Сохранённых страниц нет"
 
-#: main/browser.c main/calculator_page.c main/files_app.c main/keyboard.c main/network_tools.c main/organizer.c main/ui.c main/wifi_app.c
+#: main/browser.c main/calculator_page.c main/files_app.c main/keyboard.c main/network_tools.c main/organizer.c main/programs.c main/ui.c main/wifi_app.c
 msgid "Done"
 msgstr "Готово"
 
@@ -1839,7 +1843,7 @@ msgstr "Проверить"
 msgid "Find"
 msgstr "Найти"
 
-#: main/file_tools.c main/files_app.c main/guest_app.c main/instruments_media.c main/organizer.c main/ui.c
+#: main/file_tools.c main/files_app.c main/guest_app.c main/instruments_media.c main/ui.c
 msgid "Next"
 msgstr "Далее"
 
@@ -1956,6 +1960,10 @@ msgid "No expected digest"
 msgstr "Нет ожидаемой суммы"
 
 #: main/file_tools.c
+msgid "File SHA-256"
+msgstr "SHA-256 файла"
+
+#: main/file_tools.c
 msgid "Verify again"
 msgstr "Проверить снова"
 
@@ -1975,15 +1983,15 @@ msgstr "Черновик не сохранён"
 msgid "Edit"
 msgstr "Править"
 
-#: main/file_tools.c main/instruments_image.c main/organizer.c
-msgid "Undo"
-msgstr "Вернуть"
-
 #: main/file_tools.c
 msgid "Save file"
 msgstr "Сохранить"
 
-#: main/file_tools.c main/files_app.c main/organizer.c
+#: main/file_tools.c main/instruments_image.c main/organizer.c
+msgid "Undo"
+msgstr "Вернуть"
+
+#: main/file_tools.c main/files_app.c
 msgid "Prev"
 msgstr "Пред."
 
@@ -2094,10 +2102,6 @@ msgid "Menu"
 msgstr "Меню"
 
 #: main/files_app.c
-msgid "Info"
-msgstr "Инфо"
-
-#: main/files_app.c
 msgid "Empty folder"
 msgstr "Пустая папка"
 
@@ -2149,13 +2153,13 @@ msgstr "Выберите, куда"
 msgid "Choose storage"
 msgstr "Выберите память"
 
-#: main/files_app.c main/home_launcher.c
-msgid "SD card"
-msgstr "Карта SD"
-
 #: main/files_app.c
 msgid "Device storage"
 msgstr "Память устройства"
+
+#: main/files_app.c main/home_launcher.c
+msgid "SD card"
+msgstr "Карта SD"
 
 #: main/files_app.c
 msgid "SD manager"
@@ -2177,7 +2181,7 @@ msgstr "Папка"
 msgid "Trash"
 msgstr "Корзина"
 
-#: main/files_app.c
+#: main/files_app.c main/organizer.c
 msgid "Clear filter"
 msgstr "Без фильтра"
 
@@ -2285,11 +2289,15 @@ msgstr "В Корзину?"
 msgid "Permanently delete?"
 msgstr "Удалить навсегда?"
 
+#: main/files_app.c
+msgid "Wait for Safe to remove before taking out the card."
+msgstr "Вынимайте карту после сообщения «Можно вынимать»."
+
 #: main/files_app.c main/organizer.c main/ui.c
 msgid "Delete"
 msgstr "Удалить"
 
-#: main/files_app.c main/library.c
+#: main/files_app.c main/library.c main/ui.c
 msgid "Files"
 msgstr "Файлы"
 
@@ -2480,12 +2488,16 @@ msgid "Unsigned app / No system permissions"
 msgstr "Без подписи / без прав системы"
 
 #: main/guest_app.c
-msgid "Pin to Home"
-msgstr "Закрепить на экране"
-
-#: main/guest_app.c
 msgid "Run once"
 msgstr "Запустить"
+
+#: main/guest_app.c
+msgid "Details"
+msgstr "Подробнее"
+
+#: main/guest_app.c
+msgid "Pin to Home"
+msgstr "Закрепить на экране"
 
 #: main/guest_app.c
 msgid "Close app"
@@ -2703,9 +2715,9 @@ msgstr "Задать будильник"
 msgid "In focus"
 msgstr "В фокусе"
 
-#: main/home_launcher.c
+#: main/home_launcher.c main/instruments_media.c main/programs.c
 msgid "Paused"
-msgstr "Пауза"
+msgstr "На паузе"
 
 #: main/home_launcher.c
 msgid "%d min"
@@ -2726,7 +2738,7 @@ msgstr[0] "%d запись"
 msgstr[1] "%d записи"
 msgstr[2] "%d записей"
 
-#: main/home_launcher.c
+#: main/home_launcher.c main/instruments_media.c
 msgid "Playing"
 msgstr "Играет"
 
@@ -3053,26 +3065,6 @@ msgid "Color"
 msgstr "Цвет"
 
 #: main/instruments_image.c
-msgid "Export BMP"
-msgstr "В файл BMP"
-
-#: main/instruments_image.c
-msgid "Fill"
-msgstr "Заливка"
-
-#: main/instruments_image.c
-msgid "Next file"
-msgstr "Следующий"
-
-#: main/instruments_image.c
-msgid "Rotate"
-msgstr "Поворот"
-
-#: main/instruments_image.c
-msgid "Zoom"
-msgstr "Масштаб"
-
-#: main/instruments_image.c
 msgctxt "paint"
 msgid "Undo"
 msgstr "Назад"
@@ -3082,8 +3074,28 @@ msgid "Redo"
 msgstr "Снова"
 
 #: main/instruments_image.c
+msgid "Fill"
+msgstr "Заливка"
+
+#: main/instruments_image.c
+msgid "Export BMP"
+msgstr "В файл BMP"
+
+#: main/instruments_image.c
 msgid "Draw or tap a color / draft saved locally"
 msgstr "Рисуйте или смените цвет"
+
+#: main/instruments_image.c
+msgid "Zoom"
+msgstr "Масштаб"
+
+#: main/instruments_image.c
+msgid "Rotate"
+msgstr "Поворот"
+
+#: main/instruments_image.c
+msgid "Next file"
+msgstr "Следующий"
 
 #: main/instruments_image.c
 msgid "Browse for a BMP or JPEG image"
@@ -3212,12 +3224,12 @@ msgid "Tap again on the next beat"
 msgstr "Нажмите ещё раз на следующую долю"
 
 #: main/instruments_media.c
-msgid "Meter"
-msgstr "Размер"
-
-#: main/instruments_media.c
 msgid "Tap tempo"
 msgstr "Темп"
+
+#: main/instruments_media.c
+msgid "Meter"
+msgstr "Размер"
 
 # ---- main/keyboard.c ----
 
@@ -3292,7 +3304,7 @@ msgstr "Проверка файлов"
 msgid "Book Reader"
 msgstr "Читалка"
 
-#: main/library.c main/organizer.c
+#: main/library.c main/organizer.c main/ui.c
 msgid "Tasks"
 msgstr "Задачи"
 
@@ -3795,6 +3807,22 @@ msgid "Your clock matches"
 msgstr "Время совпадает"
 
 #: main/network_tools.c
+msgid "%llu h %02u min"
+msgstr "%llu ч %02u мин"
+
+#: main/network_tools.c
+msgid "%u min %02u s"
+msgstr "%u мин %02u с"
+
+#: main/network_tools.c main/programs.c
+msgid "%u s"
+msgstr "%u с"
+
+#: main/network_tools.c
+msgid "RTT %lu ms"
+msgstr "RTT %lu мс"
+
+#: main/network_tools.c
 msgid "Compare"
 msgstr "Сверить"
 
@@ -3895,28 +3923,8 @@ msgid "%lu bytes / CRC %08lx"
 msgstr "%lu байт / CRC %08lx"
 
 #: main/network_tools.c
-msgid "Pairing code  %s"
-msgstr "Код связи  %s"
-
-#: main/network_tools.c
-msgid "%u s left / %s"
-msgstr "Осталось %u с / %s"
-
-#: main/network_tools.c
-msgid "receive one named file"
-msgstr "приём одного файла"
-
-#: main/network_tools.c
-msgid "send selected file"
-msgstr "отправка файла"
-
-#: main/network_tools.c
 msgid "Join %s"
 msgstr "Сеть %s"
-
-#: main/network_tools.c
-msgid "Wi-Fi key  %s"
-msgstr "Ключ Wi-Fi  %s"
 
 #: main/network_tools.c main/wifi_app.c
 msgid "Hide key"
@@ -3925,6 +3933,10 @@ msgstr "Скрыть ключ"
 #: main/network_tools.c
 msgid "Wi-Fi key"
 msgstr "Ключ Wi-Fi"
+
+#: main/network_tools.c
+msgid "Pairing code  %s"
+msgstr "Код связи  %s"
 
 #: main/network_tools.c
 msgid "End session"
@@ -3966,11 +3978,11 @@ msgstr "Запустить точку"
 msgid "Starting..."
 msgstr "Запуск..."
 
-#: main/network_tools.c
+#: main/network_tools.c main/network_tools_transfer.c
 msgid "Send to phone"
 msgstr "На телефон"
 
-#: main/network_tools.c
+#: main/network_tools.c main/network_tools_transfer.c
 msgid "Receive here"
 msgstr "Принять сюда"
 
@@ -4287,10 +4299,6 @@ msgstr "Память занята или вынута"
 #: main/network_tools_transfer.c
 msgid "Selected path unavailable"
 msgstr "Путь недоступен"
-
-#: main/network_tools_transfer.c
-msgid "Open the local address in a browser"
-msgstr "Откройте адрес в браузере"
 
 #: main/network_tools_transfer.c
 msgid "Session ended / code expired"
@@ -4610,8 +4618,8 @@ msgid "Add the first item to a kit."
 msgstr "Добавьте первую вещь в набор."
 
 #: main/organizer.c
-msgid "Change the filter in Options."
-msgstr "Смените фильтр в Действиях."
+msgid "Clear the filter to see all records."
+msgstr "Сбросьте фильтр, чтобы видеть все записи."
 
 #: main/organizer.c
 msgid "Completed tasks appear here."
@@ -4898,20 +4906,24 @@ msgid "Low %u KiB / frame %u ms"
 msgstr "Мин. %u КиБ / кадр %u мс"
 
 #: main/programs.c
+msgid "%u min %u s"
+msgstr "%u мин %u с"
+
+#: main/programs.c
 msgid "Collecting battery trend"
 msgstr "Собираю ход заряда"
 
 #: main/programs.c
-msgid "Level steady over %u s"
-msgstr "Заряд ровный за %u с"
+msgid "Level steady over %s"
+msgstr "Уровень стабилен за %s"
 
 #: main/programs.c
-msgid "%+d percentage points over %u s"
-msgstr "%+d проц. пункта за %u с"
+msgid "%+d percentage points over %s"
+msgstr "%+d п. п. за %s"
 
 #: main/programs.c
-msgid "%+d KiB over %u s / worst frame %u ms"
-msgstr "%+d КиБ за %u с / худший кадр %u мс"
+msgid "%+d KiB over %s / worst frame %u ms"
+msgstr "%+d КиБ за %s / макс. кадр %u мс"
 
 #: main/programs.c
 msgid "Memory history"
@@ -5038,6 +5050,10 @@ msgid "Save timer"
 msgstr "Сохранить"
 
 #: main/programs.c
+msgid "Counting down"
+msgstr "Идёт отсчёт"
+
+#: main/programs.c
 msgid "COUNTING DOWN"
 msgstr "ИДЁТ ОТСЧЁТ"
 
@@ -5057,7 +5073,7 @@ msgstr "ПАУЗА"
 msgid "Dismiss"
 msgstr "Закрыть"
 
-#: main/programs.c
+#: main/programs.c main/ui.c
 msgid "+1 min"
 msgstr "+1 мин"
 
@@ -5178,8 +5194,28 @@ msgstr "Драйвер карты недоступен"
 # ---- main/ui.c ----
 
 #: main/ui.c
+msgid "Every day"
+msgstr "Каждый день"
+
+#: main/ui.c
+msgid "Weekdays"
+msgstr "По будням"
+
+#: main/ui.c
+msgid "Weekends"
+msgstr "По выходным"
+
+#: main/ui.c
 msgid "LOCAL TIME"
 msgstr "МЕСТНОЕ ВРЕМЯ"
+
+#: main/ui.c
+msgid "Focus"
+msgstr "Фокус"
+
+#: main/ui.c
+msgid "Notes"
+msgstr "Заметки"
 
 #: main/ui.c
 msgid "SET THE CLOCK"
@@ -5220,10 +5256,6 @@ msgstr "25 мин"
 #: main/ui.c
 msgid "50 min"
 msgstr "50 мин"
-
-#: main/ui.c
-msgid "Notes"
-msgstr "Заметки"
 
 #: main/ui.c
 msgid "Latest"
@@ -5286,8 +5318,16 @@ msgid "MINUTES"
 msgstr "МИНУТЫ"
 
 #: main/ui.c
-msgid "Every day"
-msgstr "Каждый день"
+msgid "-1 h"
+msgstr "-1 ч"
+
+#: main/ui.c
+msgid "+1 h"
+msgstr "+1 ч"
+
+#: main/ui.c
+msgid "-1 min"
+msgstr "-1 мин"
 
 #: main/ui.c
 msgid "Save alarm"
@@ -5296,6 +5336,14 @@ msgstr "Сохранить"
 #: main/ui.c
 msgid "Save time"
 msgstr "Сохранить"
+
+#: main/ui.c
+msgid "Language"
+msgstr "Язык"
+
+#: main/ui.c
+msgid "Repeat alarm"
+msgstr "Повтор будильника"
 
 #: main/ui.c
 msgid "Alarm sound"
@@ -5567,10 +5615,6 @@ msgid "Personalization"
 msgstr "Персонализация"
 
 #: main/ui.c
-msgid "Language"
-msgstr "Язык"
-
-#: main/ui.c
 msgid "ON THE CLOCK CARD >"
 msgstr "НА КАРТОЧКЕ ЧАСОВ >"
 
@@ -5717,6 +5761,10 @@ msgid "Reset?"
 msgstr "Сброс?"
 
 #: main/ui.c
+msgid "%d of %d min elapsed"
+msgstr "Прошло %d из %d мин"
+
+#: main/ui.c
 msgid "Playing note"
 msgstr "Воспроизведение"
 
@@ -5743,14 +5791,6 @@ msgstr "Стоп + сохр."
 #: main/ui.c
 msgid "Tap Record to begin"
 msgstr "Нажмите Запись, чтобы начать"
-
-#: main/ui.c
-msgid "Weekdays"
-msgstr "По будням"
-
-#: main/ui.c
-msgid "Weekends"
-msgstr "По выходным"
 
 #: main/ui.c
 msgid "SET LOCAL CLOCK FIRST"
@@ -6203,6 +6243,14 @@ msgid "No named networks"
 msgstr "Сетей с именем нет"
 
 #: main/wifi_app.c
+msgid "Use 8-63 bytes or a 64-digit hex key."
+msgstr "Пароль 8-63 байта или ключ из 64 знаков HEX."
+
+#: main/wifi_app.c
+msgid "Use a passphrase of 8-63 bytes."
+msgstr "Введите пароль длиной 8-63 байта."
+
+#: main/wifi_app.c
 msgid "Hidden network"
 msgstr "Скрытая сеть"
 
@@ -6245,6 +6293,10 @@ msgstr "Войти раз"
 #: main/wifi_app.c
 msgid "Join + save"
 msgstr "Войти + сохр."
+
+#: main/wifi_app.c
+msgid "Enter the network name first."
+msgstr "Сначала введите имя сети."
 
 #: main/wifi_app.c
 msgid "Save rejoins this network after a restart."
@@ -6361,14 +6413,6 @@ msgstr "Bluetooth занят / повторите"
 #: main/wifi_app.c
 msgid "Turning Bluetooth off"
 msgstr "Выключаю Bluetooth"
-
-#: main/wifi_app.c
-msgid "Enter the network name first."
-msgstr "Сначала введите имя сети."
-
-#: main/wifi_app.c
-msgid "Enter an 8-63 character passphrase."
-msgstr "Пароль - от 8 до 63 знаков."
 
 #: main/wifi_app.c
 msgid "Check IP, mask, gateway and DNS."

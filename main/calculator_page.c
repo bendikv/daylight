@@ -90,11 +90,21 @@ static void restore_units(void)
     }
     convert();
 }
+static const lv_font_t *value_font(const char *text,int width)
+{
+    lv_point_t size;
+    lv_text_get_size(&size,text,KIT_BODY,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+    return size.x<=width?KIT_BODY:KIT_SMALL;
+}
 static void unit_card(int x,int width,size_t unit,int cmd)
 {
     lv_obj_t *card=key(calc.parent,x,115,width,69,calculator_unit_name(unit),cmd,false);
-    lv_obj_align(lv_obj_get_child(card,0),LV_ALIGN_BOTTOM_MID,0,-9);
-    lv_obj_t *name=kit_fitted(card,4,7,width-8,calculator_unit_fullname(unit),KIT_SMALL,KIT_PAPER);
+    lv_obj_t *symbol=lv_obj_get_child(card,0);
+    lv_obj_set_style_text_font(symbol,KIT_SMALL,0);
+    lv_obj_set_style_text_color(symbol,lv_color_hex(KIT_MUTED),0);
+    lv_obj_align(symbol,LV_ALIGN_BOTTOM_MID,0,-11);
+    const char *full=calculator_unit_fullname(unit);
+    lv_obj_t *name=kit_fitted(card,4,14,width-8,full,value_font(full,width-8),KIT_PAPER);
     lv_obj_set_style_text_align(name,LV_TEXT_ALIGN_CENTER,0);
 }
 static void converter(void)
@@ -106,8 +116,11 @@ static void converter(void)
     ft_text(calc.parent,164,47,145,tr("RESULT"),false);
     key(calc.parent,8,61,145,46,calc.amount,EDIT,true);
     lv_obj_t *card=ft_card(calc.parent,159,61,153,46);
-    lv_obj_t *value=ft_heading(card,6,9,140,calc.data->result);
-    lv_label_set_long_mode(value,LV_LABEL_LONG_MODE_DOTS);
+    /* Preserve every digit, also for a result in scientific notation. */
+    lv_obj_t *value=ft_text(card,3,0,147,calc.data->result,true);
+    lv_obj_set_style_text_font(value,value_font(calc.data->result,147),0);
+    lv_obj_set_style_text_align(value,LV_TEXT_ALIGN_CENTER,0);
+    lv_obj_center(value);
     unit_card(8,145,calc.from,FROM);
     unit_card(159,153,calc.to,TO);
 }
@@ -115,9 +128,10 @@ static void keypad(void)
 {
     const char *line=calc.error[0]?calc.error:calc.evaluated?calc.last_answer:calc.data->text;
     lv_obj_t *display=key(calc.parent,5,1,231,39,*line?line:"0",EDIT,false);
-    bool show_expression=calc.evaluated && !calc.error[0];
+    bool show_expression=calc.evaluated || calc.error[0];
     lv_obj_t *answer=lv_obj_get_child(display,0);
     lv_obj_align(answer,show_expression?LV_ALIGN_BOTTOM_MID:LV_ALIGN_CENTER,0,show_expression?-1:0);
+    if(calc.error[0])lv_obj_set_style_text_color(answer,lv_color_hex(KIT_YELLOW),0);
     lv_obj_t *expression=kit_fitted(display,6,1,219,show_expression?calc.data->text:"",KIT_SMALL,KIT_SKY);
     lv_obj_set_style_text_align(expression,LV_TEXT_ALIGN_CENTER,0);
     key(calc.parent,240,1,75,39,tr("History"),SHOW_HISTORY,false);

@@ -466,6 +466,9 @@ void app_main(void)
             }
             cat_rest(want == SCREEN_LIT ? 0 : want == SCREEN_DIM ? 1 : 2);
             ui_render(&model.view);
+#if DAYLIGHT_STAGE >= 4
+            uint64_t countdown_due = programs_next_countdown();
+#endif
             board_display_unlock();
             standby_show(want, model.view.brightness);
             bool desk_power = model.view.desk_standby && model.view.power.source == POWER_EXTERNAL;
@@ -478,6 +481,9 @@ void app_main(void)
                                                   model.view.clock_valid ? model.view.second : -1, finish);
             next_refresh = now + wait_ms;
             if (stats_due < next_refresh) next_refresh = stats_due;
+#if DAYLIGHT_STAGE >= 4
+            if (countdown_due && countdown_due < next_refresh) next_refresh = countdown_due;
+#endif
             display_refused = 0;
         } else {
             /* The display was busy: come back soon, the light may be waiting. */

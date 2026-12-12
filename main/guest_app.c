@@ -55,6 +55,7 @@ static bool run_check(char *,size_t);
 static bool install_example(char *,size_t);
 static portMUX_TYPE lock=portMUX_INITIALIZER_UNLOCKED;
 static unsigned session, painted;
+static bool package_details, view_changed;
 static selection_t search_results[PAGE_SIZE],pending_selection,last_run;
 static char last_run_title[sizeof(((package_t *)0)->title)];
 static lv_obj_t *content,*guest_number;
@@ -365,12 +366,19 @@ static void post(op_t op,unsigned index,unsigned page)
     job_t j={.op=op,.page=page,.index=index,.session=session};
     if(jobs) xQueueSend(jobs,&j,0);
 }
+static void show_details(bool show)
+{
+    package_details=show;
+    view_changed=true;
+    if(refresh)lv_timer_ready(refresh);
+}
 static void hit(lv_event_t *e)
 {
     unsigned k=(uintptr_t)lv_event_get_user_data(e);
     if(k<PAGE_SIZE) post(REVIEW,k,0);
     else if(k==10) post(RUN,0,0);
     else if(k==11) post(PRESS,0,0);
+    else if(k==14 || k==15)show_details(k==14);
     else if(k==12){
         job_t j={.op=DISCOVER,.session=session};
         portENTER_CRITICAL(&lock);j.target=last_run;portEXIT_CRITICAL(&lock);
@@ -406,7 +414,8 @@ static void draw(lv_timer_t *timer)
     portENTER_CRITICAL(&lock);
     unsigned revision=ui_state.revision;
     portEXIT_CRITICAL(&lock);
-    if(revision==painted)return;
+    if(revision==painted && !view_changed)return;
+    view_changed=false;
     state_t snapshot;
     portENTER_CRITICAL(&lock);snapshot=ui_state;portEXIT_CRITICAL(&lock);
     painted=snapshot.revision;
@@ -418,7 +427,18 @@ static void draw(lv_timer_t *timer)
         return;
     }
     guest_number=NULL;lv_obj_clean(content);lv_obj_scroll_to_y(content,0,LV_ANIM_OFF);
-    if(snapshot.review){
+    if(!snapshot.review)package_details=false;
+    if(snapshot.review && package_details){
+        lv_obj_t *card=panel(4,138);
+        label(card,12,8,281,entry->title,&day_pixel_body);
+        label(card,12,36,281,entry->id,&day_pixel_small);
+        label(card,12,64,281,"SHA-256",&day_pixel_body);
+        char half[33];
+        snprintf(half,sizeof(half),"%.32s",entry->hash);
+        label(card,12,94,281,half,&day_pixel_small);
+        label(card,12,113,281,entry->hash+32,&day_pixel_small);
+        button(7,152,306,tr("Back"),15,false);
+    }else if(snapshot.review){
         lv_obj_t *card=panel(4,92);
         lv_point_t extent;
         lv_text_get_size(&extent,entry->title,&day_pixel_body,0,0,LV_COORD_MAX,LV_TEXT_FLAG_NONE);
@@ -430,11 +450,15 @@ static void draw(lv_timer_t *timer)
         label(card,12,51,281,tr("Unsigned app / No system permissions"),&day_pixel_small);
         char fingerprint[40];snprintf(fingerprint,sizeof(fingerprint),"SHA-256   %.16s...",entry->hash);
         label(card,12,70,281,fingerprint,&day_pixel_small);
+        button(7,102,306,tr("Run once"),10,true);
 #if DAYLIGHT_STAGE >= 4
-        button(7,102,306,tr("Pin to Home"),13,false);
-#endif
+        button(7,152,76,tr("Cancel"),20+snapshot.page,false);
+        button(88,152,94,tr("Details"),14,false);
+        button(187,152,126,tr("Pin to Home"),13,false);
+#else
         button(7,152,148,tr("Cancel"),20+snapshot.page,false);
-        button(161,152,152,tr("Run once"),10,true);
+        button(161,152,152,tr("Details"),14,false);
+#endif
     }else if(snapshot.running){
         lv_obj_t *card=panel(4,120);
         label(card,12,9,281,entry->title,&day_pixel_body);
@@ -470,6 +494,7 @@ static void draw(lv_timer_t *timer)
 bool guest_app_back(void)
 {
     if(!content)return false;
+    if(package_details){show_details(false);return true;}
     portENTER_CRITICAL(&lock);
     bool in_app=ui_state.running || ui_state.review;
     unsigned page=ui_state.page;
@@ -479,6 +504,7 @@ bool guest_app_back(void)
 }
 void guest_app_open(lv_obj_t *parent)
 {
+    package_details=view_changed=false;
     content=parent;lv_obj_add_flag(content,LV_OBJ_FLAG_SCROLLABLE);lv_obj_set_scroll_dir(content,LV_DIR_VER);
     if(!init()) {label(content,9,24,300,tr("App service unavailable"),&day_pixel_body);return;}
     portENTER_CRITICAL(&lock);session++; portEXIT_CRITICAL(&lock);
