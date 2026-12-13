@@ -165,6 +165,9 @@ class ScreenTest(unittest.TestCase):
         return code, port.command, out.getvalue()
 
     def test_screen_dump_is_unpacked_and_checked(self):
+        native = [(255, RED), (105, BLUE)] * 360
+        self.assertEqual(ctl.screen(Port(screen_transfer(360, 360, native))),
+                         (360, 360, (bytes([255, 0, 0])*255 + bytes([0, 0, 255])*105)*360))
         self.assertEqual(ctl.screen(Port(b"boot log\n" + screen_transfer(4, 2, TINY))), (4, 2, TINY_RGB))
         for broken in (screen_transfer(4, 2, TINY, crc=1),            # damaged on the way
                        screen_transfer(4, 2, TINY, cut=True) + b"DL ERR display busy\n",

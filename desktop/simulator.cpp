@@ -13,6 +13,7 @@ extern "C" {
 #include "touch_input.h"
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "../boards/emodot/round.h"
+#include "../boards/emodot/arcade.h"
 #endif
 #include "ui.h"
 #include "wifi_service.h"
@@ -62,6 +63,14 @@ extern "C" {
 
 namespace {
 constexpr int width = 320, height = 240, scale = 2;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+constexpr int panel_width = FACE, panel_height = FACE;
+constexpr auto window_title = "Daylight · EMO-Dot";
+int round_owner = OUTSIDE;
+#else
+constexpr int panel_width = width, panel_height = height;
+constexpr auto window_title = "Daylight · CoreS3";
+#endif
 alignas(8) std::array<uint16_t, width * 30> draw_buffer{};
 std::array<uint16_t, width * height> pixels{};
 model_t model{};
@@ -94,6 +103,13 @@ void read_pointer(lv_indev_t *, lv_indev_data_t *data)
     static bool wait_for_lift = false;
     data->point = display_point;
     data->state = LV_INDEV_STATE_RELEASED;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (round_owner == CONTROLS) {
+        ui_touch_note_contacts(nullptr, pressed ? 1 : 0);
+        ui_touch_note_bezel(pressed, pressed ? BEZEL_NONE : BEZEL_CONTROLS);
+        return;
+    }
+#endif
     if (invalid_pan_reports) {
         unsigned zoom = 0;
         if (browser_viewer_report(&zoom, nullptr, nullptr, nullptr, nullptr) && zoom == 800) {
@@ -358,28 +374,51 @@ void write_png(const std::filesystem::path &path, const uint16_t *frame, int w, 
 }
 
 #ifdef CONFIG_DAYLIGHT_EMODOT
-void save_round_preview(const std::filesystem::path &path)
+bool on_glass(int x, int y)
+{
+    if (x < 0 || x >= FACE || y < 0 || y >= FACE) return false;
+    const int dx = 2*x - (FACE-1), dy = 2*y - (FACE-1);
+    return dx*dx + dy*dy <= FACE*FACE;
+}
+
+// SDL and PNGs share the same mask, physical frame and filtering. The
+// four native games already fill the glass and bypass page resampling.
+const uint16_t *panel_pixels()
 {
     static_assert(width == PAGE_W && height == PAGE_H);
-    const auto wallpaper = ui_round_wallpaper();
-    std::vector<uint16_t> face(FACE * FACE, 0);
+    static std::array<uint16_t, FACE * FACE> face{};
+    const auto *game = arcade_round_frame();
+    const auto wallpaper = game ? round_wallpaper_t{} : ui_round_wallpaper();
     for (int y = 0; y < FACE; ++y) {
-        int dy = 2 * y - (FACE - 1);
         for (int x = 0; x < FACE; ++x) {
-            int dx = 2 * x - (FACE - 1);
-            if (dx * dx + dy * dy > FACE * FACE) continue;
-            bool page = x >= VIEW_X && x < VIEW_X + VIEW_W && y >= VIEW_Y && y < VIEW_Y + VIEW_H;
-            face[y * FACE + x] = page ? round_pixel(pixels.data(), x - VIEW_X, y - VIEW_Y)
-                                      : round_frame(x, y, OUTSIDE, &wallpaper);
+            if (!on_glass(x,y)) continue;
+            const int i = y*FACE + x;
+            if (game) face[i] = game[i];
+            else if (x >= VIEW_X && x < VIEW_X + VIEW_W && y >= VIEW_Y && y < VIEW_Y + VIEW_H)
+                face[i] = round_pixel(pixels.data(), x - VIEW_X, y - VIEW_Y);
+            else face[i] = round_frame(x, y, round_owner, &wallpaper);
         }
     }
-    write_png(path, face.data(), FACE, FACE);
+    return face.data();
 }
+
+void save_round_preview(const std::filesystem::path &path)
+{
+    write_png(path, panel_pixels(), FACE, FACE);
+}
+#else
+const uint16_t *panel_pixels() { return pixels.data(); }
 #endif
 
 void save_png(const std::filesystem::path &path)
 {
     lv_refr_now(nullptr);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (arcade_round_frame()) {
+        save_round_preview(path);
+        return;
+    }
+#endif
     write_png(path, pixels.data(), width, height);
     const auto name = path.filename().string();
     audit(name);
@@ -396,6 +435,46 @@ void touch(int x, int y, bool down)
     pressed = down;
     lv_indev_read(pointer);
 }
+
+#ifdef CONFIG_DAYLIGHT_EMODOT
+// Keep the initial owner throughout a drag. A press in the corner outside
+// the round glass never turns into a tap by moving onto it.
+void round_touch(int x, int y, bool down)
+{
+    static int start_x, start_y;
+    static bool native;
+    if (!pressed) {
+        if (!down || !on_glass(x,y)) return;
+        start_x = x; start_y = y;
+        native = arcade_round_frame() != nullptr;
+        round_owner = native ? PAGE : round_hit(x,y);
+        if (round_owner == OUTSIDE) return;
+        if (round_owner >= BACK) dirty = true;
+    }
+    const int dx = x-start_x, dy = y-start_y;
+    if (round_owner >= BACK && (round_hit(x,y) != round_owner || dx*dx+dy*dy > 20*20)) {
+        round_owner = OUTSIDE;
+        dirty = true;
+    }
+    if (round_owner == PAGE) {
+        if (native) {
+            x = std::clamp(x,0,FACE-1);
+            y = std::clamp(y,0,FACE-1);
+            touch((x*319+179)/359, (y*239+179)/359, down);
+        } else {
+            touch(page_coordinate(x-VIEW_X,PAGE_W), page_coordinate(y-VIEW_Y,PAGE_H), down);
+        }
+    } else {
+        // Reuse the normal bezel path for holds, repeats and slide-away cancellation.
+        int zone = round_owner >= BACK && round_owner <= SWITCH ? 53 + 106*(round_owner-BACK) : -1;
+        touch(zone, 264, down);
+    }
+    if (!down) {
+        if (round_owner >= BACK) dirty = true;
+        round_owner = OUTSIDE;
+    }
+}
+#endif
 
 void tap_label(const char *name);
 void expect_pixel(int x, int y, uint32_t rgb, const char *what);
@@ -3076,6 +3155,10 @@ void scenic_home_again()
     ui_check_launch(1);
     while (home_launcher_page()) drag(60, 260, 120);
 }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "arcade_checks.inc"
+#endif
+
 void test_scenic_home(const std::filesystem::path &directory)
 {
     ui_check_launch(2);
@@ -3212,7 +3295,7 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect(cat_field("doing")=="woken", "Tap Nap again to wake the cat");
     cat_until_idle(directory,"awake",0);
     drag(280,60,213);
-    expect(home_launcher_page()==1,"Swipe over the cat controls to get to apps");
+    expect(home_launcher_page()==1,"Swipe over the cat controls to get to games");
     drag(60,260,213);
     expect(home_launcher_page()==0 && cat_field("doing")!="sleep","A swipe over Nap did not put the cat to sleep");
     ui_check_launch(2);
@@ -3265,7 +3348,16 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect(ui_round_wallpaper().cells && ui_round_wallpaper().shift == 0, "Cancel restores the landscape");
 #endif
     drag(260, 60, 120);
-    expect(home_launcher_page() == 1, "A stroke to the left reaches the first shelf");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    constexpr int first_shelf = 2;
+    expect(home_launcher_page() == 1, "A stroke to the left opens Games");
+    test_arcade(directory);
+    expect(home_launcher_page() == 1, "Games returns to its Home page");
+    drag(260, 60, 120);
+#else
+    constexpr int first_shelf = 1;
+#endif
+    expect(home_launcher_page() == first_shelf, "A stroke to the left reaches the first app shelf");
     expect_text("Search apps");
     expect_text("Focus Timer");
     expect_text("Settings");
@@ -3279,30 +3371,29 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect_text("Calculator");
     ui_check_launch(1);
     expect(home_launcher_page() == 0, "Home is its first page again");
-    drag(260, 60, 120);
+    for (int i = 0; i < first_shelf; ++i) drag(260, 60, 120);
     tap(160, 211);
     for (int wait = 0; wait < 20 && !has_text(lv_screen_active(), "App Finder"); ++wait) step(40);
     expect_text("App Finder");
     ui_check_launch(1);
-    drag(260, 60, 120);
-    drag(260, 60, 120);
-    expect(home_launcher_page() == 2, "The second shelf");
+    for (int i = 0; i <= first_shelf; ++i) drag(260, 60, 120);
+    expect(home_launcher_page() == first_shelf + 1, "The second shelf");
     expect_text("Stopwatch");
     save_png(directory / "scenic-shelf-2.png");
     drag(260, 60, 120);
     drag(260, 60, 120);
-    expect(home_launcher_page() == 4, "The last shelf");
+    expect(home_launcher_page() == first_shelf + 3, "The last shelf");
     expect_text("Resource Monitor");
     save_png(directory / "scenic-shelf-4.png");
     drag(260, 60, 120);
-    expect(home_launcher_page() == 4, "Nothing lies after the last shelf");
+    expect(home_launcher_page() == first_shelf + 3, "Nothing lies after the last shelf");
     move_finger(250, 120, 2);
     for (int n = 1; n <= 6; ++n) move_finger(250 - n * 20, 120);
     save_png(directory / "scenic-swipe-end.png");
     lift_finger(130, 120);
     for (int n = 0; n < 30; ++n) step(20);
     drag(60, 260, 120);
-    expect(home_launcher_page() == 3, "And back");
+    expect(home_launcher_page() == first_shelf + 2, "And back");
     // Half way between two pages both are on screen, and the icons at the top stay where they are.
     move_finger(250, 120, 2);
     for (int n = 1; n <= 4; ++n) move_finger(250 - n * 20, 120);
@@ -3310,7 +3401,7 @@ void test_scenic_home(const std::filesystem::path &directory)
     for (int n = 3; n >= 0; --n) move_finger(250 - n * 20, 120);
     lift_finger(250, 120);
     for (int n = 0; n < 30; ++n) step(20);
-    expect(home_launcher_page() == 3, "A stroke taken back leaves the page");
+    expect(home_launcher_page() == first_shelf + 2, "A stroke taken back leaves the page");
     while (home_launcher_page()) drag(60, 260, 120);
 
     // The cat is smaller than a fingertip: a tap a little beside it or over its head is still the cat's,
@@ -3424,6 +3515,24 @@ void test_scenic_home(const std::filesystem::path &directory)
     tap(160, 157);
     expect(home_launcher_style() == HOME_CARDS && !home_launcher_scenic(), "Cards chosen");
     expect_text("Daylight");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    drag(260, 60, 120);
+    expect(home_launcher_page()==1,"Cards also opens Games on the first swipe");
+    lv_refr_now(nullptr);
+    save_round_preview(directory/"game-cards.png");
+    tap(34,100);
+    expect(arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_PAUSE,"Cards reopens Bubble Pop");
+    round_touch(120,316,true); step(60); round_touch(120,316,false); step(80);
+    expect(home_launcher_page()==1 && arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_OFF,"Back to Games on Cards");
+    drag(260,60,120);
+    expect(home_launcher_page()==2,"Original second Cards page follows Games");
+    hold_finger(160,120,800);
+    expect(home_launcher_editing() && home_launcher_page()==1,"Edit the saved second page");
+    expect(home_launcher_back() && home_launcher_page()==2,"Cancel restores the visual position");
+    drag(60,260,120);
+    drag(60,260,120);
+    expect(home_launcher_page()==0,"Back on Cards Home");
+#endif
     drag(60, 260, 100); // round to the cards' last page
     expect_text("Edit Home");
     expect_text("Home style");
@@ -3808,13 +3917,18 @@ void screenshots(const std::filesystem::path &directory)
 void interact()
 {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
-    auto *window = SDL_CreateWindow("Daylight · CoreS3", SDL_WINDOWPOS_CENTERED,
-                                    SDL_WINDOWPOS_CENTERED, width * scale, height * scale, 0);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    auto panel_touch = round_touch;
+#else
+    auto panel_touch = touch;
+#endif
+    auto *window = SDL_CreateWindow(window_title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                    panel_width * scale, panel_height * scale, 0);
     if (!window) throw std::runtime_error(SDL_GetError());
     auto *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
     if (!renderer) throw std::runtime_error(SDL_GetError());
     auto *texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB565,
-                                      SDL_TEXTUREACCESS_STREAMING, width, height);
+                                      SDL_TEXTUREACCESS_STREAMING, panel_width, panel_height);
     if (!texture) throw std::runtime_error(SDL_GetError());
     std::time_t time = std::time(nullptr);
     const std::tm *local = std::localtime(&time);
@@ -3831,9 +3945,9 @@ void interact()
                 ui_system_button();
             } else if ((event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) &&
                        event.button.button == SDL_BUTTON_LEFT) {
-                touch(event.button.x / scale, event.button.y / scale, event.type == SDL_MOUSEBUTTONDOWN);
+                panel_touch(event.button.x / scale, event.button.y / scale, event.type == SDL_MOUSEBUTTONDOWN);
             } else if (event.type == SDL_MOUSEMOTION && pressed) {
-                touch(event.motion.x / scale, event.motion.y / scale, true);
+                panel_touch(event.motion.x / scale, event.motion.y / scale, true);
             } else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_EXPOSED) {
                 dirty = true;
             }
@@ -3843,7 +3957,7 @@ void interact()
         then += elapsed;
         step(static_cast<uint32_t>(elapsed.count()));
         if (dirty) {
-            SDL_UpdateTexture(texture, nullptr, pixels.data(), width * sizeof(uint16_t));
+            SDL_UpdateTexture(texture, nullptr, panel_pixels(), panel_width * sizeof(uint16_t));
             SDL_RenderCopy(renderer, texture, nullptr, nullptr);
             SDL_RenderPresent(renderer);
             dirty = false;

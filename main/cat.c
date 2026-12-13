@@ -1548,6 +1548,13 @@ static void settle(void)
     cat.pose = CAT_SIT_A;
 }
 #ifdef CONFIG_DAYLIGHT_EMODOT
+void cat_arcade_reward(void)
+{
+    if (!cat.on || !cat.needs_on) return;
+    given(NEED_PLAY);
+    if (cat.wants == NEED_PLAY) cat.wants = -1;
+}
+
 void cat_care(cat_action_t action)
 {
     static const act_t games[] = {A_BUTTERFLY, A_STAR, A_KNEAD, A_BOX, A_LEAF, A_YARN};

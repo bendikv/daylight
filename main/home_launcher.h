@@ -15,7 +15,7 @@ bool home_launcher_classic(void);
    page the shell draws over the whole screen, then shelves of apps. Cards:
    the clock card, pages of tiles the owner arranges, a page of controls. A
    finger held on a scenic page, or Home style on the cards' last page, opens
-   the choice. */
+   the choice. EMO-Dot inserts Games after the first page of either style. */
 enum { HOME_SCENIC, HOME_CARDS };
 int home_launcher_style(void);
 /* The page showing, counted from 0. */

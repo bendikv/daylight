@@ -3,6 +3,7 @@
 #include "emodot.h"
 #include "echo_panel.h"
 #include "round.h"
+#include "arcade.h"
 #include "ui.h"
 #include "crashlog.h"
 #include "core_touch.h"
@@ -101,8 +102,30 @@ static void refresh_rim(void)
         paint(VIEW_X + VIEW_W, VIEW_Y, VIEW_X, SCENERY_H - VIEW_Y, false, OUTSIDE);
 }
 
+// A fidget spans the glass, including the areas normally used by the rim.
+// Reuse the existing DMA staging buffer, with no additional display driver.
+static esp_err_t paint_game(const uint16_t *frame)
+{
+    for (int y=0; y<FACE; y+=ROWS) {
+        int lines=FACE-y < ROWS ? FACE-y : ROWS;
+        for (int i=0; i<lines*FACE; ++i) dma[i]=__builtin_bswap16(frame[y*FACE+i]);
+        ESP_RETURN_ON_ERROR(echo_panel_draw(0,y,FACE,lines,dma),tag,"game");
+    }
+    return ESP_OK;
+}
+
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *data)
 {
+    static bool native;
+    const uint16_t *frame=arcade_round_frame();
+    if (frame) {
+        if (lv_display_flush_is_last(display)) {
+            paint_game(frame);
+            native=true;
+        }
+        lv_display_flush_ready(display);
+        return;
+    }
     int w = lv_area_get_width(area);
     uint32_t stride = lv_draw_buf_width_to_stride(w, LV_COLOR_FORMAT_RGB565);
     for (int y = area->y1; y <= area->y2; ++y, data += stride)
@@ -110,14 +133,25 @@ static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *data)
     int x = area->x1*9/10, y = area->y1*9/10;
     int right = ((area->x2+1)*9+9)/10, bottom = ((area->y2+1)*9+9)/10;
     paint(VIEW_X+x, VIEW_Y+y, right-x, bottom-y, true, OUTSIDE);
-    if (lv_display_flush_is_last(display)) refresh_rim();
+    if (lv_display_flush_is_last(display)) {
+        if (native) {
+            // Restore the shell in a single transition, even if the previous
+            // and current rim have the same (plain) palette.
+            native=false;
+            wallpaper=ui_round_wallpaper();
+            paint(0,0,FACE,VIEW_Y,false,highlight_key);
+            paint(0,VIEW_Y,VIEW_X,VIEW_H,false,OUTSIDE);
+            paint(VIEW_X+VIEW_W,VIEW_Y,VIEW_X,VIEW_H,false,OUTSIDE);
+            paint(0,VIEW_Y+VIEW_H,FACE,FACE-VIEW_Y-VIEW_H,false,highlight_key);
+        } else refresh_rim();
+    }
     lv_display_flush_ready(display);
 }
 
 static struct {
     lv_point_t last;
     int owner, x, y;
-    bool held;
+    bool held, native;
     bezel_t key;
     const lv_point_t *injected;
     unsigned count;
@@ -149,6 +183,7 @@ static void read_touch(lv_indev_t *pointer, lv_indev_data_t *data)
     int state = echo_panel_touch(&x, &y);
     if (state == PANEL_BAD) {
         if (input.owner == PAGE) {
+            arcade_cancel();
             ui_cancel_touch();
             lv_indev_wait_release(pointer);
         }
@@ -164,7 +199,8 @@ static void read_touch(lv_indev_t *pointer, lv_indev_data_t *data)
     if (!down && !input.held) return;
     if (down && !input.held) {
         input.held = true;
-        input.owner = round_hit(x, y);
+        input.native = arcade_round_frame()!=NULL;
+        input.owner = input.native ? PAGE : round_hit(x, y);
         input.x = x;
         input.y = y;
         if (input.owner >= BACK && input.owner <= SWITCH)
@@ -173,7 +209,8 @@ static void read_touch(lv_indev_t *pointer, lv_indev_data_t *data)
     }
     if (input.owner == PAGE && down) {
         // Keep drags attached to the page even across the lower navigation arc.
-        data->point = input.last = (lv_point_t){
+        data->point = input.last = input.native ?
+            (lv_point_t){(x*319+179)/359,(y*239+179)/359} : (lv_point_t){
             page_coordinate(x - VIEW_X, PAGE_W), page_coordinate(y - VIEW_Y, PAGE_H)};
         data->state = LV_INDEV_STATE_PRESSED;
     } else if (input.owner >= BACK) {

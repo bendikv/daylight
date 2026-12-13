@@ -184,7 +184,7 @@ def export(port, name, dest):
 
 
 def screen(port):
-    """Return the 320x240 RGB888 pixels the device is showing."""
+    """Return the dimensions and RGB888 pixels the device is showing."""
     replies = request(port, "screen")
     match = re.fullmatch(r"SCREEN ([0-9]{1,4}) ([0-9]{1,4}) rle565", next(replies))
     if not match:
@@ -325,7 +325,7 @@ def main(argv=None):
     shot = actions.add_parser("screenshot", help="Save what the display shows as a PNG, and optionally compare it")
     shot.add_argument("destination", type=Path, help="Output PNG path")
     shot.add_argument("--open", type=int, metavar="ID", help="Open this app first")
-    shot.add_argument("--expect", type=Path, metavar="PNG", help="A 320x240 PNG, such as a simulator screenshot, to compare with")
+    shot.add_argument("--expect", type=Path, metavar="PNG", help="A matching-size PNG, such as a simulator screenshot, to compare with")
     shot.add_argument("--ignore", type=area_arg, action="append", default=[], metavar="X,Y,W,H",
                       help="An area left out of the comparison, such as the clock; repeatable")
     many = actions.add_parser("screens", help="Open each app that has an app-NNN.png in a folder and compare the display with it")

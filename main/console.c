@@ -193,6 +193,7 @@ static void interpret(const char *line)
     if ((!strncmp(line, "check ", 6) || !strncmp(line, "perf", 4)) && !lock_locked() && board_display_lock(2000)) {
         cards = home_launcher_style() == HOME_SCENIC;
 #ifdef CONFIG_DAYLIGHT_EMODOT
+        if (!strcmp(line, "check home")) cards = true;
         // Measure the extended wallpaper and curved margins on the actual Home.
         if (!strcmp(line, "perf swipe")) cards = false;
 #endif

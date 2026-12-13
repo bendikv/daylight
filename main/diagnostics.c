@@ -1,6 +1,9 @@
 #include "diagnostics.h"
 #include "home_launcher.h"
 #include "board.h"
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "arcade.h"
+#endif
 #include "os_stage.h"
 #include "ui.h"
 #include "driver/usb_serial_jtag.h"
@@ -55,29 +58,47 @@ void diagnostics_init(void)
 /* Runs of equal pixels as count, low byte, high byte: a pixel UI is mostly runs. */
 static void send_screen(void)
 {
-    uint16_t *pixels = heap_caps_malloc(WIDE * TALL * 2, MALLOC_CAP_SPIRAM);
-    if (!pixels) { puts("DL ERR no memory for the screen"); return; }
-    if (!board_display_lock(3000)) { free(pixels); puts("DL ERR display busy"); return; }
-    memset(pixels, 0, WIDE * TALL * 2);
-    diag.shadow = pixels;
-    lv_obj_invalidate(lv_screen_active());
-    lv_obj_invalidate(lv_layer_top());
-    lv_refr_now(NULL);
-    diag.shadow = NULL;
+    if (!board_display_lock(3000)) { puts("DL ERR display busy"); return; }
+    int w = WIDE, h = TALL;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    const uint16_t *native = arcade_round_frame();
+    if (native) w = h = 360;
+#endif
+    uint16_t *pixels = heap_caps_calloc(w * h, sizeof(*pixels), MALLOC_CAP_SPIRAM);
+    if (!pixels) { board_display_unlock(); puts("DL ERR no memory for the screen"); return; }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    // Native play bypasses the LVGL strips. Match the glass mask in the simulator.
+    if (native) {
+        for (int y = 0; y < h; ++y) {
+            int dy = 2*y - (h-1);
+            for (int x = 0; x < w; ++x) {
+                int dx = 2*x - (w-1);
+                if (dx*dx + dy*dy <= w*w) pixels[y*w+x] = native[y*w+x];
+            }
+        }
+    } else
+#endif
+    {
+        diag.shadow = pixels;
+        lv_obj_invalidate(lv_screen_active());
+        lv_obj_invalidate(lv_layer_top());
+        lv_refr_now(NULL);
+        diag.shadow = NULL;
+    }
     board_display_unlock();
-    printf("DL SCREEN %d %d rle565\n", WIDE, TALL);
+    printf("DL SCREEN %d %d rle565\n", w, h);
     uint8_t raw[384], encoded[520];
     size_t used = 0, total = 0, out;
     uint32_t crc = 0;
     bool failed = false;
-    for (int i = 0; i < WIDE * TALL && !failed; ) {
+    for (int i = 0; i < w * h && !failed; ) {
         int run = 1;
-        while (run < 255 && i + run < WIDE * TALL && pixels[i + run] == pixels[i]) ++run;
+        while (run < 255 && i + run < w * h && pixels[i + run] == pixels[i]) ++run;
         raw[used++] = (uint8_t)run;
         raw[used++] = (uint8_t)pixels[i];
         raw[used++] = (uint8_t)(pixels[i] >> 8);
         i += run;
-        if (used == sizeof(raw) || i == WIDE * TALL) {
+        if (used == sizeof(raw) || i == w * h) {
             if (!usb_serial_jtag_is_connected() || mbedtls_base64_encode(encoded, sizeof(encoded), &out, raw, used)) failed = true;
             else printf("DL DATA %.*s\n", (int)out, encoded);
             crc = esp_rom_crc32_le(crc, raw, used);

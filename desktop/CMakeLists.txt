@@ -43,7 +43,11 @@ target_link_libraries(daylight-sim PRIVATE lvgl::lvgl SDL2::SDL2 PNG::PNG PkgCon
 
 option(DAYLIGHT_EMODOT "Exercise EMO-Dot controls and render round previews" OFF)
 if(DAYLIGHT_EMODOT)
-    target_sources(daylight-sim PRIVATE ../boards/emodot/round.c)
+    target_sources(daylight-sim PRIVATE ../boards/emodot/round.c
+        ../boards/emodot/arcade.c ../boards/emodot/arcade_draw.c
+        ../boards/emodot/arcade_bubbles.c ../boards/emodot/arcade_face.c
+        ../boards/emodot/arcade_bounce.c ../boards/emodot/arcade_magnet.c
+        ../boards/emodot/arcade_cats.c ../boards/emodot/arcade_logic.c ../boards/emodot/arcade_smart.c)
     target_include_directories(daylight-sim PRIVATE ../boards/emodot)
     target_compile_definitions(daylight-sim PRIVATE CONFIG_DAYLIGHT_EMODOT=1)
 endif()

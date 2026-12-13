@@ -30,6 +30,7 @@
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "round.h"
 #include "cat_dock_icons.h"
+#include "arcade.h"
 #endif
 #include "programs.h"
 #include "voice_shortcut_app.h"
@@ -46,7 +47,11 @@ static const lv_font_t *const body_font = &day_pixel_body;
 static const lv_font_t *const title_font = &day_pixel_title;
 static const lv_font_t *const value_font = &day_pixel_clock;
 
-typedef enum { HOME, FOCUS, NOTES, CLOCK, ALARM, SETTINGS, LIBRARY, PROGRAM } page_t;
+typedef enum { HOME, FOCUS, NOTES, CLOCK, ALARM, SETTINGS, LIBRARY, PROGRAM
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    , ARCADE
+#endif
+} page_t;
 typedef enum {
     ART_HORIZON, ART_TIMER, ART_WAVE, ART_LOGO, ART_BELL, ART_GLINT, ART_CHEVRON
 } art_t;
@@ -86,6 +91,9 @@ static struct {
     uint8_t recent[4];
 
     unsigned active_id, mounted_id;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    int game;
+#endif
     const app_host_t *mounted;
     /* The mounted app's page, and the app left for Home that is kept out of sight. */
     lv_obj_t *content;
@@ -409,6 +417,9 @@ static void activate(int id)
             if(ui.controls) { close_controls(); return; }
 #if DAYLIGHT_STAGE >= 4
             if(ui.page == HOME && home_launcher_back()) return;
+#endif
+#ifdef CONFIG_DAYLIGHT_EMODOT
+            if(ui.page == ARCADE && arcade_back()) return;
 #endif
             if(ui.page == HOME && side_button) { open_controls(); return; }
             if(ui.page == PROGRAM && back_in_program()) return;
@@ -957,6 +968,16 @@ void ui_pin_sd_app(const char *id, const char *title, const char *hash)
 
 static void open_home_tile(uint8_t id)
 {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (id>=ARCADE_FIRST && id<ARCADE_FIRST+ARCADE_COUNT) {
+        ui.game=id-ARCADE_FIRST;
+        ui.from_finder=false;
+        ui.page=ARCADE;
+        ui.app_origin=HOME;
+        paint_page();
+        return;
+    }
+#endif
     if (id==0) ui_system_controls();
     else if (id==1) activate(NAV_HOME);
     else resume_or_open(id);
@@ -1610,6 +1631,9 @@ static void controls_values(void)
 
 static void open_controls(void)
 {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    arcade_pause();
+#endif
 #if DAYLIGHT_STAGE >= 4
     voice_shortcut_interrupt();
 #endif
@@ -1730,6 +1754,9 @@ static void draw_drawer(void)
 
 static void open_drawer(void)
 {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    arcade_pause();
+#endif
 #if DAYLIGHT_STAGE >= 4
     voice_shortcut_interrupt();
 #endif
@@ -1779,6 +1806,9 @@ unsigned ui_kept_app(void) { return ui.kept.content ? ui.kept.id : 0; }
 unsigned ui_showing_app(void) { return current_program(); }
 void ui_release_kept(void) { drop_kept(); }
 
+#ifdef CONFIG_DAYLIGHT_EMODOT
+static void leave_game(void) { activate(NAV_BACK); }
+#endif
 static void paint_page(void)
 {
 #if DAYLIGHT_STAGE >= 4
@@ -1811,6 +1841,9 @@ static void paint_page(void)
     ui.artwork_state = -1;
     ui.clock = NULL;
     switch(ui.page) {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        case ARCADE: arcade_open(ui.screen, ui.game, leave_game); break;
+#endif
         case HOME: home_page(); break;
         case FOCUS: focus_page(); break;
         case NOTES: notes_page(); break;
@@ -2088,6 +2121,9 @@ static void render_values(void)
             text_if_changed(ui.desk_value, v->desk_standby ? tr("On") : tr("Off"));
 #endif
             break;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        case ARCADE: break;
+#endif
         case LIBRARY: case PROGRAM: break;
     }
 }
@@ -2148,6 +2184,9 @@ static void confirm_power(action_t action)
 void ui_lock(void)
 {
     if(!lock_enabled() || lock_locked()) return;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    arcade_pause();
+#endif
     ui_cancel_touch();
     if(ui.edge_mark) lv_obj_delete(ui.edge_mark);
     ui.edge_mark = NULL;
@@ -2304,6 +2343,9 @@ static void alarm_alert(void)
         return;
     }
     if(ui.alarm_overlay) return;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    arcade_pause();
+#endif
     ui_cancel_touch();
     ui.alarm_overlay = box(lv_layer_top(), 0, 0, 320, 240, KIT_INK, 0);
     lv_obj_set_style_bg_opa(ui.alarm_overlay, LV_OPA_90, 0);
@@ -2375,6 +2417,7 @@ static void battery_news(int percent, bool charging)
         if(before > marks[i] && percent <= marks[i]) {
             char line[96];
 #ifdef CONFIG_DAYLIGHT_EMODOT
+            if (arcade_round_frame()) arcade_pause();
             if (percent < 5) snprintf(line, sizeof(line), "%s", tr("Low battery. Connect power"));
             else
 #endif
@@ -2391,6 +2434,10 @@ static bool edge_begin(void)
 {
     if(ui.alarm_overlay || ui.view.alarm_ringing || ui.power_overlay || ui.discard_overlay || ui.delete_overlay || ui.offer_overlay) return false;
     if(keyboard_is_open() || lock_locked()) return false;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    // A throw, wire or gem swipe can start at the very edge of the game.
+    if(ui.page == ARCADE && !ui.controls && !ui.drawer) return false;
+#endif
     /* On Home there is nowhere to go back to, unless something lies over it. */
     return ui.drawer || ui.controls || ui.page != HOME;
 }

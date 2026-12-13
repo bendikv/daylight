@@ -1,6 +1,7 @@
 #include "board.h"
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "emodot.h"
+#include "arcade.h"
 #endif
 #include "netupdate.h"
 #include "cat_voice.h"
@@ -486,6 +487,9 @@ void app_main(void)
                 /* With a PIN set, a display that went dark comes back locked. */
                 ui_lock();
             }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+            if (want != SCREEN_LIT) arcade_pause();
+#endif
             cat_rest(want == SCREEN_LIT ? 0 : want == SCREEN_DIM ? 1 : 2);
             ui_render(&model.view);
 #if DAYLIGHT_STAGE >= 4

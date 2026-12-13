@@ -7,7 +7,7 @@
   </a>
 </h1>
 
-**Daylight 0.9.0** is standalone ESP32-S3 firmware for the **M5Stack CoreS3 SE** and the round **EMO-Dot 1.8**. A pixel cat lives on your clock. Swipe left for **32 built-in apps**, from Focus Timer and Voice Notes to a web reader and an SD file manager.
+**Daylight 0.9.0** is standalone ESP32-S3 firmware for the **M5Stack CoreS3 SE** and the round **EMO-Dot 1.8**. A pixel cat lives on your clock. Both devices have **32 built-in apps**, from Focus Timer and Voice Notes to a web reader and an SD file manager. On EMO-Dot, swipe left once for **[10 games](#games-on-emo-dot)** and again for the app shelves on Scenic Home.
 
 [*Still Awake?*](docs/media/daylight.mp4) (MP4, 32 s, 1080p) · [App gallery](docs/media/apps.png) · [Hardware](#choose-your-device) · [Build](#build-and-update) · [Try the simulator](#try-the-simulator)
 
@@ -34,6 +34,29 @@ The USB preview targets the ST77916 display and single-touch CST816S controller.
 - **Work offline.** Set a timer, record a voice note or teach Voice Shortcuts a phrase with three examples. The interface and keyboard support English and Russian.
 - **Read and share.** Save a page with its images for offline reading. Transfer a file to a phone over a local hotspot or read a Bluetooth LE sensor.
 - **Run a WebAssembly app.** Copy the [Pocket Counter folder](examples/sd-counter/DAYLIGHT/APPS/org.example.counter) into `/DAYLIGHT/APPS/` on your card. Mount it in **SD Manager**. In **SD App Library**, choose **Pocket Counter → Run once**. Tap **Count** to increment the number. The runtime supports one number and a button.
+
+## Games on EMO-Dot
+
+Swipe left once from **Scenic** or **Cards** Home. Choose a cover to see the controls. The first four games offer **Free play** and a scored **Challenge**. All ten work offline.
+
+[![Ten games running in the round simulator, in launcher order](docs/media/games.png)](docs/media/games.mp4?raw=true)
+
+[Watch the 32-second simulator preview](docs/media/games.mp4?raw=true) · [See the Games page](docs/media/games-home.png)
+
+| Game | First move |
+| --- | --- |
+| Bubble Pop | Sweep across the bubbles. In Challenge, catch the stars before their rings fade. |
+| Star Wink | Tug an eye to catch stars. Try rubbing a cheek or tapping the mouth. |
+| Bounce | Flick the ball around the rim. Aim for the moving gold arc. |
+| Magnet | Pull the pearl between magnets. In Challenge, trace each link once. |
+| Paw Echo | Repeat the lit pads. Every fourth round plays in reverse. |
+| Fish Flight | Drag up and down to steer the cat through 25 gates. Collect fish in a row. |
+| Yarn Bloom | Slide the paddle to bounce yarn through five flower gardens. |
+| Circuit | Tap wires to rotate them until every tile has power. |
+| Parcel Cat | Tap to walk and swipe to push parcels onto stars. Undo a push if you get stuck. |
+| Star Forge | Slide equal gems together along a clear row or column. Two threes make a star. |
+
+Tap **Ⅱ** to pause, then **Back** to return to Games. A small pause mark on a cover means you can resume until the next restart. Best scores are saved on the device. Finishing a round with points counts as play for the cat when needs are enabled.
 
 ## Build and update
 
@@ -66,7 +89,7 @@ cmake --build build/sim --parallel
 build/sim/daylight-sim
 ```
 
-Run `build/sim/daylight-sim --screenshots build/screens` to exercise touch navigation and export the screens. For round previews, configure a separate build with `-DDAYLIGHT_EMODOT=ON` and use the same screenshot option.
+Run `build/sim/daylight-sim --screenshots build/screens` to exercise touch navigation and export the screens. For EMO-Dot, configure a separate build with `-DDAYLIGHT_EMODOT=ON`. The round simulator accepts mouse drags across the glass and clicks on the rim controls. The same screenshot command exercises all ten games and exports `games.png`. Run `python3 -m unittest discover -s tests` for the game rules and host tests.
 
 [USB companion](tools/daylightctl.py) · [Sample app](examples/sd-counter/) · [Cat sound credits](LICENSES/cat-sounds.md)
 
