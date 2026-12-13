@@ -278,7 +278,11 @@ static void widget_read(unsigned id,const view_t *v,char *value,size_t n,char *d
     case W_POWER:
         if(v->power.present==BATTERY_PRESENT && v->power.battery_pct>=0 && v->power.battery_pct<=100)snprintf(value,n,"%d%%",v->power.battery_pct);
         else snprintf(value,n,"%s",v->power.present==BATTERY_ABSENT?tr("No battery"):tr("Unknown"));
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        snprintf(detail,d,"%s",v->power.usb_host ? tr("USB power") : tr("Battery estimate"));break;
+#else
         snprintf(detail,d,"%s / %s",tr(power_source_name(v->power.source)),tr(charge_state_name(v->power.charge)));break;
+#endif
     case W_WIFI: {
         wf_view_t w;wf_read(&w);snprintf(value,n,"%s",tr(wf_state_name(w.state)));
         snprintf(detail,d,"%s",w.state==WF_READY?w.connected.ssid:w.state==WF_AP?w.ap_name:tr("Wi-Fi Manager"));wf_wipe(&w,sizeof(w));break; }

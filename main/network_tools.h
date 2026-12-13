@@ -1,4 +1,10 @@
 #pragma once
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#ifdef CONFIG_DAYLIGHT_EMODOT
+int network_saved_zone(void);
+#endif
 #include "lvgl.h"
 #include <stdbool.h>
 #include <stddef.h>

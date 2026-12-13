@@ -1,0 +1,82 @@
+// cc -std=c11 -x c preview.host round.c $(pkg-config --cflags --libs libpng) -o preview
+// Test the real scaler and hit map. Render a simulator screenshot through it.
+#include "round.h"
+#include <assert.h>
+#include <png.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static uint16_t page[PAGE_W*PAGE_H];
+static unsigned char pixels[FACE*FACE*3];
+
+static void check(void)
+{
+    int seen[6] = {0};
+    for (int y=0; y<FACE; ++y) for (int x=0; x<FACE; ++x) {
+        int key = round_hit(x,y);
+        ++seen[key];
+        if (x<VIEW_X || x>=VIEW_X+VIEW_W || y<VIEW_Y || y>=VIEW_Y+VIEW_H) {
+            assert(key != PAGE);
+            continue;
+        }
+        assert(key == PAGE);
+        int u = page_coordinate(x-VIEW_X,PAGE_W), v = page_coordinate(y-VIEW_Y,PAGE_H);
+        assert(u >= 0 && u < PAGE_W && v >= 0 && v < PAGE_H);
+        assert(abs(u*9-(x-VIEW_X)*10) <= 9 && abs(v*9-(y-VIEW_Y)*10) <= 9);
+    }
+    assert(seen[PAGE] == VIEW_W*VIEW_H);
+    assert(seen[BACK]>2000 && seen[HOME_KEY]>2000 && seen[SWITCH]>2000 && seen[CONTROLS]>2000);
+    assert(round_hit(180,38)==CONTROLS && round_hit(180,319)==HOME_KEY);
+    assert(round_hit(116,312)==BACK && round_hit(244,312)==SWITCH);
+    assert(round_hit(180,289)==OUTSIDE && round_hit(180,290)==HOME_KEY && round_hit(180,70)==OUTSIDE);
+    static uint16_t scenery[RIM_W * (RIM_TOP+94)];
+    for (unsigned i=0; i<sizeof(scenery)/sizeof(*scenery); ++i) scenery[i]=0xabcd;
+    for (int key=BACK; key<=SWITCH; ++key) {
+        int cx=KEY_LEFT+(key-BACK)*KEY_STEP+KEY_STEP/2;
+        for (int x=cx-KEY_RADIUS; x<cx+KEY_RADIUS; ++x)
+            for (int y=KEY_Y-KEY_RADIUS; y<KEY_Y+KEY_RADIUS; ++y) {
+                assert(round_hit(x,y)==key);
+                assert(round_frame(x,y,OUTSIDE,NULL)==round_frame(2*cx-1-x,y,OUTSIDE,NULL) ||
+                       round_frame(x,y,OUTSIDE,NULL)==0xffff || round_frame(2*cx-1-x,y,OUTSIDE,NULL)==0xffff);
+            }
+    }
+    for (int offset=-VIEW_W; offset<=VIEW_W/4; ++offset) {
+        round_wallpaper_t sky={scenery,offset,0};
+        for (int x=0; x<FACE; ++x) {
+            bool visible=offset<0 ? x<VIEW_X+VIEW_W+offset : offset==0 || x>=VIEW_X+offset;
+            assert((round_frame(x,90,OUTSIDE,&sky)==0xabcd)==visible);
+            for (int y=0; y<SCENERY_H; ++y) (void)round_frame(x,y,OUTSIDE,&sky);
+        }
+    }
+    for (unsigned c=0;c<65536;++c) {
+        page[0]=page[1]=page[PAGE_W]=page[PAGE_W+1]=c;
+        assert(round_pixel(page,0,0)==c);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    check();
+    if (argc==1) return 0;
+    if (argc!=3) return 2;
+    png_image png = {.version=PNG_IMAGE_VERSION};
+    if (!png_image_begin_read_from_file(&png,argv[1])) return 3;
+    if (png.width!=PAGE_W || png.height!=PAGE_H) return 4;
+    png.format = PNG_FORMAT_RGB;
+    if (!png_image_finish_read(&png,NULL,pixels,0,NULL)) return 5;
+    for (int i=0;i<PAGE_W*PAGE_H;++i) {
+        const unsigned char *rgb=pixels+i*3;
+        page[i]=((rgb[0]&248)<<8)|((rgb[1]&252)<<3)|(rgb[2]>>3);
+    }
+    for (int y=0;y<FACE;++y) for (int x=0;x<FACE;++x) {
+        int dx=2*x-359,dy=2*y-359;
+        uint16_t c = dx*dx+dy*dy>FACE*FACE ? 0 : round_hit(x,y)==PAGE ?
+            round_pixel(page,x-VIEW_X,y-VIEW_Y) : round_frame(x,y,OUTSIDE,NULL);
+        unsigned char *rgb=pixels+(y*FACE+x)*3;
+        rgb[0]=(c>>11)*255/31;
+        rgb[1]=((c>>5)&63)*255/63;
+        rgb[2]=(c&31)*255/31;
+    }
+    png.width=png.height=FACE;
+    return png_image_write_to_file(&png,argv[2],0,pixels,0,NULL) ? 0 : 6;
+}

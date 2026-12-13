@@ -1,0 +1,7 @@
+# EMO-Dot v1.8.8 compatibility layout. Leave the original first six MiB
+# (except the partition table) and last four MiB out of Daylight's reach.
+# Name, Type, SubType, Offset, Size
+nvs,     data, nvs,     0x600000, 0x10000
+phy_init,data, phy,     0x610000, 0x1000
+daylight,app,  factory, 0x620000, 0x300000
+notes,   data, fat,     0x920000, 0x2e0000

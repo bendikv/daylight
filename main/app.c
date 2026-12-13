@@ -1,4 +1,7 @@
 #include "board.h"
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "emodot.h"
+#endif
 #include "netupdate.h"
 #include "cat_voice.h"
 #include "lang.h"
@@ -252,11 +255,21 @@ static bool apply(input_t e, uint64_t now)
             return false;
         }
         const view_t *v = &model.view;
-        printf("DL STATUS app=%s version=%s uptime=%" PRIu32 " display=320x240 ui_ready_ms=%" PRIu32 " clock=%s time=%02d:%02d focus=%d "
+        printf("DL STATUS app=%s version=%s uptime=%" PRIu32
+#ifdef CONFIG_DAYLIGHT_EMODOT
+               " display=360x360 viewport=288x216 backlight_duty=%u"
+#else
+               " display=320x240"
+#endif
+               " ui_ready_ms=%" PRIu32 " clock=%s time=%02d:%02d focus=%d "
                "remaining=%d sessions=%d heap_kib=%d psram_kib=%u internal_notes=%d panel=0x%02x optional_probes=0x%x stack_free=%u touch_actions=%lu "
                "source=%s battery=%s battery_pct=%d charge=%s pmu1=%d pmu2=%d gauge=%d pmu_modules=%d battery_detector=%d usb_host=%d "
                "power_key=%d power_clicks=%lu volume=%d app_order=%u%u%u%u%u%u board=%s notes=%s\n",
-               esp_app_get_description()->project_name, esp_app_get_description()->version, v->uptime_seconds, first_paint_ms,
+               esp_app_get_description()->project_name, esp_app_get_description()->version, v->uptime_seconds,
+#ifdef CONFIG_DAYLIGHT_EMODOT
+               emodot_backlight_duty(),
+#endif
+               first_paint_ms,
                v->clock_valid ? "set" : "unset", v->hour, v->minute, (int)v->focus_state,
                v->focus_seconds, v->session_count, v->heap_kb,
                (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM)/1024),
@@ -267,7 +280,11 @@ static bool apply(input_t e, uint64_t now)
                v->power.modules_raw, v->power.detector_raw, v->power.usb_host, power_key_ready,
                (unsigned long)power_clicks, v->volume, v->app_order[0], v->app_order[1], v->app_order[2],
                v->app_order[3], v->app_order[4], v->app_order[5],
+               #ifdef CONFIG_DAYLIGHT_EMODOT
+               "emodot-1.8", v->memo_status);
+#else
                board_is_cores3se() ? "cores3-se" : "cores3", v->memo_status);
+#endif
         return false;
     }
     if (e.action == ACT_NONE) return false;

@@ -34,10 +34,23 @@ enum {
     DISMISS_PHONE, LINK_DETAILS, ZONE_PRESETS, CLOSE_PANEL, PICK_BEFORE_AP, DISMISS_RECEIPT,
     ZONE_FIRST=100
 };
-static struct {
+typedef struct {
     char https[128], ntp[128];
     int zone;
-} prefs = {.ntp = "pool.ntp.org"};
+} network_preferences_t;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+enum { INITIAL_ZONE = 300 };
+int network_saved_zone(void)
+{
+    network_preferences_t saved;
+    if (!netui_load("prefs_v1", &saved, sizeof(saved)) || saved.zone < -720 || saved.zone > 840)
+        return INITIAL_ZONE;
+    return saved.zone;
+}
+#else
+enum { INITIAL_ZONE = 0 };
+#endif
+static network_preferences_t prefs = {.ntp = "pool.ntp.org", .zone = INITIAL_ZONE};
 static struct {
     lv_obj_t *root;
     lv_obj_t *phone_time;
@@ -603,7 +616,7 @@ void network_tools_open(unsigned id, lv_obj_t *parent)
         if (!net_host_valid(prefs.https))
             strcpy(prefs.https,"example.org");
         if (prefs.zone < -720 || prefs.zone > 840)
-            prefs.zone = 0;
+            prefs.zone = INITIAL_ZONE;
         loaded = true;
     }
     ui.id = id;

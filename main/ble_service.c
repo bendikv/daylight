@@ -616,7 +616,11 @@ static int text_access(uint16_t peer, uint16_t attr, struct ble_gatt_access_ctxt
 static int model_access(uint16_t peer, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     (void)arg;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    return text_access(peer, attr, ctxt, "EMO-Dot 1.8");
+#else
     return text_access(peer, attr, ctxt, board_is_cores3se() ? "CoreS3 SE" : "CoreS3");
+#endif
 }
 static const struct ble_gatt_svc_def offered[] = {
     {.type = BLE_GATT_SVC_TYPE_PRIMARY,
@@ -646,7 +650,12 @@ static const struct ble_gatt_svc_def offered[] = {
      .uuid = BLE_UUID16_DECLARE(0x180A),
      .characteristics =
          (struct ble_gatt_chr_def[]){
-             {.uuid = BLE_UUID16_DECLARE(0x2A29), .access_cb = text_access, .arg = (void *)"M5Stack",
+             {.uuid = BLE_UUID16_DECLARE(0x2A29), .access_cb = text_access, .arg =
+#ifdef CONFIG_DAYLIGHT_EMODOT
+                 (void *)"VIEWESMART",
+#else
+                 (void *)"M5Stack",
+#endif
               .flags = BLE_GATT_CHR_F_READ},
              {.uuid = BLE_UUID16_DECLARE(0x2A24), .access_cb = model_access,
               .flags = BLE_GATT_CHR_F_READ},

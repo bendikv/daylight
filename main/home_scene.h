@@ -36,6 +36,9 @@ const lv_image_dsc_t *home_scene(int minute, const char *time, const char *date,
 bool home_scene_light(int *x, int *y, int *radius);
 /* True where the picture is bright: the sun, the lit part of the moon, a cloud. */
 bool home_scene_bright(int x, int y);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+const uint16_t *home_scene_rim(int *palette);
+#endif
 
 #ifdef __cplusplus
 }

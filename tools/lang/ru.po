@@ -2754,6 +2754,14 @@ msgstr "Диктофон"
 msgid "No battery"
 msgstr "Нет батареи"
 
+#: main/home_launcher.c main/ui.c
+msgid "Battery estimate"
+msgstr "Примерный заряд"
+
+#: main/home_launcher.c main/ui.c
+msgid "USB power"
+msgstr "Питание от USB"
+
 #: main/home_launcher.c main/library.c main/network_tools.c
 msgid "Wi-Fi Manager"
 msgstr "Wi-Fi"
@@ -3332,7 +3340,7 @@ msgstr "Аудиоплеер"
 msgid "Metronome"
 msgstr "Метроном"
 
-#: main/library.c
+#: main/library.c main/ui.c
 msgid "Voice Shortcuts"
 msgstr "Команды голосом"
 
@@ -3600,7 +3608,7 @@ msgstr "Плохой заголовок WAV"
 msgid "Storage unavailable"
 msgstr "Память недоступна"
 
-#: main/memos.c
+#: main/memos.c main/sd_card.c
 msgid "Mount an SD card"
 msgstr "Подключите SD-карту"
 
@@ -5176,12 +5184,12 @@ msgid "Card removed or changed"
 msgstr "Карта вынута или сменилась"
 
 #: main/sd_card.c
-msgid "Card power control unavailable"
-msgstr "Питание карты не управляется"
-
-#: main/sd_card.c
 msgid "Safe to remove"
 msgstr "Можно вынимать"
+
+#: main/sd_card.c
+msgid "Card power control unavailable"
+msgstr "Питание карты не управляется"
 
 #: main/sd_card.c
 msgid "Left alone by the safe start"
@@ -5519,6 +5527,10 @@ msgid "Installed"
 msgstr "Версия"
 
 #: main/ui.c
+msgid "Install updates over USB"
+msgstr "Обновления через USB"
+
+#: main/ui.c
 msgid "Source"
 msgstr "Источник"
 
@@ -5567,6 +5579,34 @@ msgid "Update now"
 msgstr "Обновить"
 
 #: main/ui.c
+msgid "Touch shortcuts"
+msgstr "Жесты"
+
+#: main/ui.c
+msgid "Quick controls"
+msgstr "Управление"
+
+#: main/ui.c
+msgid "Tap Daylight at the top"
+msgstr "Коснитесь Daylight вверху"
+
+#: main/ui.c
+msgid "Back / Home / Switch app"
+msgstr "Назад / Домой / Приложения"
+
+#: main/ui.c
+msgid "Tap the three buttons below"
+msgstr "Три кнопки под экраном"
+
+#: main/ui.c
+msgid "Hold the left or right button"
+msgstr "Удерживайте левую или правую кнопку"
+
+#: main/ui.c
+msgid "Hold Home and speak"
+msgstr "Удерживайте Домой и говорите"
+
+#: main/ui.c
 msgid "Standby"
 msgstr "Ожидание"
 
@@ -5607,6 +5647,10 @@ msgid "WHILE USB IS CONNECTED"
 msgstr "ПОКА ПОДКЛЮЧЁН USB"
 
 #: main/ui.c
+msgid "VOLUME, VOICE AND NAVIGATION"
+msgstr "ГРОМКОСТЬ, ГОЛОС И НАВИГАЦИЯ"
+
+#: main/ui.c
 msgid "Desk standby / Sleep until alarm"
 msgstr "Режим ожидания / Сон до будильника"
 
@@ -5635,12 +5679,12 @@ msgid "NEW >"
 msgstr "НОВОЕ >"
 
 #: main/ui.c
-msgid "PRESS PWR AGAIN TO GO BACK"
-msgstr "PWR ЕЩЁ РАЗ - НАЗАД"
+msgid "Use the power switch to turn off"
+msgstr "Для выключения сдвиньте выключатель"
 
 #: main/ui.c
-msgid "Quick controls"
-msgstr "Управление"
+msgid "PRESS PWR AGAIN TO GO BACK"
+msgstr "PWR ЕЩЁ РАЗ - НАЗАД"
 
 #: main/ui.c
 msgid "Switch app"
@@ -5704,10 +5748,6 @@ msgstr "Бат. ?"
 #: main/ui.c
 msgid "External power"
 msgstr "Внешнее питание"
-
-#: main/ui.c
-msgid "USB power"
-msgstr "Питание от USB"
 
 #: main/ui.c
 msgid "Battery power"

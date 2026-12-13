@@ -10,6 +10,10 @@ void ui_render(const view_t *view);
 void ui_system_button(void);
 /* Quick controls: opens them, or from them goes Home. */
 void ui_system_controls(void);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+struct round_wallpaper;
+struct round_wallpaper ui_round_wallpaper(void);
+#endif
 /* For the simulator's tests: the start is over again, so the next time Wi-Fi
    is joined the device looks for an update once more. */
 void ui_update_offer_reset(void);

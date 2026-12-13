@@ -10,6 +10,15 @@
 #endif
 
 enum { WIDE = 160, TALL = HOME_SCENE_TALL / 2 }; /* in cells */
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "round.h"
+enum { LEFT_EDGE = -RIM_SIDE, RIGHT_EDGE = WIDE + RIM_SIDE, TOP_EDGE = -RIM_TOP,
+       RIM_CELLS = RIM_W * (RIM_TOP + TALL) };
+_Static_assert(RIM_W == WIDE + 2 * RIM_SIDE && RIM_W * 9 == FACE * 5 &&
+               RIM_TOP * 9 == VIEW_Y * 5 && TALL == 94, "round viewport");
+#else
+enum { LEFT_EDGE = 0, RIGHT_EDGE = WIDE, TOP_EDGE = 0, RIM_CELLS = 0 };
+#endif
 enum { STEPS = 16 };                             /* between one set of colours and the next */
 typedef struct { uint8_t x, tall; } peak_t;
 typedef struct { uint32_t sky[5], light, core, cloud, far, snow, mid, ridge, near, star; } looks_t;
@@ -26,7 +35,13 @@ static const uint8_t seams[5] = {0, 12, 26, 44, 58};
 static const peak_t far_range[] = {{22, 20}, {58, 25}, {100, 19}, {142, 26}}, mid_range[] = {{8, 22}, {44, 18}, {84, 26}, {126, 20}, {158, 26}},
                     near_range[] = {{30, 10}, {72, 7}, {112, 12}, {150, 9}};
 static const uint8_t stars[][2] = {{9, 6}, {24, 16}, {37, 4}, {52, 21}, {66, 9}, {79, 30}, {92, 5}, {104, 18}, {146, 8}, {153, 27}, {17, 34}, {60, 38}, {118, 12}, {131, 33}};
-enum { SUN_R = 9, MOON_R = 8, LOW = 64, HIGH = 46, REACH = 50 }; /* cells: the light's size, its road, and how low it can be reached */
+enum { SUN_R = 9, MOON_R = 8, HIGH = 46, REACH = 50 };
+#ifdef CONFIG_DAYLIGHT_EMODOT
+// Keep the disc clear of the clock and the radio and battery icons.
+enum { EAST = 100, TRAVEL = 48, LOW = 69 };
+#else
+enum { EAST = 10, TRAVEL = 140, LOW = 64 };
+#endif
 
 /* The lines on the sky: where each starts, its letters' size and its shadow's depth. */
 enum { LINES = 3, SHADE = 0x0A1238, BRIGHT = 164 };
@@ -36,6 +51,16 @@ static char said[LINES][160];
 static uint16_t *pixels;
 static lv_image_dsc_t picture;
 static struct { int key, x, y, r; bool moon; } now = {.key = -1};
+#ifdef CONFIG_DAYLIGHT_EMODOT
+// One colour per two-by-two cell, without text or sprites. The same artwork
+// can continue into the rim while the launcher is moving under the finger.
+static uint16_t *rim;
+const uint16_t *home_scene_rim(int *palette)
+{
+    *palette = now.key;
+    return rim;
+}
+#endif
 
 static uint32_t mix(uint32_t a, uint32_t b, int step)
 {
@@ -48,8 +73,12 @@ static uint32_t mix(uint32_t a, uint32_t b, int step)
 }
 static void put(int x, int y, uint32_t rgb)
 {
-    if (x < 0 || x >= WIDE || y < 0 || y >= TALL) return;
+    if (x < LEFT_EDGE || x >= RIGHT_EDGE || y < TOP_EDGE || y >= TALL) return;
     uint16_t ink = (uint16_t)(((rgb >> 19) & 31) << 11 | ((rgb >> 10) & 63) << 5 | ((rgb >> 3) & 31));
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    rim[(y - TOP_EDGE) * RIM_W + x - LEFT_EDGE] = ink;
+    if (x < 0 || x >= WIDE || y < 0) return;
+#endif
     uint16_t *at = pixels + (size_t)y * 2 * 320 + (size_t)x * 2;
     at[0] = at[1] = at[320] = at[321] = ink;
 }
@@ -65,7 +94,7 @@ static int height_at(const peak_t *peaks, unsigned count, int x, int rise, int r
 }
 static void range(const peak_t *peaks, unsigned count, int base, int rise, int run, int least, uint32_t fill, int cap, uint32_t snow, bool lit, uint32_t ridge)
 {
-    for (int x = 0; x < WIDE; ++x) {
+    for (int x = LEFT_EDGE; x < RIGHT_EDGE; ++x) {
         int summit, tall = height_at(peaks, count, x, rise, run, &summit);
         if (tall < least) tall = least;
         int top = base - tall;
@@ -116,15 +145,33 @@ static void paint(const looks_t *look, int starlight)
     for (int y = 0; y < TALL; ++y) {
         int band = 0;
         while (band < 4 && y >= seams[band + 1]) ++band;
-        for (int x = 0; x < WIDE; ++x) put(x, y, look->sky[band]);
+        for (int x = LEFT_EDGE; x < RIGHT_EDGE; ++x) put(x, y, look->sky[band]);
     }
     for (int band = 1; band < 5; ++band) /* each band starts with a loose row or two of its own colour */
-        for (int x = 0; x < WIDE; x += 2) {
+        for (int x = LEFT_EDGE; x < RIGHT_EDGE; x += 2) {
             put(x, seams[band] - 1, look->sky[band]);
             if (!(x & 3)) put(x, seams[band] - 2, look->sky[band]);
         }
     if (starlight > STEPS / 4)
         for (unsigned n = 0; n < sizeof(stars) / sizeof(*stars); ++n) put(stars[n][0], stars[n][1], n % 3 ? look->star : mix(look->star, KIT_PAPER, starlight));
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    // Extend the sky in steps above the clock and keep the logo clear.
+    for (int y = TOP_EDGE; y < 0; ++y) {
+        uint32_t color = mix(look->sky[0], KIT_INK, y < -29 ? 9 : y < -14 ? 5 : 0);
+        for (int x = LEFT_EDGE; x < RIGHT_EDGE; ++x) put(x, y, color);
+    }
+    if (starlight > STEPS / 4) {
+        static const int16_t dots[][2] = {{33,-19},{21,-7},{58,-30},{71,-34},{98,-29},
+                                          {125,-21},{114,-7},{-7,14},{-12,43},{140,-9},{166,26}};
+        for (unsigned i = 0; i < sizeof(dots)/sizeof(*dots); ++i)
+            put(dots[i][0], dots[i][1], i%3 ? look->star : mix(look->star,KIT_PAPER,starlight));
+    } else {
+        cloud(25, -8, 13, mix(look->sky[0], look->cloud, 9));
+        cloud(119, -13, 11, mix(look->sky[0], look->cloud, 8));
+        cloud(-12, 39, 15, look->cloud);
+        cloud(155, 34, 12, look->cloud);
+    }
+#endif
     int X = now.x, Y = now.y, R = now.r;
     for (int y = Y - R; y <= Y + R; ++y)
         for (int x = X - R; x <= X + R; ++x) {
@@ -133,8 +180,13 @@ static void paint(const looks_t *look, int starlight)
                 if ((x - X - 5) * (x - X - 5) + (y - Y + 3) * (y - Y + 3) > 7 * 7) put(x, y, (x - X + 3) * (x - X + 3) + (y - Y - 2) * (y - Y - 2) <= 9 ? KIT_PAPER : KIT_MUTED);
             } else put(x, y, (x - X + 2) * (x - X + 2) + (y - Y + 3) * (y - Y + 3) <= 16 ? look->core : look->light);
         }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    cloud(88, 37, 13, look->cloud);
+    cloud(92, 14, 10, look->cloud);
+#else
     cloud(132, 46, 16, look->cloud);
     cloud(96, 24, 10, look->cloud);
+#endif
     range(far_range, 4, 80, 1, 1, 0, look->far, 6, look->snow, false, 0);
     range(mid_range, 5, 88, 2, 3, 0, look->mid, 0, 0, true, look->ridge);
     range(near_range, 4, 94, 1, 3, 4, look->near, 0, 0, false, 0); /* at least a strip of ground along the foot */
@@ -165,11 +217,14 @@ const lv_image_dsc_t *home_scene(int minute, const char *time, const char *date,
     if (!pixels) {
         size_t size = (size_t)320 * HOME_SCENE_TALL * sizeof(uint16_t);
 #ifdef ESP_PLATFORM
-        pixels = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        pixels = heap_caps_malloc(size + RIM_CELLS * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #else
-        pixels = malloc(size);
+        pixels = malloc(size + RIM_CELLS * sizeof(uint16_t));
 #endif
         if (!pixels) return NULL;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        rim = pixels + size / sizeof(uint16_t);
+#endif
         memset(&picture, 0, sizeof(picture));
         picture.header.magic = LV_IMAGE_HEADER_MAGIC;
         picture.header.cf = LV_COLOR_FORMAT_RGB565;
@@ -192,7 +247,7 @@ const lv_image_dsc_t *home_scene(int minute, const char *time, const char *date,
     int step = (minute - hours[part].minute) * STEPS / (hours[part + 1].minute - hours[part].minute);
     bool moon = minute < 360 || minute >= 1080;
     float along = (float)((minute + (moon ? 360 : 1080)) % 1440) / 720.0f;
-    int x = 10 + (int)lroundf(along * 140), y = LOW - (int)lroundf(HIGH * sinf(3.14159265f * along));
+    int x = EAST + (int)lroundf(along * TRAVEL), y = LOW - (int)lroundf(HIGH * sinf(3.14159265f * along));
     int key = (int)part * STEPS + step;
     int radius = moon ? MOON_R : SUN_R;
     if (key != now.key) changes = (lv_area_t){0, 0, 319, HOME_SCENE_TALL - 1};

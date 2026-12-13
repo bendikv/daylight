@@ -1,5 +1,7 @@
 # Daylight
 
+The round EMO-Dot 1.8 has a separate build, USB installation and flash layout. The CoreS3 installation steps below apply only to CoreS3 hardware.
+
 Daylight 0.9.0 is standalone firmware for the M5Stack CoreS3. It runs a 32-app library, exFAT/FAT file management, Wi-Fi, Bluetooth Low Energy and sandboxed SD apps on the ESP32-S3. The Home screen uses the original royal-blue, black, white and yellow bitmap UI.
 
 The firmware build defaults to the **CoreS3 SE (K128-SE)** hardware profile. For another CoreS3 variant, disable `CONFIG_DAYLIGHT_CORES3_SE` in the project configuration before building. `daylightctl status` reports which profile is running.

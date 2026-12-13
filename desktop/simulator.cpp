@@ -11,6 +11,9 @@ extern "C" {
 #include "file_tools.h"
 #include "organizer.h"
 #include "touch_input.h"
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "../boards/emodot/round.h"
+#endif
 #include "ui.h"
 #include "wifi_service.h"
 #include "network_tools_io.h"
@@ -333,12 +336,12 @@ void setup(int initial_seconds)
     step(40);
 }
 
-void save_png(const std::filesystem::path &path)
+void write_png(const std::filesystem::path &path, const uint16_t *frame, int w, int h)
 {
-    lv_refr_now(nullptr);
-    std::array<uint8_t, width * height * 3> rgb{};
-    for (size_t i = 0; i < pixels.size(); ++i) {
-        uint16_t p = pixels[i];
+    const size_t count = static_cast<size_t>(w) * h;
+    std::vector<uint8_t> rgb(count * 3);
+    for (size_t i = 0; i < count; ++i) {
+        uint16_t p = frame[i];
         int red = (p >> 11) & 31, green = (p >> 5) & 63, blue = p & 31;
         rgb[3 * i] = (red << 3) | (red >> 2);
         rgb[3 * i + 1] = (green << 2) | (green >> 4);
@@ -346,13 +349,44 @@ void save_png(const std::filesystem::path &path)
     }
     png_image img{};
     img.version = PNG_IMAGE_VERSION;
-    img.width = width;
-    img.height = height;
+    img.width = w;
+    img.height = h;
     img.format = PNG_FORMAT_RGB;
     if (!png_image_write_to_file(&img, path.string().c_str(), 0, rgb.data(), 0, nullptr)) {
         throw std::runtime_error(img.message);
     }
-    audit(path.filename().string());
+}
+
+#ifdef CONFIG_DAYLIGHT_EMODOT
+void save_round_preview(const std::filesystem::path &path)
+{
+    static_assert(width == PAGE_W && height == PAGE_H);
+    const auto wallpaper = ui_round_wallpaper();
+    std::vector<uint16_t> face(FACE * FACE, 0);
+    for (int y = 0; y < FACE; ++y) {
+        int dy = 2 * y - (FACE - 1);
+        for (int x = 0; x < FACE; ++x) {
+            int dx = 2 * x - (FACE - 1);
+            if (dx * dx + dy * dy > FACE * FACE) continue;
+            bool page = x >= VIEW_X && x < VIEW_X + VIEW_W && y >= VIEW_Y && y < VIEW_Y + VIEW_H;
+            face[y * FACE + x] = page ? round_pixel(pixels.data(), x - VIEW_X, y - VIEW_Y)
+                                      : round_frame(x, y, OUTSIDE, &wallpaper);
+        }
+    }
+    write_png(path, face.data(), FACE, FACE);
+}
+#endif
+
+void save_png(const std::filesystem::path &path)
+{
+    lv_refr_now(nullptr);
+    write_png(path, pixels.data(), width, height);
+    const auto name = path.filename().string();
+    audit(name);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (name.rfind("scenic-", 0) == 0 || name == "focus.png" || name == "controls.png" || name == "settings.png")
+        save_round_preview(path.parent_path() / ("round-" + name));
+#endif
 }
 
 void touch(int x, int y, bool down)
@@ -510,6 +544,10 @@ void test_controls(const std::filesystem::path &directory)
     expect(model.view.volume == volume, "Volume up");
 
     for (auto action : {ACT_REBOOT, ACT_POWER_OFF}) {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        expect(!has_text(lv_screen_active(),"Power off"),"Physical power switch on EMO-Dot");
+        if (action==ACT_POWER_OFF) continue;
+#endif
         int x = action == ACT_REBOOT ? 83 : 220;
         auto preceding = last_action;
         tap(x, 185);
@@ -662,9 +700,15 @@ void check_power_readings()
     const PowerCase samples[] = {
         {power_decode(-1,-1,-1,-1,-1,false), "Batt. ?", "Source unknown"},
         {power_decode(0x20,0x15,100,8,1,true), "No battery", "USB power"},
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        {power_decode(0x28,0x14,100,8,1,false), "100%", "Battery estimate"},
+        {power_decode(0x08,0x55,24,8,1,false), "24%", "Battery estimate"},
+        {power_decode(0x28,0x32,73,8,1,true), "73%", "USB power"},
+#else
         {power_decode(0x28,0x14,100,8,1,false), "100%", "External / full"},
         {power_decode(0x08,0x55,24,8,1,false), "24%", "Battery / discharging"},
         {power_decode(0x28,0x32,73,8,1,true), "73%", "USB / charging"},
+#endif
     };
     for (const auto &sample : samples) {
         model.view.power = sample.state;
@@ -2480,7 +2524,11 @@ void test_lock(const std::filesystem::path &directory)
 
     // Lock from Quick controls. Nothing gets past the lock screen.
     press_system_key();
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    expect(has_text(lv_screen_active(), "Lock") && has_text(lv_screen_active(), "Restart"), "Quick controls offer Lock");
+#else
     expect(has_text(lv_screen_active(), "Lock") && has_text(lv_screen_active(), "Power off"), "Quick controls offer Lock");
+#endif
     save_png(directory/"controls-lock.png");
     tap_label("Lock");
     expect(lock_locked() && has_text(lv_layer_top(), "Enter PIN"), "Lock shows the lock screen");
@@ -3033,14 +3081,22 @@ void test_scenic_home(const std::filesystem::path &directory)
         std::snprintf(clock, sizeof(clock), "%02d:%02d", time.hour, time.minute);
         expect_text(clock);
         home_scene_light(&x, &y, &radius);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        expect(x-radius > 170 && y-radius >= 26 && x+radius < PAGE_W, "Round Home keeps the light clear of the clock and status");
+#endif
         bool rises = time.hour == 18 || (time.hour == 6 && time.minute == 30); // the moon, then the sun, begins at the left again
         expect(before < 0 || (rises ? x < before : x > before), "The light moves to the right through the day and the night");
         before = x;
         save_png(directory / (std::string("scenic-") + time.name + ".png"));
     }
     at_time(12, 0);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    expect(home_scene_light(&x, &y, &radius) && x == 249 && y == 47, "Noon in the open sky to the right");
+    expect_pixel(x, y + 6, 0xFFEB58, "The clock does not cross the noon sun");
+#else
     expect(home_scene_light(&x, &y, &radius) && x > 150 && x < 170 && y < 50, "The sun is highest at noon, in the middle");
     expect_pixel(x, y + 6, 0x0A1238, "The time is dark where the sun stands behind it");
+#endif
     at_time(15, 0);
     expect(home_scene_light(&x, &y, &radius) && x > 200, "The afternoon sun is past the time");
     expect_pixel(x, y + 6, 0xFFEB58, "The sun is the kit's yellow");
@@ -3093,6 +3149,17 @@ void test_scenic_home(const std::filesystem::path &directory)
     // Nothing lies before the first page: it gives and goes back. The shelves follow it.
     drag(60, 260, 120);
     expect(home_launcher_page() == 0, "A stroke to the right on the first page stays there");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    move_finger(250, 120, 2);
+    for (int n = 1; n <= 6; ++n) move_finger(250 - n * 20, 120);
+    save_png(directory / "scenic-to-shelf.png");
+    expect(ui_round_wallpaper().cells && ui_round_wallpaper().shift < -60, "Landscape follows the stroke");
+    for (int n = 5; n >= 0; --n) move_finger(250 - n * 20, 120);
+    lift_finger(250, 120);
+    for (int n = 0; n < 30; ++n) step(20);
+    lv_refr_now(nullptr);
+    expect(ui_round_wallpaper().cells && ui_round_wallpaper().shift == 0, "Cancel restores the landscape");
+#endif
     drag(260, 60, 120);
     expect(home_launcher_page() == 1, "A stroke to the left reaches the first shelf");
     expect_text("Search apps");
@@ -3101,6 +3168,9 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect_text(date);
     expect(icons_drawn_true(lv_screen_active()) >= 8, "A shelf shows its icons at double size");
     save_png(directory / "scenic-shelf-1.png");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    expect(!ui_round_wallpaper().cells, "Shelf has no lingering landscape");
+#endif
     tap(123, 167); // the name beneath the second row's second icon
     expect_text("Calculator");
     ui_check_launch(1);
@@ -3161,7 +3231,7 @@ void test_scenic_home(const std::filesystem::path &directory)
     // A finger held on the sun, or near it, sends the cat up to it, seen from behind: up, paw over paw,
     // down again with its claws in the disc, and the marks stay a while.
     expect(home_scene_light(&x, &y, &radius), "The afternoon sun is within reach");
-    hold_finger(x + radius + 60, y, 800);
+    hold_finger(x + radius + 60 < width ? x + radius + 60 : x - radius - 60, y, 800);
     expect_text("Home style");
     tap(160, 215);
     expect(home_launcher_scenic() && cat_field("doing") != "sky", "A finger held well away from the sun asks about Home");
@@ -3528,6 +3598,16 @@ void screenshots(const std::filesystem::path &directory)
     expect(standby_want(standby_dims(false, false, false), 600000, false, false) == SCREEN_LIT, "Auto dim off keeps it lit anywhere");
     tap_setting("Stay awake");
     expect(!model.view.plugged_awake, "Stay awake toggle off");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    tap_setting("Touch shortcuts");
+    expect_text("Hold Home and speak");
+    save_png(directory / "shortcuts.png");
+    tap(27,21);
+    tap_setting("EMO-Dot");
+    expect_text("Install updates over USB");
+    expect(!has_text(lv_screen_active(),"Check"),"The round port cannot update from the CoreS3 channel");
+    save_png(directory / "settings-emodot.png");
+#else
     tap_setting("Standby");
     expect_text("Desk standby");
     tap_label("Desk standby");
@@ -3540,6 +3620,7 @@ void screenshots(const std::filesystem::path &directory)
     expect(last_action != ACT_SLEEP_UNTIL_ALARM, "Cancel keeps the device awake");
     tap_label("Desk standby");
     expect(!model.view.desk_standby, "Desk standby can be turned off");
+#endif
     tap(27, 21);
     expect_text("Settings");
     tap(27, 21);
@@ -3563,7 +3644,9 @@ void screenshots(const std::filesystem::path &directory)
     test_letters(directory);
     test_lock(directory);
     test_cat(directory);
+#ifndef CONFIG_DAYLIGHT_EMODOT
     test_update(directory);
+#endif
     inspect_editors(directory);
     utility_workflows();
     everyday_network_workflows(directory);

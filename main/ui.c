@@ -27,6 +27,9 @@
 #if DAYLIGHT_STAGE >= 4
 #include "home_launcher.h"
 #include "home_scene.h"
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "round.h"
+#endif
 #include "programs.h"
 #include "voice_shortcut_app.h"
 #endif
@@ -877,6 +880,21 @@ static void horizon_values(void)
     else cat_sky(0, 0, 0, NULL);
 }
 static void open_docked(int place) { resume_or_open(dock_apps[place]); }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+// Both incoming and outgoing Home pages can be visible while dragging.
+round_wallpaper_t ui_round_wallpaper(void)
+{
+    if (ui.page != HOME || !ui.horizon || !ui.scene || ui.controls || ui.drawer ||
+        ui.alarm_overlay || lock_locked() || lv_obj_has_flag(ui.scene, LV_OBJ_FLAG_HIDDEN))
+        return (round_wallpaper_t){0};
+    lv_area_t area;
+    lv_obj_get_coords(ui.scene, &area);
+    if (area.x2 < 0 || area.x1 >= PAGE_W) return (round_wallpaper_t){0};
+    round_wallpaper_t out = {.shift = area.x1 * VIEW_W / PAGE_W};
+    out.cells = home_scene_rim(&out.palette);
+    return out;
+}
+#endif
 /* A finger held on the cat is a hand on the cat, in either Home. Held on the
    sun or the moon it sends the cat up there. */
 static bool held_on_home(lv_point_t at)
@@ -1330,6 +1348,12 @@ static void update_settings(void)
     snprintf(text, sizeof(text), "%s / %s", v.version, v.build);
     lv_obj_align(label(row, 0, 0, text, body_font, KIT_SKY), LV_ALIGN_RIGHT_MID, -12, 0);
 
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    label(ui.screen, 18, 100, "EMO-Dot 1.8", body_font, KIT_SKY);
+    label(ui.screen, 18, 132, "360 x 360   /   16 MB + 8 MB", small_font, KIT_PAPER);
+    label(ui.screen, 18, 168, tr("Install updates over USB"), body_font, KIT_YELLOW);
+    return;
+#endif
     row = box(ui.screen, 12, 84, 296, 35, KIT_PANEL, 10);
     lv_obj_align(label(row, 0, 0, tr("Source"), body_font, KIT_PAPER), LV_ALIGN_LEFT_MID, 11, 0);
     if(v.source_set) snprintf(text, sizeof(text), "%s%s", v.host, v.plain ? tr(" / NOT ENCRYPTED") : v.token_set ? tr(" / TOKEN") : "");
@@ -1443,6 +1467,21 @@ static void update_changed(unsigned which, void *user)
 }
 static void standby_settings(void)
 {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    page_header(ui.screen, (header_t){.title = tr("Touch shortcuts")});
+    const char *pairs[][2] = {
+        {tr("Quick controls"), tr("Tap Daylight at the top")},
+        {tr("Back / Home / Switch app"), tr("Tap the three buttons below")},
+        {tr("Speaker volume"), tr("Hold the left or right button")},
+        {tr("Voice Shortcuts"), tr("Hold Home and speak")}
+    };
+    for (int i=0; i<4; ++i) {
+        lv_obj_t *row = box(ui.screen, 10, 43 + 48*i, 300, 44, KIT_PANEL, 1);
+        kit_fitted(row, 9, 3, 282, pairs[i][0], body_font, KIT_PAPER);
+        kit_fitted(row, 9, 26, 282, pairs[i][1], small_font, KIT_SKY);
+    }
+    return;
+#endif
     page_header(ui.screen, (header_t){.title = tr("Standby")});
     lv_obj_t *desk = box(ui.screen, 12, 45, 296, 59, KIT_PANEL, 10);
     clickable(desk, ACT_DESK_STANDBY_TOGGLE);
@@ -1506,8 +1545,12 @@ static void settings_page(void)
                                 ui.view.auto_dim ? tr("On") : tr("Off"), ACT_DIM_TOGGLE);
     ui.awake_value = settings_row(118, tr("Stay awake"), tr("WHILE USB IS CONNECTED"),
                                   ui.view.plugged_awake ? tr("On") : tr("Off"), ACT_PLUGGED_AWAKE_TOGGLE);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    ui.desk_value = settings_row(166, tr("Touch shortcuts"), tr("VOLUME, VOICE AND NAVIGATION"), ">", NAV_STANDBY);
+#else
     ui.desk_value = settings_row(166, tr("Standby"), tr("Desk standby / Sleep until alarm"),
                                  ui.view.desk_standby ? tr("On") : tr("Off"), NAV_STANDBY);
+#endif
 
     settings_section(218, tr("Personalization"));
     settings_row(235, tr("Language"), "ENGLISH / РУССКИЙ", lang() == LANG_RUSSIAN ? "RU" : "EN", NAV_LANGUAGE);
@@ -1519,8 +1562,12 @@ static void settings_page(void)
     netupdate_view(&update);
     char installed[24];
     snprintf(installed, sizeof(installed), "%s >", update.version);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    settings_row(400, "EMO-Dot", tr("Install updates over USB"), installed, NAV_UPDATE);
+#else
     settings_row(400, tr("Update"), tr("UPDATE OVER WI-FI"),
                  update.state == NU_AVAILABLE || update.state == NU_READY ? tr("NEW >") : installed, NAV_UPDATE);
+#endif
 }
 
 static void controls_values(void)
@@ -1531,7 +1578,12 @@ static void controls_values(void)
     text_if_changed(ui.volume, percent);
     disabled(ui.volume_down, ui.view.volume <= 0);
     disabled(ui.volume_up, ui.view.volume >= 100);
-    text_if_changed(ui.controls_caption, ui.view.system_error[0] ? tr(ui.view.system_error) : tr("PRESS PWR AGAIN TO GO BACK"));
+    text_if_changed(ui.controls_caption, ui.view.system_error[0] ? tr(ui.view.system_error) :
+#ifdef CONFIG_DAYLIGHT_EMODOT
+                    tr("Use the power switch to turn off"));
+#else
+                    tr("PRESS PWR AGAIN TO GO BACK"));
+#endif
 }
 
 static void open_controls(void)
@@ -1552,6 +1604,10 @@ static void open_controls(void)
     ui.volume = label(volume, 11, 26, "", title_font, KIT_PAPER);
     ui.volume_down = button(volume, 164, 7, 56, 44, KIT_RAISED, KIT_PAPER, "-", ACT_VOLUME_DOWN, NULL);
     ui.volume_up = button(volume, 229, 7, 56, 44, KIT_RAISED, KIT_PAPER, "+", ACT_VOLUME_UP, NULL);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(lock_enabled()) button(panel, 12, 166, 144, 43, KIT_DEEP, KIT_PAPER, tr("Lock"), NAV_LOCK, NULL);
+    button(panel, lock_enabled() ? 164 : 12, 166, lock_enabled() ? 144 : 296, 43, KIT_PANEL, KIT_PAPER, tr("Restart"), NAV_RESTART, NULL);
+#else
     if(lock_enabled()) {
         button(panel, 12, 166, 64, 43, KIT_DEEP, KIT_PAPER, tr("Lock"), NAV_LOCK, NULL);
         button(panel, 84, 166, 100, 43, KIT_PANEL, KIT_PAPER, tr_at("narrow", "Restart"), NAV_RESTART, NULL);
@@ -1560,6 +1616,7 @@ static void open_controls(void)
         button(panel, 12, 166, 144, 43, KIT_PANEL, KIT_PAPER, tr("Restart"), NAV_RESTART, NULL);
         button(panel, 164, 166, 144, 43, KIT_PANEL, KIT_YELLOW, tr("Power off"), NAV_POWER_OFF, NULL);
     }
+#endif
     ui.controls_caption = label(panel, 13, 218, "", small_font, KIT_MUTED);
     controls_values();
 }
@@ -1820,6 +1877,9 @@ static void show_power(void)
         else
             snprintf(detail, sizeof(detail), "%s / %s", p->source == POWER_UNKNOWN ? tr("Source ?") : source,
                      charge_text(p));
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        if(percent_known) snprintf(detail, sizeof(detail), "%s", p->usb_host ? tr("USB power") : tr("Battery estimate"));
+#endif
         /* A reading in words is set smaller, so the line keeps its length. */
         bool wide = strlen(reading) > 5;
         if(wide != ui.power_wide) {
@@ -1987,6 +2047,9 @@ static void render_values(void)
         case SETTINGS:
             if(ui.cat_page || ui.update_page) break;
             if(ui.standby_page) {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+                break;
+#endif
                 text_if_changed(ui.desk_value, v->desk_standby ? tr("On") : tr("Off"));
                 text_if_changed(ui.standby_message, v->system_error[0] ? tr(v->system_error) :
                     v->desk_standby && (!v->auto_dim || v->plugged_awake) ? tr("Enable Auto dim and turn off Stay awake.") :
@@ -1999,7 +2062,9 @@ static void render_values(void)
             text_if_changed(ui.value, buf);
             text_if_changed(ui.secondary, v->auto_dim ? tr("On") : tr("Off"));
             text_if_changed(ui.awake_value, v->plugged_awake ? tr("On") : tr("Off"));
+#ifndef CONFIG_DAYLIGHT_EMODOT
             text_if_changed(ui.desk_value, v->desk_standby ? tr("On") : tr("Off"));
+#endif
             break;
         case LIBRARY: case PROGRAM: break;
     }
@@ -2184,6 +2249,12 @@ static void bezel_action_taken(bezel_action_t action)
         return;
     }
     if(bezel_navigation_blocked()) return;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(action == BEZEL_CONTROLS) {
+        ui_system_controls();
+        return;
+    }
+#endif
     if(action == BEZEL_HOME && ui.time_edited && (ui.page == CLOCK || ui.page == ALARM)) {
         confirm_discard(NAV_HOME);
         return;
@@ -2360,7 +2431,12 @@ void ui_render(const view_t *view)
     status_icons_power(measured ? power->battery_pct : -1, power->charge == CHARGE_CHARGING,
                        (power->source == POWER_USB || power->usb_host) ? PLUG_COMPUTER :
                        power->source == POWER_EXTERNAL ? PLUG_POWER : PLUG_NONE);
-    battery_news(measured ? power->battery_pct : -1, power->charge == CHARGE_CHARGING || power->source != POWER_BATTERY);
+    battery_news(measured ? power->battery_pct : -1, power->charge == CHARGE_CHARGING ||
+#ifdef CONFIG_DAYLIGHT_EMODOT
+                 power->source == POWER_USB || power->source == POWER_EXTERNAL);
+#else
+                 power->source != POWER_BATTERY);
+#endif
     status_icons_refresh();
     controls_values();
     alarm_alert();

@@ -17,11 +17,17 @@ if(stage LESS 4)
 else()
     list(APPEND extra_deps esp_jpeg esp_http_client esp_http_server bt)
 endif()
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/emodot.h")
+    list(APPEND extra_deps esp_lcd_st77916 esp_driver_ledc esp_driver_gpio esp_driver_i2s
+                           esp_driver_sdmmc esp_adc)
+else()
+    list(APPEND extra_deps m5stack_core_s3 esp_lcd_ili9341)
+endif()
 idf_component_register(SRCS ${app_sources} INCLUDE_DIRS "."
-    REQUIRES m5stack_core_s3 esp_lvgl_port lvgl esp_codec_dev nvs_flash esp_timer
+    REQUIRES esp_lvgl_port lvgl esp_codec_dev nvs_flash esp_timer
              esp_driver_i2c esp_driver_pcnt fatfs wear_levelling esp_partition
              esp_driver_usb_serial_jtag mbedtls esp_lcd_touch esp_lcd esp_driver_spi
-             esp_driver_sdspi sdmmc esp_lcd_ili9341 app_update esp_app_format ${extra_deps})
+             esp_driver_sdspi sdmmc app_update esp_app_format ${extra_deps})
 if(NOT stage LESS 4)
     include(browser_webp.cmake)
 endif()
@@ -32,7 +38,7 @@ if(NOT stage LESS 2)
 endif()
 if(CONFIG_COMPILER_OPTIMIZATION_SIZE)
     # Keep the display pipeline and time-sensitive per-frame/sample work at -O2.
-    set_source_files_properties(board.c cat.c cat_voice.c core_touch.c
+    set_source_files_properties(board.c round.c cat.c cat_voice.c core_touch.c
         home_scene.c memos.c pixel_font.c sd_card.c touch_input.c voice_shortcut.c
         PROPERTIES COMPILE_OPTIONS "-O2")
     foreach(component lvgl__lvgl esp_lcd esp_driver_spi esp_driver_i2s)

@@ -1,0 +1,3 @@
+config DAYLIGHT_EMODOT
+    bool
+    default y

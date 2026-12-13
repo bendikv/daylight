@@ -22,7 +22,19 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "sdkconfig.h"
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "emodot.h"
+// VIEWESMART ESP32S3-EMO-Dot / emo-dot-1.8/config.h. Standard EchoEar
+// audio pins would drive this board's display, touch and SD card lines.
+#define BSP_I2S_MCLK GPIO_NUM_11
+#define BSP_I2S_SCLK GPIO_NUM_14
+#define BSP_I2S_LCLK GPIO_NUM_13
+#define BSP_I2S_DOUT GPIO_NUM_12
+#define BSP_I2S_DSIN GPIO_NUM_38
+#else
 #include "bsp/esp-bsp.h"
+#endif
 #include "esp_codec_dev_defaults.h"
 #include "driver/i2s_std.h"
 #include "driver/gpio.h"
@@ -98,7 +110,9 @@ static audio_buffers_t *audio_buffers;
 #define right_mic (audio_buffers->right_mic)
 #define stereo_out (audio_buffers->stereo_out)
 #define stereo_in (audio_buffers->stereo_in)
+#ifndef CONFIG_DAYLIGHT_EMODOT
 static int pll_status, class_d_status, pll_source;
+#endif
 static bool amp_ready;
 
 /* text is English and goes to the status the USB port reports; shown is what
@@ -487,6 +501,36 @@ void memos_status(view_t *view)
     if (reload) xTaskNotify(worker, SCAN, eSetBits);
 }
 
+#ifdef CONFIG_DAYLIGHT_EMODOT
+// The Emo-Dot traces put ES7210 at 0x41, unlike the development kit's
+// default 0x40. Verify the read-only chip ID before any codec writes or
+// driving the amplifier. A missing ADC must not break speaker playback.
+enum { EMODOT_MIC_ADDR = 0x41, EMODOT_DAC_ADDR = 0x18 };
+
+static bool codec_present(bool recording)
+{
+    i2c_master_bus_handle_t bus = emodot_i2c();
+    uint8_t addr = recording ? EMODOT_MIC_ADDR : EMODOT_DAC_ADDR;
+    if (!bus || i2c_master_probe(bus, addr, 50) != ESP_OK) return false;
+    const i2c_device_config_t config = {.dev_addr_length=I2C_ADDR_BIT_LEN_7, .device_address=addr,
+                                        .scl_speed_hz=400000};
+    i2c_master_dev_handle_t dev;
+    if (i2c_master_bus_add_device(bus, &config, &dev) != ESP_OK) return false;
+    uint8_t hi, lo, reg = recording ? 0x3d : 0xfd;
+    bool ok = i2c_master_transmit_receive(dev, &reg, 1, &hi, 1, 50) == ESP_OK;
+    ++reg;
+    ok = ok && i2c_master_transmit_receive(dev, &reg, 1, &lo, 1, 50) == ESP_OK &&
+         ((hi << 8) | lo) == (recording ? 0x7210 : 0x8311);
+    i2c_master_bus_rm_device(dev);
+    return ok;
+}
+
+static bool setup_amplifier_pin(void)
+{
+    // board_init already configured the pin. Keep it low during codec setup.
+    return gpio_set_level(EMODOT_PA_EN, 0) == ESP_OK;
+}
+#else
 // Set only the power and expander pins assigned to the CoreS3 audio path.
 // Some bootloaders leave AW9523 P0.2 configured as an input (AW88298 reset).
 static bool update_bits(i2c_master_dev_handle_t device, uint8_t reg, uint8_t mask, uint8_t bits)
@@ -528,8 +572,9 @@ static bool enable_audio_power(void)
     board_pin_unlock();
     return ok;
 }
+#endif
 
-/* Pin 0 carries the audio clock. The board's green light is taken to follow
+/* On CoreS3 pin 0 carries the audio clock. The board's green light is taken to follow
    the same line, lit while it is low: it lights in download mode, which is
    that pin held low, and the power chip's own light is set off (register 69).
    Left on the pin, the clock held it low until the first sound and after that
@@ -549,9 +594,14 @@ static void clock_pin(bool driven)
 
 static bool setup_audio_bus(bool recording)
 {
-    // CoreS3 drives WCK/BCK/DOUT from I²S1 TX. I²S0 only observes the pad
+    // Drive WCK/BCK/DOUT from I²S1 TX. I²S0 only observes the pad
     // clocks in slave mode when a recording or the explicit test needs input.
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (!(recording ? mic : speaker) && !codec_present(recording)) return false;
+    if (!recording && !speaker && !setup_amplifier_pin()) return false;
+#else
     if (!tx_chan && !enable_audio_power()) return false;
+#endif
     for (int dir = 0; dir <= (int)recording; ++dir) {
         i2s_chan_handle_t *handle = dir ? &rx_chan : &tx_chan;
         if (*handle) continue;
@@ -579,19 +629,35 @@ static bool setup_audio_bus(bool recording)
 
 static const audio_codec_if_t *new_codec(bool recording)
 {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    i2c_master_bus_handle_t bus = emodot_i2c();
+    if (!bus) return NULL;
+    audio_codec_i2c_cfg_t i2c = {.port=I2C_NUM_0, .bus_handle=bus,
+        .addr=(recording ? EMODOT_MIC_ADDR : EMODOT_DAC_ADDR) << 1};
+#else
     i2c_master_bus_handle_t bus;
     if (i2c_master_get_bus_handle(BSP_I2C_NUM, &bus) != ESP_OK) return NULL;
     audio_codec_i2c_cfg_t i2c = {.port=BSP_I2C_NUM, .bus_handle=bus,
         .addr=recording ? ES7210_CODEC_DEFAULT_ADDR : AW88298_CODEC_DEFAULT_ADDR};
+#endif
     const audio_codec_ctrl_if_t *control = audio_codec_new_i2c_ctrl(&i2c);
     if (!control) return NULL;
     const audio_codec_if_t *codec;
     if (recording) {
+        // Use MIC1/2 only. Do not mix the speaker reference into voice.
         es7210_codec_cfg_t config = {.ctrl_if=control, .mic_selected=ES7210_SEL_MIC1|ES7210_SEL_MIC2};
         codec = es7210_codec_new(&config);
     } else {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        // The codec driver would enable PA at construction, before the
+        // DAC level is set. Gate it explicitly in start_amp/stop_amp.
+        es8311_codec_cfg_t config = {.ctrl_if=control, .codec_mode=ESP_CODEC_DEV_WORK_MODE_DAC,
+                                     .pa_pin=-1, .use_mclk=true, .no_dac_ref=true};
+        codec = es8311_codec_new(&config);
+#else
         aw88298_codec_cfg_t config = {.ctrl_if=control, .reset_pin=-1};
         codec = aw88298_codec_new(&config);
+#endif
     }
     if (!codec) audio_codec_delete_ctrl_if(control);
     return codec;
@@ -603,6 +669,26 @@ static int read_codec_reg(const audio_codec_if_t *codec, int reg)
     return codec && codec->get_reg(codec, reg, &value) == ESP_CODEC_DEV_OK ? value : -1;
 }
 
+#ifdef CONFIG_DAYLIGHT_EMODOT
+static bool start_amp(const audio_codec_if_t *codec)
+{
+    // Fixed DAC headroom. The existing per-stream PCM gains still control
+    // playback, the independent Daily Alarm level and the volume slider.
+    amp_ready = codec->enable(codec, true) == ESP_CODEC_DEV_OK &&
+                codec->set_vol(codec, -6.0f) == ESP_CODEC_DEV_OK &&
+                codec->mute(codec, false) == ESP_CODEC_DEV_OK &&
+                read_codec_reg(codec, 0x32) > 0 && (read_codec_reg(codec, 0x31) & 0x60) == 0 &&
+                gpio_set_level(EMODOT_PA_EN, 1) == ESP_OK;
+    return amp_ready;
+}
+
+static bool stop_amp(const audio_codec_if_t *codec)
+{
+    bool ok = gpio_set_level(EMODOT_PA_EN, 0) == ESP_OK;
+    if (codec->mute(codec, true) != ESP_CODEC_DEV_OK) ok = false;
+    return codec->enable(codec, false) == ESP_CODEC_DEV_OK && ok;
+}
+#else
 static int wait_amp_status(const audio_codec_if_t *codec, unsigned mask)
 {
     int status = -1;
@@ -644,12 +730,18 @@ static bool start_amp(const audio_codec_if_t *codec)
     return amp_ready;
 }
 
+#endif
+
 static bool close_path(bool recording)
 {
     const audio_codec_if_t *codec = recording ? mic : speaker;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    bool ok = codec && (recording ? codec->enable(codec, false) == ESP_CODEC_DEV_OK : stop_amp(codec));
+#else
     bool ok = codec && (recording ? codec->enable(codec, false) == ESP_CODEC_DEV_OK :
                                     codec->mute(codec, true) == ESP_CODEC_DEV_OK &&
                                     codec->set_reg(codec, 0x04, 0x4003) == ESP_CODEC_DEV_OK);
+#endif
     if (recording) {
         if (mic_running && i2s_channel_disable(rx_chan) != ESP_OK) ok = false;
         mic_running = false;
@@ -985,9 +1077,14 @@ static void test_audio_paths(void)
     int peak = 0, low = INT16_MAX, high = INT16_MIN, status[3] = {-1,-1,-1};
     unsigned sent_blocks = 0, captured_blocks = 0;
     bool output_open = open_audio(false);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    int amp_vol = read_codec_reg(speaker, 0x32), control = read_codec_reg(speaker, 0x31);
+    int format = read_codec_reg(speaker, 0x09);
+#else
     int chip_id = read_codec_reg(speaker, 0), amp_vol = read_codec_reg(speaker, 0x0c);
     int control = read_codec_reg(speaker, 0x04), format = read_codec_reg(speaker, 0x06);
     int vbat = -1, pvdd = -1;
+#endif
     unsigned edges[4] = {0};
     int solo = -1;
     if (output_open) {
@@ -1016,8 +1113,10 @@ static void test_audio_paths(void)
                 edges[1] = pad_frequency(BSP_I2S_LCLK);
                 edges[2] = pad_frequency(BSP_I2S_DOUT);
                 edges[3] = pad_frequency(BSP_I2S_MCLK); /* the clock has its pin while audio is open */
+#ifndef CONFIG_DAYLIGHT_EMODOT
                 vbat = read_codec_reg(speaker, 0x12);
                 pvdd = read_codec_reg(speaker, 0x14);
+#endif
             }
             if (!rx || b < 12) continue; // Allow the full RX/TX DMA paths to settle.
             for (int i = 0; i < BLOCK; ++i) {
@@ -1047,6 +1146,16 @@ static void test_audio_paths(void)
         }
         if (matched) { acoustic = true; lane = ch; break; }
     }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    printf("DL AUDIO mic=%s peak=%d speaker=%s acoustic=%s mic_lane=%d ambient=%.0f,%.0f tones=%.0f,%.0f "
+           "off=%.0f,%.0f right=%.0f,%.0f codec=ES8311 ctrl=%02x fmt=%02x vol=%02x solo=%02x "
+           "live=%02x,%02x,%02x clock_hz=%u,%u,%u tx_bytes=%u rx_bytes=%u mclk_hz=%u\n",
+           rx?"ok":"failed", peak, tx && amp_ready?"ok":"failed", acoustic?"ok":"failed", lane+1,
+           bins[lane][0][0], bins[lane][0][1], bins[lane][1][0], bins[lane][2][1],
+           bins[lane][2][0], bins[lane][1][1], bins[1][1][0], bins[1][2][1],
+           control, format, amp_vol, solo, status[0], status[1], status[2], edges[0], edges[1], edges[2],
+           sent_blocks*(unsigned)sizeof(stereo_out), captured_blocks*(unsigned)sizeof(stereo_in), edges[3]);
+#else
     printf("DL AUDIO mic=%s peak=%d speaker=%s acoustic=%s mic_lane=%d ambient=%.0f,%.0f tones=%.0f,%.0f "
            "off=%.0f,%.0f right=%.0f,%.0f chip=%04x ctrl=%04x fmt=%04x vol=%04x vbat=%x pvdd=%x "
            "solo=%04x live=%04x,%04x,%04x pll=%04x,%d switch=%04x clock_hz=%u,%u,%u tx_bytes=%u rx_bytes=%u mclk_hz=%u\n",
@@ -1055,6 +1164,7 @@ static void test_audio_paths(void)
            bins[lane][2][0], bins[lane][1][1], bins[1][1][0], bins[1][2][1], chip_id,
            control, format, amp_vol, vbat, pvdd, solo, status[0], status[1], status[2], pll_status, pll_source, class_d_status, edges[0], edges[1], edges[2],
            sent_blocks*(unsigned)sizeof(stereo_out), captured_blocks*(unsigned)sizeof(stereo_in), edges[3]);
+#endif
     fflush(stdout);
 }
 

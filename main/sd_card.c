@@ -1,8 +1,12 @@
+#include "sdkconfig.h"
 #include "sd_card.h"
 #include "lang.h"
-#include "crashlog.h"
 #include "events.h"
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "driver/sdmmc_host.h"
+#else
 #include "board.h"
+#include "crashlog.h"
 #include "io_wake.h"
 #include "bsp/esp-bsp.h"
 #include "driver/gpio.h"
@@ -11,11 +15,14 @@
 #include "driver/spi_master.h"
 #include "esp_lcd_panel_io_interface.h"
 #include "esp_lcd_io_spi.h"
+#include "esp_rom_gpio.h"
+#include "soc/spi_periph.h"
+#endif
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_rom_crc.h"
-#include "esp_rom_gpio.h"
+#include "sd_protocol_defs.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
@@ -25,7 +32,6 @@
 #include "diskio_impl.h"
 #include "diskio_sdmmc.h"
 #include "sdmmc_cmd.h"
-#include "soc/spi_periph.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdatomic.h>
@@ -39,20 +45,24 @@ enum { SD_SAFE_KHZ = 4000, RATE_SECTOR = 512, RATE_BURST = 8, RATE_SPAN = 128 };
 _Static_assert(RATE_SPAN % RATE_BURST == 0, "The card sample uses complete bursts");
 
 static SemaphoreHandle_t bus_lock, volume_lock;
-static i2c_master_dev_handle_t pmic, expander;
 static portMUX_TYPE info_guard = portMUX_INITIALIZER_UNLOCKED;
 static sd_info_t info = {.state=SD_UNKNOWN, .generation=1, .detail=N_("Checking card")};
 static sdmmc_card_t card;
-static sdspi_dev_handle_t slot = -1;
 static BYTE drive = FF_DRV_NOT_USED;
 static char volume[3];
 static FATFS *fs;
-static uint32_t mounted_cid[4];
 static atomic_uint_fast32_t write_revision;
 static bool detected_fault, verify_media;
 static bool qualifying_rate;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+static int slot = -1;
+#else
+static i2c_master_dev_handle_t pmic, expander;
+static sdspi_dev_handle_t slot = -1;
+static uint32_t mounted_cid[4];
 static esp_lcd_panel_io_handle_t raw_lcd;
 static esp_lcd_panel_io_t lcd_io;
+#endif
 
 static void publish(sd_state_t state, const char *detail, bool new_generation)
 {
@@ -83,6 +93,55 @@ uint32_t sd_card_write_revision(void)
     return (uint32_t)atomic_load_explicit(&write_revision, memory_order_relaxed);
 }
 
+#ifdef CONFIG_DAYLIGHT_EMODOT
+/* VIEWESMART EMO-Dot 1.8: schematic V2.1 and image/pin_de.png agree.
+   Do not reuse the sample project's SD macros: GPIO38 belongs to I2S.
+   No card switch or independent SD power. In native SD mode a newly
+   inserted card cannot respond to the selected card's CMD13 or accept
+   data until we enumerate it under a fresh generation. */
+static bool media_present(void)
+{
+    return slot >= 0 && !detected_fault && sdmmc_get_status(&card) == ESP_OK;
+}
+
+static esp_err_t sd_command(int handle, sdmmc_command_t *cmd)
+{
+    if (verify_media && detected_fault) return ESP_ERR_INVALID_STATE;
+    if (verify_media && SCF_CMD(cmd->flags) == SCF_CMD_ADTC && !(cmd->flags & SCF_CMD_READ))
+        atomic_fetch_add_explicit(&write_revision, 1, memory_order_relaxed);
+    esp_err_t err = sdmmc_host_do_transaction(handle, cmd);
+    /* Native SDMMC reports response errors separately from host errors. */
+    if (verify_media && !qualifying_rate && (err != ESP_OK || cmd->error != ESP_OK)) {
+        detected_fault = true;
+        publish(SD_FAULT, N_("Card I/O failed or media changed"), true);
+    }
+    return err;
+}
+
+static esp_err_t attach_card(void)
+{
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    host.flags = SDMMC_HOST_FLAG_1BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
+    host.max_freq_khz = SD_SAFE_KHZ;
+    host.do_transaction = sd_command;
+    const sdmmc_slot_config_t pins = {
+        .clk = GPIO_NUM_9, .cmd = GPIO_NUM_10, .d0 = GPIO_NUM_3, .width = 1,
+        .d1 = GPIO_NUM_NC, .d2 = GPIO_NUM_NC, .d3 = GPIO_NUM_NC,
+        .d4 = GPIO_NUM_NC, .d5 = GPIO_NUM_NC, .d6 = GPIO_NUM_NC, .d7 = GPIO_NUM_NC,
+        .cd = SDMMC_SLOT_NO_CD, .wp = SDMMC_SLOT_NO_WP,
+    };
+    esp_err_t err = sdmmc_host_init();
+    if (err != ESP_OK) return err;
+    slot = host.slot;
+    err = sdmmc_host_init_slot(slot, &pins);
+    if (err != ESP_OK) return err;
+    err = sdmmc_card_init(&host, &card);
+    if (err == ESP_ERR_TIMEOUT) return ESP_ERR_NOT_FOUND;
+    if (err == ESP_OK && (!card.is_mem || !card.csd.capacity || card.csd.sector_size != RATE_SECTOR))
+        return ESP_ERR_NOT_SUPPORTED;
+    return err;
+}
+#else
 static bool reg_update(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t mask, uint8_t bits)
 {
     uint8_t before;
@@ -148,6 +207,32 @@ static esp_err_t read_cid(uint32_t out[4])
     return sd_command(slot, &cmd);
 }
 
+static bool media_present(void)
+{
+    uint32_t current[4];
+    return presence() == 1 && read_cid(current) == ESP_OK && !memcmp(current, mounted_cid, sizeof(current));
+}
+
+static esp_err_t attach_card(void)
+{
+    if (!slot_power(true)) return ESP_FAIL;
+    vTaskDelay(pdMS_TO_TICKS(30));
+    sdspi_device_config_t dev = SDSPI_DEVICE_CONFIG_DEFAULT();
+    dev.host_id = BSP_LCD_SPI_NUM;
+    dev.gpio_cs = BSP_SD_SPI_CS;
+    esp_err_t err = sdspi_host_init_device(&dev, &slot);
+    if (err != ESP_OK) return err;
+    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+    host.slot = slot;
+    host.max_freq_khz = SD_SAFE_KHZ;
+    host.command_timeout_ms = 500;
+    host.do_transaction = sd_command;
+    err = sdmmc_card_init(&host, &card);
+    if (err != ESP_OK) return err;
+    return read_cid(mounted_cid);
+}
+#endif
+
 static uint32_t sector_u32(const uint8_t *p)
 {
     return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
@@ -197,10 +282,15 @@ static void detach(void)
         drive = FF_DRV_NOT_USED;
     }
     if (slot >= 0) {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        sdmmc_host_deinit_slot(slot);
+        slot = -1;
+#else
         sdspi_host_remove_device(slot);
         slot = -1;
         gpio_set_level(BSP_SD_SPI_CS, 1);
         gpio_set_direction(BSP_SD_SPI_CS, GPIO_MODE_OUTPUT);
+#endif
     }
     detected_fault = false;
 }
@@ -209,6 +299,9 @@ static esp_err_t mount_locked(void)
 {
     sd_info_t old;
     sd_card_status(&old);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (old.state == SD_MOUNTED && media_present()) return ESP_OK;
+#else
     int inserted = presence();
     if (inserted <= 0) {
         detach();
@@ -218,26 +311,12 @@ static esp_err_t mount_locked(void)
         return ESP_ERR_NOT_FOUND;
     }
     if (old.state == SD_MOUNTED && !detected_fault) return ESP_OK;
-    // Power-up and CMD0 must finish before the first LCD transaction on new media.
+#endif
+    // On CoreS3, power-up and CMD0 must precede the first LCD transaction on new media.
     xSemaphoreTakeRecursive(bus_lock, portMAX_DELAY);
     detach();
     publish(SD_PRESENT, N_("Identifying card"), true);
-    esp_err_t err = ESP_FAIL;
-    if (!slot_power(true)) goto fail;
-    vTaskDelay(pdMS_TO_TICKS(30));
-    sdspi_device_config_t dev = SDSPI_DEVICE_CONFIG_DEFAULT();
-    dev.host_id = BSP_LCD_SPI_NUM;
-    dev.gpio_cs = BSP_SD_SPI_CS;
-    err = sdspi_host_init_device(&dev, &slot);
-    if (err != ESP_OK) goto fail;
-    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
-    host.slot = slot;
-    host.max_freq_khz = SD_SAFE_KHZ;
-    host.command_timeout_ms = 500;
-    host.do_transaction = sd_command;
-    err = sdmmc_card_init(&host, &card);
-    if (err != ESP_OK) goto fail;
-    err = read_cid(mounted_cid);
+    esp_err_t err = attach_card();
     if (err != ESP_OK) goto fail;
     verify_media = true;
     xSemaphoreGiveRecursive(bus_lock);
@@ -265,7 +344,14 @@ fail:
     xSemaphoreGiveRecursive(bus_lock);
 disk_fail:
     detach();
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (err == ESP_ERR_NOT_FOUND) {
+        publish(SD_ABSENT, N_("No card inserted"), true);
+        return err;
+    }
+#else
     slot_power(false);
+#endif
     char detail[64];
     snprintf(detail, sizeof(detail), tr("Card initialization: %s"), esp_err_to_name(err));
     publish(SD_FAULT, detail, true);
@@ -277,6 +363,9 @@ esp_err_t sd_card_mount(void)
     if (!volume_lock || xSemaphoreTake(volume_lock, pdMS_TO_TICKS(2000)) != pdTRUE) return ESP_ERR_TIMEOUT;
     esp_err_t result = mount_locked();
     xSemaphoreGive(volume_lock);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    sd_card_detect_event();
+#endif
     return result;
 }
 
@@ -286,8 +375,7 @@ static bool current_card(uint32_t generation, bool mounted)
     sd_card_status(&s);
     if (generation != s.generation || (s.state != SD_MOUNTED && (mounted || s.state != SD_UNSUPPORTED)))
         return false;
-    uint32_t current[4];
-    if (presence() == 1 && read_cid(current) == ESP_OK && !memcmp(current, mounted_cid, sizeof(current))) return true;
+    if (media_present()) return true;
     detected_fault = true;
     publish(SD_FAULT, N_("Card removed or changed"), true);
     return false;
@@ -321,9 +409,14 @@ esp_err_t sd_card_eject(uint32_t generation)
     esp_err_t err = ESP_ERR_INVALID_STATE;
     if (s.generation == generation && (s.state == SD_MOUNTED || s.state == SD_UNSUPPORTED || s.state == SD_FAULT)) {
         detach();
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        publish(SD_EJECTED, N_("Safe to remove"), true);
+        err = ESP_OK;
+#else
         bool off = slot_power(false);
         publish(off ? SD_EJECTED : SD_FAULT, off ? N_("Safe to remove") : N_("Card power control unavailable"), true);
         err = off ? ESP_OK : ESP_FAIL;
+#endif
     }
     xSemaphoreGive(volume_lock);
     return err;
@@ -339,9 +432,8 @@ esp_err_t sd_card_format(uint32_t generation, uint32_t serial)
 static esp_err_t set_rate(unsigned khz, int *actual)
 {
     if (xSemaphoreTakeRecursive(bus_lock, pdMS_TO_TICKS(1500)) != pdTRUE) return ESP_ERR_TIMEOUT;
-    /* The SDK removes and re-adds the SPI device when its clock changes. */
-    esp_err_t err = sdspi_host_set_card_clk(slot, khz);
-    if (err == ESP_OK && actual) err = sdspi_host_get_real_freq(slot, actual);
+    esp_err_t err = card.host.set_card_clk(slot, khz);
+    if (err == ESP_OK && actual) err = card.host.get_real_freq(slot, actual);
     xSemaphoreGiveRecursive(bus_lock);
     return err;
 }
@@ -412,6 +504,10 @@ esp_err_t sd_card_check_rate(uint32_t generation, char *message, size_t capacity
 
 esp_err_t sd_card_selftest(uint32_t generation)
 {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    (void)generation;
+    return ESP_ERR_NOT_SUPPORTED;
+#else
     if (!sd_card_acquire(generation, 1000)) return ESP_ERR_INVALID_STATE;
     char dir[28], path[44];
     int made = -1;
@@ -441,6 +537,7 @@ esp_err_t sd_card_selftest(uint32_t generation)
     }
     sd_card_release();
     return ok ? ESP_OK : ESP_FAIL;
+#endif
 }
 
 static TaskHandle_t detect_task;
@@ -453,6 +550,23 @@ void sd_card_detect_event(void)
 static void monitor(void *arg)
 {
     (void)arg;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    /* No mechanical detect signal. Check only an admitted card and only
+       between leases. After insertion use SD Manager > Mount, avoiding
+       repeated blind CMD0 resets, including after a deliberate eject. */
+    for (;;) {
+        sd_info_t s;
+        sd_card_status(&s);
+        bool idle = s.state != SD_MOUNTED && s.state != SD_UNSUPPORTED && s.state != SD_FAULT;
+        ulTaskNotifyTake(pdTRUE, idle ? portMAX_DELAY : pdMS_TO_TICKS(2000));
+        if (xSemaphoreTake(volume_lock, 0) != pdTRUE) continue;
+        if (verify_media && !media_present()) {
+            detach();
+            publish(SD_ABSENT, N_("Card removed or changed"), true);
+        }
+        xSemaphoreGive(volume_lock);
+    }
+#else
     int prior = -2, stable = 0;
     for (;;) {
         /* Extra settling samples follow an edge. A slow poll also covers a
@@ -477,6 +591,7 @@ static void monitor(void *arg)
         }
         xSemaphoreGive(volume_lock);
     }
+#endif
 }
 
 void sd_card_monitor_start(void)
@@ -485,6 +600,7 @@ void sd_card_monitor_start(void)
         ESP_LOGE("sd", "Detection task unavailable; use explicit mount");
 }
 
+#ifndef CONFIG_DAYLIGHT_EMODOT
 /* A frame of several strips keeps the bus from its first strip to its last.
    A strip that is not the last is handed to the DMA and the call returns, so
    the next strip is drawn while this one goes to the panel; the next command
@@ -542,12 +658,17 @@ esp_err_t sd_card_lcd_io(esp_lcd_panel_io_handle_t *out)
     *out = &lcd_io;
     return ESP_OK;
 }
+#endif
 
 esp_err_t sd_card_bus_init(void)
 {
     bus_lock = xSemaphoreCreateRecursiveMutex();
     volume_lock = xSemaphoreCreateMutex();
     if (!bus_lock || !volume_lock) return ESP_ERR_NO_MEM;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    /* No GPIO changes, probes or volume access before SD Manager > Mount. */
+    publish(SD_UNKNOWN, N_("Mount an SD card"), false);
+#else
     i2c_master_bus_handle_t i2c;
     if (i2c_master_get_bus_handle(BSP_I2C_NUM, &i2c) != ESP_OK) return ESP_FAIL;
     i2c_device_config_t dev = {.device_address=0x34, .dev_addr_length=I2C_ADDR_BIT_LEN_7, .scl_speed_hz=400000};
@@ -573,5 +694,6 @@ esp_err_t sd_card_bus_init(void)
         slot_power(false);
         publish(SD_UNKNOWN, N_("Card driver unavailable"), true);
     }
+#endif
     return ESP_OK;
 }
