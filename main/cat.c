@@ -39,14 +39,14 @@ static const char *const need_names[NEEDS] = {"food", "play", "company"};
 typedef enum {
     A_IDLE, A_SWISH, A_WASH, A_TUMMY, A_EAT, A_POOP, A_CLAWS, A_PEEK, A_SNEEZE, A_RUB, A_SLEEP, A_YARN, A_DOWN,
 #ifdef CONFIG_DAYLIGHT_EMODOT
-    A_BUTTERFLY, A_STAR, A_KNEAD, A_BOX, A_LEAF,
+    A_BUTTERFLY, A_STAR, A_KNEAD, A_BOX, A_LEAF, A_BRUSH,
 #endif
     A_SKY, A_ASK, A_PETTED, A_ANNOYED, A_WOKEN, A_HOME, A_SULK, A_STRETCH, ACTS
 } act_t;
 static const char *const act_names[ACTS] = {"idle", "swish", "wash", "tummy", "eat", "poop", "claws", "peek", "sneeze", "rub", "sleep",
                                             "yarn", "down",
 #ifdef CONFIG_DAYLIGHT_EMODOT
-                                            "butterfly", "star", "knead", "box", "leaf",
+                                            "butterfly", "star", "knead", "box", "leaf", "brush",
 #endif
                                             "sky", "ask", "petted", "annoyed", "woken", "home", "sulk", "stretch"};
 
@@ -100,6 +100,7 @@ static struct cat_state {
     uint8_t tap_count;
 #ifdef CONFIG_DAYLIGHT_EMODOT
     pet_t pet;
+    uint8_t next_game;
     bool replied;
     uint32_t replied_at_ms;
 #endif
@@ -464,7 +465,11 @@ static bool act_rub(void)
 static bool act_sleep(void)
 {
     BEGIN;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    WALK(HOME_X, U(6));
+#else
     WALK(HOME_X, U(2)); /* in its place, clear of the time */
+#endif
     cat.dir = 1;
     HOLD(CAT_SIT_BLINK, 3); /* heavy eyes first */
     HOLD(CAT_SIT_A, 3);
@@ -820,7 +825,7 @@ static bool act_stretch(void)
 /* The plaything is drawn in front of the cat, so it can hide behind a
    carton or press each paw into a cushion. Like yarn, it goes away on
    interruption. All five games are silent. */
-enum { WINGS_OPEN, WINGS_CLOSED, STAR, TWINKLE, PAW_LEFT, PAW_RIGHT, CARTON, LEAF, EDGE_ON };
+enum { WINGS_OPEN, WINGS_CLOSED, STAR, TWINKLE, PAW_LEFT, PAW_RIGHT, CARTON, LEAF, EDGE_ON, COMB };
 static void toy(int prop, float x, int y)
 {
     if (cat.ball < 0) cat.ball = thing_new(prop, x, y);
@@ -829,6 +834,25 @@ static void toy(int prop, float x, int y)
     t->prop = prop;
     t->x = x;
     t->y = y;
+}
+static bool act_brush(void)
+{
+    BEGIN;
+    WALK(HOME_X, 6);
+    cat.dir = 1;
+    for (cat.i = 0; cat.i < 30; ++cat.i) {
+        cat.j = cat.i % 10;
+        cat.pose = cat.j < 6 ? CAT_RUB_A : CAT_RUB_B;
+        cat.dx = cat.j < 6 ? 2 : -2;
+        toy(COMB, cat.x + 16 - 4 * (cat.j < 6 ? cat.j : 10 - cat.j),
+            FLOOR - (cat.j < 6 ? 24 : 32));
+        if (cat.j == 4) heart(cat.x - 22, FLOOR - 40);
+        YIELD;
+    }
+    cat.dx = 0;
+    thing_drop(&cat.ball);
+    HOLD(CAT_SIT_HAPPY, 4);
+    END;
 }
 static bool act_butterfly(void)
 {
@@ -959,7 +983,7 @@ static bool act_leaf(void)
 static bool (*const acts[ACTS])(void) = {act_idle, act_swish, act_wash, act_tummy, act_eat, act_poop, act_claws, act_peek, act_sneeze, act_rub,
                                          act_sleep, act_yarn, act_down,
 #ifdef CONFIG_DAYLIGHT_EMODOT
-                                         act_butterfly, act_star, act_knead, act_box, act_leaf,
+                                         act_butterfly, act_star, act_knead, act_box, act_leaf, act_brush,
 #endif
                                          act_sky, act_ask, act_petted, act_annoyed, act_woken, act_home, act_sulk,
                                          act_stretch};
@@ -1103,6 +1127,11 @@ static void pet(pet_t kind)
     given(NEED_COMPANY);
     speak(cat.world.focus && kind < PET_STROKE ? CAT_SAYS_MEOW : sounds[kind], true);
 }
+static void next_pet(void)
+{
+    pet((pet_t)cat.tap_count);
+    if (cat.act == A_PETTED) cat.tap_count = (cat.tap_count + 1) % PET_STROKE;
+}
 #endif
 /* A touch at (x, y) on the page; true when it was the cat's. */
 static bool touched(int x, int y)
@@ -1127,8 +1156,7 @@ static bool touched(int x, int y)
             speak(CAT_SAYS_MEOW, true);
         }
     } else {
-        pet((pet_t)cat.tap_count);
-        if (cat.act == A_PETTED) cat.tap_count = (cat.tap_count + 1) % PET_STROKE;
+        next_pet();
     }
 #else
     uint8_t recent = 0;
@@ -1270,6 +1298,13 @@ static const toy_art_t toys[] = {
         "..#y#.."
         ".#y#..."
         "#.#...."},
+    [COMB] = {10, 6,
+        "........##"
+        ".#######y#"
+        "#pwpppyy#."
+        "########.."
+        "#w#w#w#..."
+        ".#.#.#...."},
 };
 static void draw_toy(lv_layer_t *layer, const lv_area_t *page, const thing_t *t)
 {
@@ -1512,6 +1547,51 @@ static void settle(void)
     cat.line = 0;
     cat.pose = CAT_SIT_A;
 }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+void cat_care(cat_action_t action)
+{
+    static const act_t games[] = {A_BUTTERFLY, A_STAR, A_KNEAD, A_BOX, A_LEAF, A_YARN};
+    if (!cat.on || !showing() || cat.world.alarm || (unsigned)action >= CAT_ACTIONS) return;
+    // The dock can call the cat back from a hiding place or a climb.
+    if (cat.hidden || cat.act == A_PEEK || cat.act == A_SKY || cat.y != FLOOR) {
+        settle();
+        cat.x = HOME_X;
+    }
+    switch (action) {
+    case CAT_FEED:
+        if (cat.act != A_EAT) start(A_EAT);
+        // The bowl was served even if another dock button changes the animation.
+        given(NEED_FOOD);
+        speak(CAT_SAYS_TRILL, true);
+        break;
+    case CAT_PLAY:
+        start(games[cat.next_game]);
+        cat.next_game = (cat.next_game + 1) % (sizeof(games) / sizeof(*games));
+        given(NEED_PLAY);
+        speak(CAT_SAYS_MEOW, true);
+        break;
+    case CAT_PET:
+        if (finish_activity()) settle();
+        next_pet();
+        show();
+        return;
+    case CAT_BRUSH:
+        start(A_BRUSH);
+        given(NEED_COMPANY);
+        speak(CAT_SAYS_PURR, true);
+        break;
+    case CAT_NAP:
+        start(cat.act == A_SLEEP ? A_WOKEN : A_SLEEP);
+        if (cat.act == A_SLEEP) speak(CAT_SAYS_PURR, true);
+        else speak(CAT_SAYS_TRILL, true);
+        break;
+    default: return;
+    }
+    // Draw the first frame on release, without waiting for the next 125 ms beat.
+    tick();
+    show();
+}
+#endif
 void cat_rest(int level)
 {
     load();
@@ -1740,7 +1820,7 @@ static bool test_playthings(void)
         if (strlen(toys[i].rows) != (size_t)toys[i].w * toys[i].h) return fail("Invalid toy sprite");
     test_world(12, cat.world.uptime_s);
     unsigned sounds = cat.said_count;
-    for (int act = A_BUTTERFLY; act <= A_LEAF; ++act) {
+    for (int act = A_BUTTERFLY; act <= A_BRUSH; ++act) {
         for (int pass = 0; pass < 2; ++pass) {
             at_home();
             cat.world.focus = pass == 0;

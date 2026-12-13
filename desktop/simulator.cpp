@@ -3116,12 +3116,26 @@ void test_scenic_home(const std::filesystem::path &directory)
     at_time(15, 0);
     expect(home_scene_light(&x, &y, &radius) && x > 200, "The afternoon sun is past the time");
     expect_pixel(x, y + 6, 0xFFEB58, "The sun is the kit's yellow");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    at_time(15, 46);
+#else
     at_time(15, 39);
+#endif
     expect(home_scene_light(&x, &y, &radius), "The sun remains visible before its vertical step");
     const int prior_x = x, prior_y = y;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    at_time(15, 47);
+#else
     at_time(15, 40);
+#endif
     expect(home_scene_light(&x, &y, &radius) && x == prior_x && y == prior_y + 2, "The light can move down without moving across");
     expect_pixel(x, y + radius, 0xFFEB58, "The vertical step redraws the sun below the clock text");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    at_time(18, 18);
+    expect(home_scene_light(&x,&y,&radius) && radius==16 && home_scene_bright(x-8,y+4), "Crescent is visible above the peaks at dusk");
+    expect_pixel(x-8, y+4, KIT_PAPER, "The moon is clear of the mountains");
+    save_png(directory / "scenic-1818.png");
+#endif
     at_time(0, 0);
     expect_pixel(4, 150, 0x162048, "The night's mountains are dark");
     at_time(9, 41);
@@ -3138,6 +3152,48 @@ void test_scenic_home(const std::filesystem::path &directory)
     tap(100, 96);
     expect_text("Focus timer");
     scenic_home_again();
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    expect_text("Feed");
+    expect_text("Brush");
+    expect_text("Nap");
+    cat_rest(1);
+    cat_rest(0);
+    expect(cat_do("hungry"), "Create a hungry cat for the Feed button");
+    tap(40, 213);
+    expect(cat_field("doing")=="eat", "Feed serves a meal");
+    cat_ticks(18);
+    tap(160, 213);
+    expect(cat_number("food")==100 && cat_field("doing")!="eat", "Pet responds while the served meal still counts");
+    cat_until_idle(directory,"meal",0);
+    for (const char *game : {"butterfly","star","knead","box","leaf","yarn"}) {
+        tap(100,213);
+        expect(cat_field("doing")==game && home_launcher_page()==0, game);
+        cat_until_idle(directory,game,0);
+    }
+    tap(160,213);
+    auto reaction = cat_field("doing");
+    expect(reaction=="petted" || reaction=="pounce" || reaction=="roll" || reaction=="wave" || reaction=="stretch", "Pet gives a reaction");
+    tap(220,213);
+    expect(cat_field("doing")=="brush", "Brush starts grooming immediately");
+    cat_ticks(5);
+    save_png(directory/"scenic-brush.png");
+    cat_until_idle(directory,"brushed",0);
+    lv_area_t nap;
+    lv_obj_get_coords(lv_obj_get_parent(wait_label("Nap")),&nap);
+    tap(cat_number("x"),nap.y1);
+    expect(cat_field("doing")=="sleep", "Nap wins at the boundary under the cat's feet");
+    cat_ticks(18);
+    tap(280,213);
+    expect(cat_field("doing")=="woken", "Tap Nap again to wake the cat");
+    cat_until_idle(directory,"awake",0);
+    drag(280,60,213);
+    expect(home_launcher_page()==1,"Swipe over the cat controls to get to apps");
+    drag(60,260,213);
+    expect(home_launcher_page()==0 && cat_field("doing")!="sleep","A swipe over Nap did not put the cat to sleep");
+    ui_check_launch(2);
+    cat_set_enabled(false);
+    scenic_home_again();
+#endif
     static const char *const docked[] = {"Focus timer", "Notes", "Tasks", "Daily alarm", "Files"};
     for (int n = 0; n < 5; ++n) {
         tap(40 + n * 60, 221);
@@ -3145,6 +3201,12 @@ void test_scenic_home(const std::filesystem::path &directory)
         expect_text(docked[n]);
         scenic_home_again();
     }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    ui_check_launch(2);
+    cat_set_enabled(true);
+    scenic_home_again();
+    expect_text("Pet");
+#else
     // A tap under the resting cat's feet belongs to the visible Files tile.
     cat_rest(1);
     cat_rest(0);
@@ -3155,6 +3217,7 @@ void test_scenic_home(const std::filesystem::path &directory)
     tap(cat_x,files_tile.y1);
     wait_label("Choose storage");
     scenic_home_again();
+#endif
     // The icons at the top right open the controls, which lead to the other apps in use.
     tap(290, 12);
     expect_text("Quick controls");
@@ -3315,8 +3378,13 @@ void test_scenic_home(const std::filesystem::path &directory)
     cat_ticks(48);
     // Shown a sun that is down among the mountains, the finger asks about Home as anywhere else.
     at_time(6, 10);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    expect(home_scene_light(&x, &y, &radius), "On the round screen even the early sun is clear of the peaks");
+    hold_finger(160, 114, 800);
+#else
     expect(!home_scene_light(&x, &y, &radius), "The early sun is out of reach");
     hold_finger(x, y - 30, 800);
+#endif
     expect_text("Home style");
     tap(160, 215);
     expect(home_launcher_scenic(), "Back from the question");

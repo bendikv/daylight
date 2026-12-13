@@ -333,7 +333,7 @@ def main(argv=None):
     pin.add_argument("words", nargs="*")
     opener = actions.add_parser("unlock", help="Open a locked device with its PIN; a wrong PIN counts as one on the screen does")
     opener.add_argument("pin")
-    pet = actions.add_parser("cat", help="Show the cat's state. 'do NAME' starts an activity (swish wash tummy eat poop claws peek sneeze rub sleep yarn down, plus butterfly star knead box leaf on EMO-Dot) or a request (hungry bored lonely). 'say NAME' plays a sound (meow trill purr sneeze crunch scratch)")
+    pet = actions.add_parser("cat", help="Show the cat's state. 'do NAME' starts an activity (swish wash tummy eat poop claws peek sneeze rub sleep yarn down, plus butterfly star knead box leaf brush on EMO-Dot) or a request (hungry bored lonely). 'say NAME' plays a sound (meow trill purr sneeze crunch scratch)")
     pet.add_argument("words", nargs="*")
     news = actions.add_parser("notice", help="Show a line of news at the foot of the display; start it with ! for a warning")
     news.add_argument("text")

@@ -5232,6 +5232,27 @@ msgid "Notes"
 msgstr "Заметки"
 
 #: main/ui.c
+msgid "Brush"
+msgstr "Щётка"
+
+#: main/ui.c
+msgid "Feed"
+msgstr "Кормить"
+
+#: main/ui.c
+msgid "Nap"
+msgstr "Сон"
+
+#: main/ui.c
+msgid "Pet"
+msgstr "Гладить"
+
+#: main/ui.c
+msgctxt "cat"
+msgid "Play"
+msgstr "Играть"
+
+#: main/ui.c
 msgid "SET THE CLOCK"
 msgstr "ПОСТАВЬТЕ ЧАСЫ"
 

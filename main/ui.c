@@ -29,6 +29,7 @@
 #include "home_scene.h"
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "round.h"
+#include "cat_dock_icons.h"
 #endif
 #include "programs.h"
 #include "voice_shortcut_app.h"
@@ -793,7 +794,7 @@ static void classic_home(lv_obj_t *page)
 #if DAYLIGHT_STAGE >= 4
 /* ---- The scenic Home's first page: the whole screen is a landscape whose
    sun and moon keep the hour, with the time, the date and what comes next
-   written on the sky, five apps along the foot, and the cat on the ground
+   written on the sky, five shortcuts along the foot, and the cat on the ground
    between. The radios and the battery stay at the top right of every page;
    a touch there opens the system controls. ---- */
 /* The five apps along the foot of the page, by Library number. */
@@ -829,11 +830,23 @@ static void horizon_home(lv_obj_t *page)
     ui.tag = label(page, 16, 66, "", body_font, KIT_PAPER);
     ui.caption = label(page, 16, 90, "", small_font, KIT_PAPER);
     static const char *const dock_names[] = {N_("Focus"), N_("Notes"), N_("Tasks"), N_("Alarm"), N_("Files")};
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    const char *const care[] = {tr("Feed"), tr_at("cat", "Play"), tr("Pet"), tr("Brush"), tr("Nap")};
+    _Static_assert(sizeof(care)/sizeof(*care) == CAT_ACTIONS, "One label per cat action");
+    bool pet_dock = cat_enabled();
+#endif
     for(int n = 0; n < 5; ++n) {
         lv_obj_t *tile = box(page, 12 + n * 60, HOME_SCENE_TALL, 56, 44, KIT_PANEL, 0);
         clickable(tile, NAV_DOCK_FIRST + n);
+        const char *caption = tr(dock_names[n]);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        if (pet_dock) {
+            cat_dock_icon(tile, n);
+            caption = care[n];
+        } else
+#endif
         app_icon_create(tile, dock_apps[n], 12, 1, 2);
-        lv_obj_t *name = kit_fitted(tile, 1, 32, 54, tr(dock_names[n]), small_font, KIT_PAPER);
+        lv_obj_t *name = kit_fitted(tile, 1, 32, 54, caption, small_font, KIT_PAPER);
         lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
     }
     horizon_values();
@@ -879,7 +892,16 @@ static void horizon_values(void)
     if(picture && home_scene_light(&x, &y, &radius)) cat_sky(x, y, radius, home_scene_bright);
     else cat_sky(0, 0, 0, NULL);
 }
-static void open_docked(int place) { resume_or_open(dock_apps[place]); }
+static void open_docked(int place)
+{
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (cat_enabled()) {
+        cat_care((cat_action_t)place);
+        return;
+    }
+#endif
+    resume_or_open(dock_apps[place]);
+}
 #ifdef CONFIG_DAYLIGHT_EMODOT
 // Both incoming and outgoing Home pages can be visible while dragging.
 round_wallpaper_t ui_round_wallpaper(void)

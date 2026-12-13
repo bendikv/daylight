@@ -76,6 +76,8 @@ bool cat_held(int x, int y);
    trills and a sustained chin rub purrs, unless sounds are muted. */
 bool cat_pet_target(int screen_x, int screen_y);
 void cat_pet_gesture(bool rub);
+typedef enum { CAT_FEED, CAT_PLAY, CAT_PET, CAT_BRUSH, CAT_NAP, CAT_ACTIONS } cat_action_t;
+void cat_care(cat_action_t action);
 #endif
 /* The owner pointed at the sun or the moon: the cat goes for it now, woken
    if it slept. False when the cat is off or the light is out of its reach. */

@@ -35,12 +35,14 @@ static const uint8_t seams[5] = {0, 12, 26, 44, 58};
 static const peak_t far_range[] = {{22, 20}, {58, 25}, {100, 19}, {142, 26}}, mid_range[] = {{8, 22}, {44, 18}, {84, 26}, {126, 20}, {158, 26}},
                     near_range[] = {{30, 10}, {72, 7}, {112, 12}, {150, 9}};
 static const uint8_t stars[][2] = {{9, 6}, {24, 16}, {37, 4}, {52, 21}, {66, 9}, {79, 30}, {92, 5}, {104, 18}, {146, 8}, {153, 27}, {17, 34}, {60, 38}, {118, 12}, {131, 33}};
-enum { SUN_R = 9, MOON_R = 8, HIGH = 46, REACH = 50 };
+enum { SUN_R = 9, MOON_R = 8, REACH = 50 };
 #ifdef CONFIG_DAYLIGHT_EMODOT
-// Keep the disc clear of the clock and the radio and battery icons.
-enum { EAST = 100, TRAVEL = 48, LOW = 69 };
+/* Keep the entire arc in open sky on the round face. Including the sun's
+   radius, cells x=102..146, y=14..42 clear the clock, clouds, status icons
+   and the line above the mountains, even at sunrise and moonrise. */
+enum { EAST = 111, TRAVEL = 26, LOW = 33, HIGH = 10 };
 #else
-enum { EAST = 10, TRAVEL = 140, LOW = 64 };
+enum { EAST = 10, TRAVEL = 140, LOW = 64, HIGH = 46 };
 #endif
 
 /* The lines on the sky: where each starts, its letters' size and its shadow's depth. */
