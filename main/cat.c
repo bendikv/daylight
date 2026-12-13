@@ -205,8 +205,8 @@ static void load(void)
 /* ---- sounds and words ---- */
 static void speak(cat_says_t sound, bool reply)
 {
-    if (cat.sounds == CAT_QUIET_OFF || cat.world.audio || night() || cat.rest) return;
-    if (cat.world.focus && !reply) return;
+    if (cat.sounds == CAT_QUIET_OFF || cat.world.audio || cat.rest) return;
+    if (!reply && (cat.world.focus || night())) return;
 #ifdef CONFIG_DAYLIGHT_EMODOT
     if (cat.world.alarm) return;
     /* Give the tap one clear reply, even when the next animation frame
@@ -1877,13 +1877,29 @@ static bool test_replies(void)
     pet(PET_CHIN);
     if (cat.pose != CAT_RUB_A || cat.said != CAT_SAYS_PURR || !run_out("chin rub") || cat.said_count != before + 4)
         return fail("A chin rub did not lean in and purr");
-    for (int quiet = 0; quiet < 5; ++quiet) {
+    // Waking a sleeping cat is a deliberate reply. Once the tap throttle
+    // expires, the rest of the night must still be quiet on its own.
+    cat.world.focus = false;
+    test_world(22, cat.world.uptime_s);
+    start(A_SLEEP);
+    for (int i = 0; i < 40 && !cat.asleep; ++i) tick();
+    if (!cat.asleep || !touched(HOME_X, FLOOR - 12) || cat.act != A_WOKEN ||
+        cat.said != CAT_SAYS_TRILL || cat.said_count != before + 5) return fail("No nighttime wake reply");
+    if (!run_out("waking at night")) return false;
+    say(CAT_SAYS_MEOW);
+    test_world(6, cat.world.uptime_s);
+    say(CAT_SAYS_CRUNCH);
+    if (cat.said_count != before + 5) return fail("An automatic sound at night");
+    cat.world.focus = true;
+    pet(PET_CHIN);
+    if (cat.said_count != before + 6 || cat.said != CAT_SAYS_PURR || !run_out("chin rub during nighttime Focus"))
+        return fail("No chin rub reply during nighttime Focus");
+    for (int quiet = 0; quiet < 4; ++quiet) {
         cat.sounds = quiet == 0 ? CAT_QUIET_OFF : CAT_QUIET;
         cat.world.audio = quiet == 1;
         cat.world.alarm = quiet == 2;
-        cat.world.hour = quiet == 3 ? 23 : 12;
-        cat.rest = quiet == 4;
-        if (!touched(HOME_X, FLOOR - 12) || cat.said_count != before + 4) return fail("A muted tap made a sound");
+        cat.rest = quiet == 3;
+        if (!touched(HOME_X, FLOOR - 12) || cat.said_count != before + 6) return fail("A muted tap made a sound");
     }
     return true;
 }
@@ -2015,7 +2031,7 @@ static bool rules(void)
         if (ask < 2 && (cat.act == A_EAT || cat.need[NEED_FOOD] > 0.25f)) return fail("The feeder came too early");
     }
     if (cat.act != A_EAT || !run_out("the feeder's meal") || cat.need[NEED_FOOD] != 1) return fail("The feeder did not come");
-    /* Silent when sounds are off, during Focus and at night. */
+    /* Automatic sounds are silent when sounds are off, during Focus and at night. */
     said = cat.said_count;
     cat.sounds = CAT_QUIET_OFF;
     say(CAT_SAYS_MEOW);

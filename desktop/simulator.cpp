@@ -3138,6 +3138,31 @@ void test_scenic_home(const std::filesystem::path &directory)
 #endif
     at_time(0, 0);
     expect_pixel(4, 150, 0x162048, "The night's mountains are dark");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    const auto sound_before = cat_volume();
+    const auto focus_before = model.view.focus_state;
+    model.view.focus_state = FOCUS_IDLE;
+    cat_set_volume(CAT_QUIET);
+    cat_set_voice(cat_hears);
+    cat_said_count = 0;
+    cat_rest(1);
+    cat_rest(0);
+    expect(cat_do("sleep"), "Settle down at midnight");
+    cat_ticks(22);
+    tap(cat_number("x"),cat_number("y") - 14);
+    expect(cat_field("doing")=="woken" && cat_said_count==1 && cat_said==CAT_SAYS_TRILL,
+           "A nighttime tap wakes the sleeping cat with one trill");
+    cat_ticks(18);
+    tap(220,213);
+    expect(cat_said_count==2 && cat_said==CAT_SAYS_PURR, "The Brush button gets a nighttime reply");
+    cat_ticks(40);
+    expect(cat_do("sneeze"),"Start an automatic activity at night");
+    cat_ticks(40);
+    expect(cat_said_count==2, "No automatic sound at night after the tap cooldown");
+    cat_set_voice(nullptr);
+    cat_set_volume(sound_before);
+    model.view.focus_state = focus_before;
+#endif
     at_time(9, 41);
     char date[48];
     home_launcher_date(&model.view, date, sizeof(date));
