@@ -333,6 +333,30 @@ class ScreenTest(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(SystemExit):
                 self.run_cli(["notice", text], b"")
 
+    def test_official_feed_clears_token_before_changing_source(self):
+        url = "https://raw.githubusercontent.com/bendikv/daylight/updates/daylight-update.txt"
+        for slot, args in ((0, ["source", "official"]), (1, ["source", url]), (0, ["source " + url])):
+            port = Replies(f"DL UPDATE running=ota_{slot} state=confirmed version=0.9.0 other=ota_{1-slot}:empty room=2555904\n".encode(),
+                           b"DL NETUPDATE state=idle source=raw.githubusercontent.com token=none\n",
+                           b"DL NETUPDATE state=idle source=raw.githubusercontent.com token=none\n")
+            with self.subTest(args=args), patch.object(port, "write", wraps=port.write) as sent:
+                result = ctl.netupdate(port, args)
+                self.assertIn("token=none", result)
+                self.assertEqual([call.args[0] for call in sent.call_args_list],
+                                 [b"update\n", b"netupdate token none\n", f"netupdate source {url}\n".encode()])
+
+    def test_official_feed_stops_on_unsupported_layout_or_token_error(self):
+        for layout in ("running=daylight version=0.9.0 other=none", "running=ota_0 other=ota_0:empty", "unknown"):
+            port = Replies(f"DL UPDATE {layout}\n".encode())
+            with self.subTest(layout=layout), self.assertRaisesRegex(ctl.DeviceError, "two OTA slots"):
+                ctl.netupdate(port, ["source", "official"])
+            self.assertEqual(port.command, "update")
+        for reply in (b"DL ERR locked\n", b"DL NETUPDATE state=idle token=set\n"):
+            port = Replies(b"DL UPDATE running=ota_0 version=0.9.0 other=ota_1:empty\n", reply)
+            with self.subTest(reply=reply), self.assertRaises(ctl.DeviceError):
+                ctl.netupdate(port, ["source", "official"])
+            self.assertEqual(port.command, "netupdate token none")
+
     def test_netupdate_commands(self):
         idle = b"DL NETUPDATE state=idle source=example.org token=set mine=0.9.0/de5c7090 seen=0\n"
         self.assertEqual(self.run_cli(["netupdate"], idle)[1:], ("netupdate", idle[3:].decode()))

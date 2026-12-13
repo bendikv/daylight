@@ -15,6 +15,7 @@ import zlib
 
 MEMO = re.compile(r"N[0-9]{7}\.WAV")
 DEVICE_FLASH_BYTES = 16 * 1024 * 1024
+OFFICIAL_UPDATE = "https://raw.githubusercontent.com/bendikv/daylight/updates/daylight-update.txt"
 
 
 class DeviceError(Exception):
@@ -61,7 +62,19 @@ def netupdate(port, words, token_file=None, wait=time.sleep):
         if not reply.startswith("NETUPDATE "):
             raise DeviceError("Unexpected netupdate reply.")
         return reply
+
     command = " ".join(["netupdate"] + words)
+    if command in ("netupdate source official", "netupdate source " + OFFICIAL_UPDATE):
+        # EMO-Dot has only a factory app. Check before changing any settings.
+        layout = next(request(port, "update"))
+        slots = re.match(r"UPDATE running=(ota_[01]) .*?\bother=(ota_[01]):", layout)
+        if not slots or slots[1] == slots[2]:
+            raise DeviceError("The official Wi-Fi feed requires a CoreS3 with two OTA slots. EMO-Dot updates use USB.")
+        # A source change on the same host normally retains the private token.
+        if "token=none" not in ask("netupdate token none").split():
+            raise DeviceError("Could not confirm the old update token was cleared. Source unchanged.")
+        return ask("netupdate source " + OFFICIAL_UPDATE)
+
     if words[:1] == ["token"] and len(words) == 1:
         # The token is typed or read here, never given on the command line, where it would be kept in the shell's history.
         if token_file:
@@ -73,7 +86,7 @@ def netupdate(port, words, token_file=None, wait=time.sleep):
             raise DeviceError("A token is up to 255 letters, digits and signs, without spaces.")
         return ask("netupdate token " + token)
     if not re.fullmatch(r"netupdate( check| install| reinstall| cancel| token none| source (none|https?://[!-~]{4,193}))?", command):
-        raise DeviceError("Use: netupdate, netupdate source URL, netupdate source none, netupdate token, netupdate token none, "
+        raise DeviceError("Use: netupdate, netupdate source official, netupdate source URL, netupdate source none, netupdate token, netupdate token none, "
                           "netupdate check, netupdate install, netupdate reinstall or netupdate cancel.")
     reply = ask(command)
     busy = {"check": "state=checking", "install": "state=downloading", "reinstall": "state=downloading"}.get(words[0] if words else "")
@@ -337,10 +350,10 @@ def main(argv=None):
     pet.add_argument("words", nargs="*")
     news = actions.add_parser("notice", help="Show a line of news at the foot of the display; start it with ! for a warning")
     news.add_argument("text")
-    wifi_update = actions.add_parser("netupdate", help="Updates over Wi-Fi: say how it stands, 'source URL' or 'source none' sets where releases are, "
-                                     "'token' takes a token without showing it ('token none' forgets it), 'check', 'install', 'cancel'; "
-                                     "'reinstall' fetches the release again although it is the one running")
-    wifi_update.add_argument("words", nargs="*")
+    wifi_update = actions.add_parser("netupdate", help="Manage Wi-Fi updates. Use 'source official' for CoreS3.",
+                                     description="Use 'source official' to clear the saved update token and select Daylight's "
+                                                 "public CoreS3 feed. Use 'source URL' for a custom feed or 'source none' to remove it.")
+    wifi_update.add_argument("words", nargs="*", help="source official|URL|none, token [none], check, install, reinstall or cancel")
     wifi_update.add_argument("--token-file", type=Path, help="With token: read it from this file instead of asking")
     home_style = actions.add_parser("home-style", help="Show or choose the Home: scenic (landscape, then shelves of apps) or cards (clock card and pages of tiles)")
     home_style.add_argument("style", nargs="?", choices=["scenic", "cards"])

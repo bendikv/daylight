@@ -46,7 +46,14 @@ Use Git, Python 3.10+, PlatformIO Core, esptool 5 and PySerial. Run the command 
 
 **CoreS3 SE.** For an existing Daylight installation, replace `PORT` with the device port and run `python3 tools/daylightctl.py --port PORT update`. If both `ota_0` and `ota_1` appear, append `dist/daylight-app.bin` to install into the spare slot. After the restart, wait 30 seconds and check for `state=confirmed`. Reserve the merged `dist/daylight-cores3.bin` for blank 16 MiB boards. It overwrites the bootloader and partition table.
 
-**EMO-Dot.** Use the USB preview only on a provisioned 16 MiB board with 8 MiB PSRAM. Verify the running project is `daylight_emodot` and the partition table matches [the round board layout](boards/emodot/partitions.csv). Keep a verified copy of this device’s entire flash and original partition table. The application belongs at `0x620000` on this layout only. Verify the write before resetting. Stop if the layout differs or the board still runs factory firmware.
+**Wi-Fi updates on CoreS3 SE.** To switch a two-slot installation to the [public update feed](https://raw.githubusercontent.com/bendikv/daylight/updates/daylight-update.txt), connect USB once and replace `PORT` with the serial port. The first command clears any saved update token and replaces the update source. Connect the device to Wi-Fi for the second command. It checks for an update without installing it.
+
+```sh
+python3 tools/daylightctl.py --port PORT netupdate source official
+python3 tools/daylightctl.py --port PORT netupdate check
+```
+
+**EMO-Dot.** Use the [USB preview](https://github.com/bendikv/daylight/releases) only on a provisioned 16 MiB board with 8 MiB PSRAM. Verify the running project is `daylight_emodot` and the partition table matches [the round board layout](boards/emodot/partitions.csv). Keep a verified copy of this device’s entire flash and original partition table. The application belongs at `0x620000` on this layout only. Verify the write before resetting. Stop if the layout differs or the board still runs factory firmware.
 
 ## Try the simulator
 
