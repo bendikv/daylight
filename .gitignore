@@ -10,6 +10,7 @@ __pycache__/
 .update-key.pem
 *.pem
 
+# Device dumps can contain recordings, network settings and other private data.
 /backups/
 /daylight-flash-backup.bin
 /daylight-partitions.bin
