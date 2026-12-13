@@ -1662,6 +1662,15 @@ static bool can_pet(void)
 {
     return !visits_active() && cat.on && showing() && !cat.hidden && cat.wants < 0 && !cat.world.alarm;
 }
+bool cat_sky_target(int screen_x, int screen_y)
+{
+    // The round scenic page is at the origin when the launcher is at rest.
+    if (!cat.on || !cat.sky_r || !showing() || visits_active() ||
+        visits_finding() || visits_asking() || visits_waiting()) return false;
+    int dx = screen_x - cat.sky_x, dy = screen_y - cat.sky_y;
+    int reach = cat.sky_r + 26; // same fingertip allowance as held_on_home
+    return dx * dx + dy * dy <= reach * reach;
+}
 bool cat_pet_target(int screen_x, int screen_y)
 {
     if (!can_pet()) return false;

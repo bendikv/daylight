@@ -3525,7 +3525,37 @@ void test_scenic_home(const std::filesystem::path &directory)
     // The moon: only its lit part takes a mark.
     at_time(20, 30);
     expect(home_scene_light(&x, &y, &radius), "The evening moon is within reach");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    // The round screen is small enough that resting a thumb on the crescent
+    // can move its centre by a whole moon. A short touch is still a tap.
+    hold_finger(x, y, 180);
+    expect(home_launcher_page() == 0 && cat_field("doing") != "sky", "A short touch cannot start a climb");
+    for (int dx = 0; dx <= 60; dx += 15) move_finger(x - dx, y);
+    lift_finger(x - 60, y);
+    for (int i = 0; i < 24; ++i) step(20);
+    expect(home_launcher_page() == 1 && cat_field("doing") != "sky", "A short quick flick can leave the moon");
+    drag(55, 240, 120);
+    drag(x, x - 150, y);
+    expect(home_launcher_page() == 1 && cat_field("doing") != "sky", "A deliberate swipe from the moon opens Games");
+    drag(55, 240, 120);
+    expect(home_launcher_page() == 0, "Back to the moon");
+    at_time(4, 15);
+    expect(home_scene_light(&x, &y, &radius), "Early morning crescent");
+    touch(x - 9, y + 4, true);
+    for (int i = 0; i < 24; ++i) {
+        step(20);
+        touch(x - 9 + (i < 12 ? -2*i : 2*(i-12)), y + (i%3)*5, true);
+        expect(ui_round_wallpaper().shift == 0 && home_launcher_page() == 0,
+               "A thumb wobbling on the moon must not move Home");
+    }
+    expect(cat_field("doing") == "sky", "Holding the crescent starts the climb before release");
+    touch(x - 85, y, true);
+    touch(x - 85, y, false);
+    step(40);
+    expect(home_launcher_page() == 0 && !on_screen("Home style"), "The climb owns the rest of the contact");
+#else
     hold_finger(x, y, 800);
+#endif
     expect(cat_field("doing") == "sky", "The cat goes for the moon it was shown");
     for (int n = 0; n < 300 && cat_field("doing") == "sky"; ++n) step(125);
     expect(cat_field("doing") != "sky", "And comes down from the moon");

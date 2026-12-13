@@ -75,7 +75,7 @@ static struct {
     int offset, grab, side;
     bool armed, dragging, animating;
 #ifdef CONFIG_DAYLIGHT_EMODOT
-    bool pet, stroked;
+    bool pet, stroked, sky;
 #endif
     struct { int x; uint32_t tick; } trail[4];
     void (*classic)(lv_obj_t *);
@@ -897,6 +897,24 @@ static void follow(lv_point_t point,ui_stroke_t event)
     int dx=point.x-home.start.x,dy=point.y-home.start.y;
     uint32_t now=lv_tick_get();
 #ifdef CONFIG_DAYLIGHT_EMODOT
+    // Claim only the sun or moon where the finger first landed. Let the
+    // thumb settle without shifting Home. A longer swipe keeps its origin.
+    bool from_sky=home.sky;
+    if(from_sky) {
+        enum { SKY_SLOP=40, SKY_HOLD_MS=400 };
+        if(!pressed || dx*dx+dy*dy>SKY_SLOP*SKY_SLOP) {
+            home.sky=false;
+        } else {
+            if(now-home.held_from>=SKY_HOLD_MS) {
+                home.armed=home.sky=false;
+                ui_cancel_touch();
+                lv_indev_wait_release(home.pointer);
+                if(home.pressed && lv_obj_is_valid(home.pressed))lv_obj_remove_state(home.pressed,LV_STATE_PRESSED);
+                cat_to_the_sky();
+            }
+            return;
+        }
+    }
     // A small sweep starting on the cat stays on the animal. Crossing its
     // width hands the original displacement back to the normal page swipe.
     if(home.pet) {
@@ -947,7 +965,7 @@ static void follow(lv_point_t point,ui_stroke_t event)
         if(home.pressed && lv_obj_is_valid(home.pressed))lv_obj_remove_state(home.pressed,LV_STATE_PRESSED);
         memset(home.trail,0,sizeof(home.trail));
 #ifdef CONFIG_DAYLIGHT_EMODOT
-        if(home.stroked) {
+        if(home.stroked || from_sky) {
             home.trail[0].x=home.start.x;
             home.trail[0].tick=home.held_from;
         }
@@ -989,7 +1007,9 @@ static void swipe(lv_event_t *e)
         if(home.animating){lv_anim_delete(&home,slide_exec);home.animating=false;}
         home.armed=true;home.dragging=false;home.start=point;home.grab=home.offset;home.pressed=target;
 #ifdef CONFIG_DAYLIGHT_EMODOT
-        home.pet=!home.checking && !home.page && !home.grab && cat_pet_target(point.x,point.y);
+        bool first=!home.checking && !home.page && !home.grab;
+        home.pet=first && cat_pet_target(point.x,point.y);
+        home.sky=first && !home.pet && scenic() && point.y>=26 && cat_sky_target(point.x,point.y);
         home.stroked=false;
 #endif
         home.held_from=lv_tick_get();
