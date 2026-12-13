@@ -4,6 +4,8 @@
 #include "emodot.h"
 
 #include <stdatomic.h>
+#include <stdio.h>
+#include "esp_timer.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "driver/spi_master.h"
@@ -112,7 +114,7 @@ static esp_err_t start_touch(i2c_master_bus_handle_t *out)
     // The CST816S may NACK even its ID until the first touch. Do not probe it on boot.
     const gpio_config_t irq = {
         .pin_bit_mask = 1ULL << touch_irq, .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE, .intr_type = GPIO_INTR_ANYEDGE,
+        .pull_up_en = GPIO_PULLUP_ENABLE, .intr_type = GPIO_INTR_NEGEDGE,
     };
     ESP_RETURN_ON_ERROR(gpio_config(&irq), tag, "touch interrupt");
     esp_err_t err = gpio_install_isr_service(0);
@@ -120,44 +122,45 @@ static esp_err_t start_touch(i2c_master_bus_handle_t *out)
     return gpio_isr_handler_add(touch_irq, touch_edge, NULL);
 }
 
-int echo_panel_touch(int *x, int *y)
+// Aggregate diagnostics only. No coordinates or touch history on the console.
+static atomic_uint presses, rejected, bad_reads;
+
+void emodot_touch_stats(char *buf, size_t size)
+{
+    snprintf(buf, size, "touch_irq=%u presses=%u rejected=%u reads_failed=%u",
+             atomic_load(&touch_events), atomic_load(&presses),
+             atomic_load(&rejected), atomic_load(&bad_reads));
+}
+
+int echo_panel_touch(int *x, int *y, bool *more)
 {
     static unsigned seen;
-    static bool held;
-    static int last_x, last_y;
-    static unsigned failures;
-    if (!touch || !x || !y) return false;
+    static panel_filter_t filter;
+    static bool replay;
+    *more = false;
+    if (replay) {
+        replay = false;
+        *x = filter.x;
+        *y = filter.y;
+        return PANEL_DOWN;
+    }
     unsigned edges = atomic_load_explicit(&touch_events, memory_order_relaxed);
-    if (!held && edges == seen && !failures) return false;
+    int before = filter.state;
+    if (!touch || (before == PANEL_UP && edges == seen)) return PANEL_UP;
     seen = edges;
-
     const uint8_t reg = 0x02;
-    uint8_t point[6];
-    if (i2c_master_transmit_receive(touch, &reg, 1, point, sizeof(point), 12) != ESP_OK) {
-        // Avoid a spurious up/down pair on a single lost packet during a drag.
-        if (++failures == 1) {
-            *x = last_x;
-            *y = last_y;
-            return held;
-        }
-        failures = 0;
-        held = false;
-        return PANEL_BAD;
+    uint8_t point[5];
+    bool ok = i2c_master_transmit_receive(touch, &reg, 1, point, sizeof(point), 12) == ESP_OK;
+    uint32_t now = esp_timer_get_time() / 1000;
+    if (!ok) ++bad_reads;
+    int result = panel_sample(&filter, now, edges, ok ? point : NULL, x, y);
+    if (result == PANEL_DOWN && before == PANEL_PENDING) {
+        ++presses;
+        replay = *x != filter.x || *y != filter.y;
+        *more = replay;
     }
-    failures = 0;
-    int px = ((point[1] & 15) << 8) | point[2];
-    int py = ((point[3] & 15) << 8) | point[4];
-    int count = point[0] & 15;
-    if (count > 1 || (count == 1 && ((point[1] >> 6) == 3 || px >= SIDE || py >= SIDE))) {
-        held = false;
-        return PANEL_BAD;
-    }
-    held = count == 1 && (point[1] >> 6) != 1;
-    if (held) {
-        *x = last_x = px;
-        *y = last_y = py;
-    }
-    return held;
+    if (result == PANEL_BAD || (result == PANEL_UP && before == PANEL_PENDING)) ++rejected;
+    return result;
 }
 
 static esp_err_t start_backlight(void)

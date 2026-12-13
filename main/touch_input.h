@@ -11,8 +11,11 @@ bool ui_touch_is_stationary(lv_obj_t *obj);
 /* A hold can allow finger movement while LVGL keeps this press on the control. */
 bool ui_touch_is_target(lv_obj_t *obj);
 void ui_cancel_touch(void);
+/* A broken contact must never finish a gesture as though the finger lifted. */
+typedef enum { STROKE_UP, STROKE_DOWN, STROKE_CANCEL } ui_stroke_t;
+typedef void (*ui_stroke_cb_t)(lv_point_t point, ui_stroke_t event);
 /* One observer receives each pointer sample before LVGL dispatches it. Pass NULL to stop. */
-void ui_touch_watch(void (*watch)(lv_point_t point, bool pressed));
+void ui_touch_watch(ui_stroke_cb_t watch);
 /* A pinch can start when both fingers hit this canvas. The handler sees both
    positions, then NULL when either finger lifts. Pass NULL to unbind. */
 void ui_touch_bind_pinch(lv_obj_t *canvas, void (*handler)(const lv_point_t points[2]));

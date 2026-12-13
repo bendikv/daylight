@@ -885,10 +885,11 @@ static int speed(uint32_t now)
     }
     return 0;
 }
-static void follow(lv_point_t point,bool pressed)
+static void follow(lv_point_t point,ui_stroke_t event)
 {
     if(!home.armed)return;
-    if(covered() || !home.cur.obj) {
+    bool pressed=event==STROKE_DOWN;
+    if(event==STROKE_CANCEL || covered() || !home.cur.obj) {
         home.armed=home.dragging=false;
         if(home.cur.obj && home.mode==VIEW)rest();
         return;
@@ -1171,15 +1172,20 @@ bool home_launcher_check(char *summary,size_t capacity)
     bool followed=false,reversed=false;
     if(right && home.screen) {
         home.armed=true;home.dragging=false;home.start=(lv_point_t){230,100};home.grab=0;home.pressed=NULL;
-        follow((lv_point_t){150,101},true);
+        follow((lv_point_t){150,101},STROKE_DOWN);
         followed=home.dragging && home.offset==-80 && home.peek.obj && home.peek.page==1 &&
                  lv_obj_get_style_x(home.peek.obj,LV_PART_MAIN)==SLIDE_W-80 &&
                  lv_obj_get_style_x(home.cur.obj,LV_PART_MAIN)==-80;
-        follow((lv_point_t){262,99},true);
+        follow((lv_point_t){262,99},STROKE_DOWN);
         reversed=home.offset==32 && home.peek.obj && home.peek.page==home.saved.pages &&
                  lv_obj_get_style_x(home.peek.obj,LV_PART_MAIN)==32-SLIDE_W;
-        follow((lv_point_t){236,100},true);follow((lv_point_t){236,100},false);
+        follow((lv_point_t){236,100},STROKE_DOWN);follow((lv_point_t){236,100},STROKE_UP);
         reversed=reversed && home.page==0 && !home.offset && !home.peek.obj;
+        home.armed=true;home.start=(lv_point_t){230,100};home.grab=0;
+        follow((lv_point_t){50,100},STROKE_DOWN);
+        reversed=reversed && home.dragging && home.offset==-180;
+        follow((lv_point_t){50,100},STROKE_CANCEL);
+        reversed=reversed && !home.armed && !home.dragging && !home.page && !home.offset && !home.peek.obj;
     }
     right=right && followed && reversed;
     /* A finger that rests on the page for long enough opens it for editing. */
@@ -1187,10 +1193,10 @@ bool home_launcher_check(char *summary,size_t capacity)
     if(right && home.screen && home.mode==VIEW) {
         home.armed=true;home.dragging=false;home.start=(lv_point_t){160,120};home.grab=0;home.pressed=NULL;
         home.held_from=lv_tick_get()-HOLD_MS/2;
-        follow((lv_point_t){161,121},true);
+        follow((lv_point_t){161,121},STROKE_DOWN);
         held=home.armed && home.mode==VIEW;
         home.held_from=lv_tick_get()-HOLD_MS;
-        follow((lv_point_t){161,121},true);
+        follow((lv_point_t){161,121},STROKE_DOWN);
         held=held && home.mode==EDIT && home.page==0 && tap_control(EDIT_CANCEL) && home.mode==VIEW;
         if(home.screen)lv_obj_update_layout(home.screen);
     }

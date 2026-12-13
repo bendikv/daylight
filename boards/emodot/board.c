@@ -180,7 +180,11 @@ static void read_touch(lv_indev_t *pointer, lv_indev_data_t *data)
         return;
     }
     int x = 0, y = 0;
-    int state = echo_panel_touch(&x, &y);
+    int state = echo_panel_touch(&x, &y, &data->continue_reading);
+    if (state == PANEL_PENDING) {
+        ui_touch_note_contacts(NULL, 1);
+        return;
+    }
     if (state == PANEL_BAD) {
         if (input.owner == PAGE) {
             arcade_cancel();

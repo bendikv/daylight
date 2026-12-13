@@ -18,7 +18,7 @@ static lv_indev_read_cb_t read_pointer;
 static lv_point_t origin;
 static bool down, canceled;
 static lv_obj_t *target;
-static void (*watcher)(lv_point_t point, bool pressed);
+static ui_stroke_cb_t watcher;
 static atomic_int asleep;
 static bool waking;
 static unsigned wakes;
@@ -165,7 +165,7 @@ static bool follows_finger(lv_obj_t *obj)
     return false;
 }
 
-void ui_touch_watch(void (*watch)(lv_point_t point, bool pressed))
+void ui_touch_watch(ui_stroke_cb_t watch)
 {
     watcher = watch;
 }
@@ -203,7 +203,7 @@ static bool route_pinch(lv_indev_t *pointer, lv_indev_data_t *data, bool awake_o
         edging = EDGE_NONE;
         if (cancel_edge && edge && edge->end) edge->end(false);
         ui_cancel_touch();
-        if (down && watcher) watcher(data->point, false);
+        if (down && watcher) watcher(data->point, STROKE_CANCEL);
         down = false;
         /* The LVGL pointer must lose the first press without emitting a tap. */
         lv_indev_wait_release(pointer);
@@ -296,11 +296,11 @@ static void sample(lv_indev_t *pointer, lv_indev_data_t *data)
         }
     }
     /* Read often under a finger, less often without one, seldom in the dark. */
-    set_poll_period(pointer, touched || bezel_pressed);
+    set_poll_period(pointer, touched || bezel_pressed || contact_count == 1);
     down = pressed;
     // A page that follows the finger needs every sample; LVGL only reports
     // press and release at the input-device level.
-    if (watcher) watcher(data->point, pressed);
+    if (watcher) watcher(data->point, pressed ? STROKE_DOWN : STROKE_UP);
 }
 
 void ui_configure_touch(lv_indev_t *pointer)

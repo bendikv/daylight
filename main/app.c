@@ -256,9 +256,13 @@ static bool apply(input_t e, uint64_t now)
             return false;
         }
         const view_t *v = &model.view;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        char panel_stats[112];
+        emodot_touch_stats(panel_stats, sizeof(panel_stats));
+#endif
         printf("DL STATUS app=%s version=%s uptime=%" PRIu32
 #ifdef CONFIG_DAYLIGHT_EMODOT
-               " display=360x360 viewport=288x216 backlight_duty=%u battery_mv=%d last_detached_mv=%d"
+               " display=360x360 viewport=288x216 backlight_duty=%u battery_mv=%d last_detached_mv=%d %s"
 #else
                " display=320x240"
 #endif
@@ -268,7 +272,7 @@ static bool apply(input_t e, uint64_t now)
                "power_key=%d power_clicks=%lu volume=%d app_order=%u%u%u%u%u%u board=%s notes=%s\n",
                esp_app_get_description()->project_name, esp_app_get_description()->version, v->uptime_seconds,
 #ifdef CONFIG_DAYLIGHT_EMODOT
-               emodot_backlight_duty(), v->power.battery_mv, emodot_last_detached_mv(),
+               emodot_backlight_duty(), v->power.battery_mv, emodot_last_detached_mv(), panel_stats,
 #endif
                first_paint_ms,
                v->clock_valid ? "set" : "unset", v->hour, v->minute, (int)v->focus_state,
