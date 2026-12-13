@@ -2,6 +2,7 @@
 #include <string.h>
 #ifdef ESP_PLATFORM
 #include "sdkconfig.h"
+#include "visit_link.h"
 #include "ble_service.h"
 #include "wifi_service.h"
 #include "esp_now.h"
@@ -9,7 +10,7 @@
 #include "freertos/FreeRTOS.h"
 
 // Wi-Fi callbacks only copy bytes. Match logic, peers and radio lifetime
-// belong to the display task. Never send a name, account or saved network.
+// belong to the display task. Discovery broadcasts never contain a name.
 typedef struct { vs_frame_t frame; uint8_t src[6], channel; } report_t;
 static portMUX_TYPE guard=portMUX_INITIALIZER_UNLOCKED;
 static struct {
@@ -124,15 +125,25 @@ bool vs_transport_poll(vs_link_t *v,uint32_t now)
     if(!radio.found && !radio.fixed) {
         unsigned age=now-v->opened;
         unsigned ch=age<1100 || (age/220)%2==0 ? DEFAULT_CHANNEL : 1+(age/440)%radio.channels;
+        if(v->me.slot==VISIT_BUDDY && (v->me.data[VISIT_INTENT]&VISIT_PASSIVE)) {
+            // Most pairs meet on 6. Leave long enough to hear a visiting cat
+            // pinned to a nearby access point on any other channel as well.
+            unsigned tick=(age/125)%24;
+            if(v->me.data[VISIT_PRESENCE] && now-v->heard<750)ch=radio.channel;
+            else if(tick>=8)ch=1+(tick-8)%radio.channels;
+            else ch=DEFAULT_CHANNEL;
+        }
         if(!channel(ch))return false;
     }
-    if(!radio.sent || now-radio.sent>=42) {
+    bool beacon=v->me.slot==VISIT_BUDDY && !v->me.to && v->nearby && now-v->confirmed<750;
+    if(!radio.sent || now-radio.sent>=(beacon?320:42)) {
         if(v->me.phase==VS_COUNT) {
             int32_t remaining=(int32_t)(v->countdown-now);
             v->me.ms=remaining>0 ? (unsigned)remaining : 0;
         }
         ++v->me.seq;
-        esp_err_t sent=esp_now_send(radio.found?radio.addr:broadcast,(uint8_t *)&v->me,sizeof(v->me));
+        vs_frame_t packet=radio.found ? vs_packet(v) : v->me;
+        esp_err_t sent=esp_now_send(radio.found?radio.addr:broadcast,(const uint8_t *)&packet,sizeof(packet));
         if(sent!=ESP_OK && sent!=ESP_ERR_ESPNOW_NO_MEM)return false;
         radio.sent=now;
     }
@@ -168,9 +179,13 @@ void vs_transport_end(vs_link_t *v){(void)v;}
 bool vs_transport_poll(vs_link_t *v,uint32_t now)
 {
     if(simulate){
-        if(!pair.me.from)vs_init(&pair,v->me.slot,UINT32_MAX,now);
+        if(!pair.me.from) {
+            vs_init(&pair,v->me.slot,UINT32_MAX,now);
+            vs_set_name(&pair,v->me.slot==2?"Ириска":v->me.slot==0?"Marmalade and Marshmallow":"");
+        }
         v->me.seq++;
-        vs_accept(&pair,&v->me,now);
+        vs_frame_t local=vs_packet(v);
+        vs_accept(&pair,&local,now);
         if(pair.agreed && pair.me.phase==VS_PAIRED)pair.me.phase=VS_READY;
         vs_step(&pair,now);
         pair.me.seq++;
@@ -178,7 +193,8 @@ bool vs_transport_poll(vs_link_t *v,uint32_t now)
             pair.me.phase=VS_FINISH;
             pair.me.finish=1;
         }
-        vs_accept(v,&pair.me,now);
+        vs_frame_t remote=vs_packet(&pair);
+        vs_accept(v,&remote,now);
     }
     return true;
 }

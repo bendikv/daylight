@@ -29,7 +29,7 @@ The USB preview targets the ST77916 display and single-touch CST816S controller.
 
 ## What to try first
 
-- **Pet the cat.** Hold the sun or moon to send the cat climbing. On EMO-Dot, stroke the cat, hold for a chin rub, or tap **Play**. During Focus and from 22:00 to 07:00, the EMO-Dot cat only makes sounds when you interact with it.
+- **Pet the cat.** Hold the sun or moon to send the cat climbing. On EMO-Dot, stroke the cat, hold for a chin rub, or tap **Play**. With two EMO-Dots, [let the cats visit](#cat-visits). During Focus and from 22:00 to 07:00, the EMO-Dot cat only makes sounds when you interact with it.
 - **Make Home yours.** Hold an empty patch of sky and choose **Cards**. Arrange ten widgets and app shortcuts, four per page.
 - **Work offline.** Set a timer, record a voice note or teach Voice Shortcuts a phrase with three examples. The interface and keyboard support English and Russian.
 - **Read and share.** Save a page with its images for offline reading. Transfer a file to a phone over a local hotspot or read a Bluetooth LE sensor.
@@ -75,7 +75,7 @@ On **both EMO-Dots**, open the same game and tap **Versus 2P**. The cats find ea
 
 **Pause** stops both games. **Leave** ends the match and preserves your solo round. **Rematch** starts another search. Star Wink and Magnet are solo games.
 
-Use the same build on both cats. If discovery stalls, close Bluetooth or a hotspot. Two cats joined to Wi-Fi on different channels can meet by turning Wi-Fi off on one. Versus temporarily starts the radio when needed. Game packets include the outfit and game state, with no cat name or Wi-Fi credentials. Nearby game traffic is unencrypted.
+Use the same build on both cats. If discovery stalls, close Bluetooth or a hotspot. Two cats joined to Wi-Fi on different channels can meet by turning Wi-Fi off on one. Versus temporarily starts the radio when needed. Game packets include the outfit and game state. A matched lobby shares your optional cat nickname before you tap **Ready**. Clear **Settings → Cat → Name** to hide it. Discovery broadcasts do not include the nickname. Nearby game traffic is unencrypted.
 
 ### Cat studio on EMO-Dot
 
@@ -86,9 +86,28 @@ Open **Settings → Cat → Appearance**. Choose one of nine outfits in **Sets**
   <img src="docs/media/cat-outfits.png" width="34%" alt="Nine preset outfits with Midnight selected">
 </p>
 
+Under **Gear**, tap **Clear gear** to take off both accessories, or pick **None** in just **Hat** or **Collar**. Tap **Save** to keep your changes.
+
 Tap **Pose** to preview sitting, walking, sleeping or hanging. **Done** returns to the editor. **Save** keeps the look on this cat across restarts. **Cancel** leaves the original intact. The same outfit follows [all 42 poses](docs/media/cat-poses.png) on Home and appears in games and the Versus lobby.
 
 [![The same crowned tabby walking, playing and sleeping](docs/media/cat-activities.png)](docs/media/cat-poses.png)
+
+### Cat visits
+
+On both EMO-Dots, open **Settings → Cat → Visits → Link cats**. This introduces one nearby friend, starts a visit and turns on occasional visits. Leave both screens awake on the first Home page with the cats visible.
+
+<p align="center">
+  <img src="docs/media/visits-invite.png" width="24%" alt="Sixth Home button with a heart envelope beside Nap">
+  <img src="docs/media/visits-ask.png" width="24%" alt="An invitation showing the other cat, Decline and Allow">
+  <img src="docs/media/visits-care.png" width="24%" alt="The visiting cat eats as its host sleeps under the gold selection arrow">
+  <img src="docs/media/visits-bell.png" width="24%" alt="Gold bell on the visiting cat’s own screen">
+</p>
+
+- **Invite a friend.** The sixth button on Scenic Home appears when your friend is available. Tap **Invite**. The other owner has 20 seconds to tap **Allow** or **Decline**. No answer keeps their cat at home.
+- **Send your cat.** Tap **Visit now** under Visits or let the cats take turns automatically. When both stay available, they try every 5–9 minutes. On a desk, use **Stay awake** if Auto dim would interrupt.
+- **Care for either cat.** The cats pass yarn. Tap a cat to send hearts and select it. Use **Feed**, **Play**, **Pet**, **Brush** or **Nap** for the cat under the gold arrow. Tap **Nap** again to wake just that cat. The visitor’s owner sees an activity icon. Ring **Call home** to bring the visitor back. Visits last up to 30 seconds and end if either cat leaves Home, the screen dims or the connection drops.
+
+Switch **Visits** off to stop visits and hide Invite. **Unlink** forgets the friend on this device. Like Versus, visits use unencrypted ESP-NOW and can activate the radio even with Wi-Fi disconnected. Only link with someone nearby you know. Footsteps follow the cat’s walk and respect quiet hours, Focus and the cat’s sound level.
 
 ## Build and update
 

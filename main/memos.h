@@ -22,6 +22,10 @@ void memos_alarm_cancel(void);
 // capacity ends the sound. first is true on the first call. False, and nothing
 // plays, while a note is recorded or played or another short sound is on.
 bool memos_short_sound(size_t (*block)(int16_t *out, size_t capacity, bool first, int request), int request);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+// A footfall yields its next audio slot to a tap or recall.
+bool memos_paw_step(int request);
+#endif
 // How many of them the speaker has taken to the end.
 unsigned memos_short_sounds(void);
 void memos_test_audio(void);

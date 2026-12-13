@@ -314,7 +314,7 @@ static void apply(cat_look_t *p,int field,int value)
         case CHEEKS: p->ears=(p->ears&7)|(value<<3); break;
         case HAT: p->item=value; break;
         case COLLAR: p->bib=value; break;
-        case ACCENT: p->trim=value; if (!p->item && !p->bib) p->bib=1; break;
+        case ACCENT: p->trim=value; break;
         case SET: *p=presets[value]; break;
     }
     if ((field==COLOR || field==PATTERN) && p->ink==p->fur) p->ink=p->fur ? 0 : 5;
@@ -339,6 +339,8 @@ static void star(int x,int y,int r,int color)
     g_rect(x-r,y,2*r+2,2,color);
     g_rect(x,y-r,2,2*r+2,color);
 }
+enum { CLEAR_TOP=198 };
+static bool gear_page(void) { return studio.field<0 && studio.tab==HAT/3; }
 static void preview(void)
 {
     int y=studio.field<0 ? 83 : 43;
@@ -362,7 +364,14 @@ static void preview(void)
         const char *text=i>=0?title(&fields[studio.field].choices[i]):SAY("Custom","Свой");
         arcade_fit(70,59,126,2,G_WHITE,text);
     }
-    arcade_fit(70,211,124,2,G_WHITE,SAY("Pose  >","Поза  >"));
+    if (gear_page()) {
+        bool wearing=studio.draft.item || studio.draft.bib;
+        arcade_fit(108,86,48,1,G_WHITE,SAY("Pose >","Поза >"));
+        g_rect(4,CLEAR_TOP-2,132,237-CLEAR_TOP,G_NAVY);
+        g_box(4,CLEAR_TOP,132,235-CLEAR_TOP,wearing?G_GOLD:G_TILE);
+        arcade_fit(70,209,124,2,wearing?G_INK:G_SKY,
+                   wearing?SAY("Clear gear","Снять всё"):SAY("No gear","Без наряда"));
+    } else arcade_fit(70,211,124,2,G_WHITE,SAY("Pose  >","Поза  >"));
 }
 
 static void swatch_icon(int x,int y,int field,int value,int r)
@@ -385,16 +394,17 @@ static bool is_swatch(int field)
 {
     return field==COLOR || field==INK || field==ACCENT || field==EYES || field==TINT;
 }
+static void none_icon(int x,int y,int bg)
+{
+    g_disc(x,y,11,G_SKY);
+    g_disc(x,y,8,bg);
+    g_line(x-7,y+7,x+7,y-7,3,G_SKY);
+}
 static void field_icon(int x,int y,int field,int value)
 {
     if (is_swatch(field)) { swatch_icon(x,y,field,value,12); return; }
     if (field==HAT || field==COLLAR) {
-        if (!value) {
-            g_disc(x,y,11,G_SKY);
-            g_disc(x,y,8,G_TILE);
-            g_line(x-7,y+7,x+7,y-7,3,G_SKY);
-            return;
-        }
+        if (!value) { none_icon(x,y,G_TILE); return; }
         // Isolate the selected accessory, enlarged to a four-pixel cell.
         cat_look_t p=studio.draft;
         if (field==HAT) p.bib=0; else p.item=0;
@@ -453,7 +463,10 @@ static void picker(void)
         if(chosen) g_box(x,y,55,h-3,G_GOLD);
         int edge=chosen?3:0;
         g_box(x+edge,y+edge,55-2*edge,h-3-2*edge,chosen?G_BLUE:G_TILE);
-        if(is_swatch(field)) swatch_icon(x+27,y+h/2-2,field,i,15);
+        if(!i && (field==HAT || field==COLLAR)) {
+            none_icon(x+27,y+h/2-12,chosen?G_BLUE:G_TILE);
+            arcade_fit(x+27,y+h/2+4,49,2,G_WHITE,title(fields[field].choices));
+        } else if(is_swatch(field)) swatch_icon(x+27,y+h/2-2,field,i,15);
         else {
             cat_look_t p=studio.before;
             apply(&p,field,i);
@@ -511,6 +524,8 @@ static void activate(int x,int y)
         studio.field=-1;
     } else if (studio.field<0 && y<81) {
         studio.tab=x/80;
+    } else if (gear_page() && x<139 && y>=CLEAR_TOP) {
+        studio.draft.item=studio.draft.bib=0;
     } else if (x<139) {
         studio.pose=(studio.pose+1)%4;
     } else if (studio.field>=0) {

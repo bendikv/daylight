@@ -1,6 +1,12 @@
 #include "cat.h"
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "cat_look.h"
+#include "visits.h"
+#ifdef ESP_PLATFORM
+#include "memos.h"
+#endif
+#include "visit_scene.h"
+#include "ui.h"
 #endif
 #include "lang.h"
 #include "cat_art.h"
@@ -234,6 +240,22 @@ static void speak(cat_says_t sound, bool reply)
     if (!cat.testing && cat.voice) cat.voice(sound, (cat_volume_t)cat.sounds);
 }
 static void say(cat_says_t sound) { speak(sound, false); }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+static uint32_t paw_time, paw_count;
+static void paw_step(void)
+{
+    uint32_t now=lv_tick_get();
+    if(!cat.sounds || cat.rest || cat.testing || cat.world.focus || night() ||
+       cat.world.audio || cat.world.alarm || now-paw_time<210 ||
+       (cat.replied && now-cat.replied_at_ms<1000))return;
+#ifdef ESP_PLATFORM
+    int req=(cat.sounds==CAT_NORMAL?2:0)|(paw_count&1);
+    if(!memos_paw_step(req))return;
+#endif
+    paw_time=now;
+    ++paw_count;
+}
+#endif
 static void announce(void)
 {
     static const char *const what[NEEDS] = {N_("is hungry"), N_("wants to play"), N_("wants company")};
@@ -1375,6 +1397,13 @@ static void draw(lv_event_t *event)
     lv_layer_t *layer = lv_event_get_layer(event);
     lv_area_t page;
     lv_obj_get_coords(lv_event_get_target(event), &page);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(!cat.testing && visits_active()) {
+        visit_care_t care=visits_care_state();
+        visit_scene_draw(layer,&page,FLOOR,visits_away(),visits_peer(),visits_elapsed(),visits_cheer_age(),&care);
+        return;
+    }
+#endif
     for (int n = 0; n < THINGS; ++n) {
         const thing_t *thing = &cat.things[n];
         if (thing->kind == T_NONE || thing->kind == T_TOY || thing->hide) continue;
@@ -1438,11 +1467,167 @@ static bool showing(void)
 {
     return cat.stage && !cat.rest && !lock_locked() && lv_obj_is_visible(cat.stage);
 }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+static lv_obj_t *visit_progress, *answer_bar;
+static enum { PLAIN, SEARCH, ASK, WAIT, CARE } visit_panel;
+static bool on_home;
+static bool visiting, rewarded, walked_out;
+static unsigned last_print, applied;
+static void settle(void);
+static void hide_panel(void)
+{
+    if(visit_progress)lv_obj_delete(visit_progress);
+    visit_progress=answer_bar=NULL;
+    visit_panel=PLAIN;
+}
+static void end_visit(void)
+{
+    on_home=false;
+    visits_stop();
+    hide_panel();
+    if(visiting && cat.stage) lv_obj_invalidate(cat.stage);
+    visiting=false;
+}
+static void cancel_search(lv_event_t *e)
+{
+    (void)e;
+    end_visit();
+}
+
+static void answer_visit(lv_event_t *e)
+{
+    visits_answer(lv_event_get_user_data(e)!=NULL);
+}
+
+static void invitation(bool outgoing)
+{
+    bool ru=lang()==LANG_RUSSIAN;
+    lv_obj_t *panel=visit_progress=kit_box(cat.stage,10,FLOOR<100?13:40,300,126,KIT_INK);
+    lv_obj_add_flag(panel,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *picture=kit_box(panel,6,7,64,56,KIT_PANEL);
+    lv_obj_add_event_cb(picture,visit_portrait,LV_EVENT_DRAW_MAIN,(void *)visits_peer());
+    const char *title=outgoing?(ru?"Ждём ответа":"Invite sent"):(ru?"Отпустить кота?":"Let your cat visit?");
+    kit_fitted(panel,80,12,216,title,KIT_BODY,KIT_YELLOW);
+    const char *hint=outgoing?(ru?"Друг решает":"Waiting for their answer"):
+                             (ru?"30 сек. Звонок вернёт кота":"30 sec. Ring to call home");
+    kit_fitted(panel,80,39,215,hint,KIT_SMALL,KIT_PAPER);
+    answer_bar=kit_box(panel,80,58,211,3,KIT_SKY);
+    if(outgoing)
+        kit_button(panel,7,70,286,50,tr("Cancel"),KIT_DEEP,KIT_PAPER,cancel_search,NULL);
+    else {
+        kit_button(panel,7,70,140,50,ru?"Отказать":"Decline",KIT_PANEL,KIT_PAPER,answer_visit,NULL);
+        kit_button(panel,153,70,140,50,ru?"Отпустить":"Allow",KIT_ROYAL,KIT_PAPER,answer_visit,panel);
+    }
+}
+
+static void visit_needs(unsigned mask)
+{
+    if(mask&(1u<<CAT_FEED))given(NEED_FOOD);
+    if(mask&(1u<<CAT_PLAY))given(NEED_PLAY);
+    if(mask&((1u<<CAT_PET)|(1u<<CAT_BRUSH)))given(NEED_COMPANY);
+}
+static bool visit_frame(void)
+{
+    if (!ui_visits_ready()) {
+        end_visit();
+        ui_invite_dock(false);
+        return false;
+    }
+    if(!on_home) { on_home=true; visits_resume(); }
+    visits_tick();
+    ui_invite_dock(visits_available());
+    int next=visits_asking()?ASK:visits_waiting()?WAIT:visits_finding()?SEARCH:PLAIN;
+    if(FLOOR<100 && visits_active() && !visits_away())next=CARE;
+    if(next!=(int)visit_panel) {
+        hide_panel();
+        visit_panel=next;
+        if(next==SEARCH) {
+            bool small=FLOOR<100;
+            visit_progress=kit_button(cat.stage,small?178:10,FLOOR-49,small?128:168,46,
+                lang()==LANG_RUSSIAN?"Поиск > Стоп":"Finding > Stop", KIT_DEEP,KIT_PAPER,cancel_search,NULL);
+        } else if(next==CARE)visit_progress=ui_classic_care(cat.stage);
+        else if(next!=PLAIN)invitation(next==WAIT);
+    }
+    if(answer_bar) {
+        uint32_t elapsed=visits_prompt_ms();
+        lv_obj_set_width(answer_bar,elapsed<20000?211-(int)(211*elapsed/20000):0);
+    }
+    if (visiting!=visits_active()) {
+        visiting=visits_active();
+        rewarded=false;
+        settle();
+        cat.x=HOME_X;
+        cat.dir=1;
+        if(visiting) { walked_out=visits_away(); last_print=0; applied=0; }
+        else {
+            if(walked_out)paw_step();
+            start(A_STRETCH);
+        }
+        lv_obj_invalidate(cat.stage);
+    }
+    if(!visiting)return false;
+    if(walked_out && last_print<4 && visits_elapsed()/375>=last_print) {
+        ++last_print;
+        paw_step();
+    }
+    if(walked_out) {
+        unsigned received=visits_received_care();
+        if(received)rewarded=true;
+        visit_needs(received&~applied);
+        applied=received;
+    }
+    if(!rewarded && visits_elapsed()>=8000 && cat.needs_on) {
+        rewarded=true;
+        given(NEED_COMPANY);
+        given(NEED_PLAY);
+    }
+    lv_area_t area={FLOOR<100?178:32,FLOOR-68,FLOOR<100?305:287,FLOOR-1};
+    smudge(&area);
+    return true;
+}
+
+static bool visit_hit(int x,int y)
+{
+    if(visits_away())return visit_scene_bell(x,y,FLOOR);
+    return y>=FLOOR-68 && y<FLOOR &&
+           (FLOOR<100 ? x>=178 && x<=305 : x>=43 && x<=277);
+}
+
+static void visit_tap(int x)
+{
+    if(visits_away()) {
+        visits_recall();
+        visiting=false;
+        settle();
+        cat.x=HOME_X;
+        cat.dir=1;
+        start(A_STRETCH);
+    } else {
+        int middle=FLOOR<100?242:160;
+        if(abs(x-middle)>(FLOOR<100?8:24))visits_select(x<middle);
+        visits_cheer();
+    }
+    lv_obj_invalidate(cat.stage);
+}
+#endif
+
 static void beat(lv_timer_t *timer)
 {
     (void)timer;
-    if (!showing() || cat.testing) return;
+    if (cat.testing) return;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(!showing()) { end_visit(); return; }
+    if(visit_frame())return;
+    float last_x=cat.x;
+    cat_pose_t last_pose=cat.pose;
+#else
+    if(!showing())return;
+#endif
     tick();
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(cat.y==FLOOR && cat.x!=last_x && last_pose!=cat.pose &&
+       (cat.pose==CAT_WALK_A || cat.pose==CAT_WALK_B))paw_step();
+#endif
     show();
 }
 static void hit_test(lv_event_t *event)
@@ -1451,6 +1636,9 @@ static void hit_test(lv_event_t *event)
     lv_area_t page;
     lv_obj_get_coords(cat.stage, &page);
     int x = info->point->x - page.x1, y = info->point->y - page.y1;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(visits_active()) { info->res=!cat.rest && visit_hit(x,y); return; }
+#endif
     info->res = !cat.rest && (on_pile(x, y) || on_cat(x, y));
 }
 static void tapped(lv_event_t *event)
@@ -1461,12 +1649,18 @@ static void tapped(lv_event_t *event)
     lv_area_t page;
     lv_indev_get_point(pointer, &at);
     lv_obj_get_coords(cat.stage, &page);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(visits_active()) {
+        if(visit_hit(at.x-page.x1,at.y-page.y1))visit_tap(at.x-page.x1);
+        return;
+    }
+#endif
     if (touched(at.x - page.x1, at.y - page.y1)) show();
 }
 #ifdef CONFIG_DAYLIGHT_EMODOT
 static bool can_pet(void)
 {
-    return cat.on && showing() && !cat.hidden && cat.wants < 0 && !cat.world.alarm;
+    return !visits_active() && cat.on && showing() && !cat.hidden && cat.wants < 0 && !cat.world.alarm;
 }
 bool cat_pet_target(int screen_x, int screen_y)
 {
@@ -1499,6 +1693,13 @@ bool cat_held(int x, int y)
     lv_obj_get_coords(cat.stage, &page);
     x -= page.x1;
     y -= page.y1;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(visits_active()) {
+        if(!visit_hit(x,y))return false;
+        visit_tap(x);
+        return true;
+    }
+#endif
     if (y < 0 || y >= place.tall || !(on_pile(x, y) || on_cat(x, y))) return false;
     if (touched(x, y)) show();
     return true;
@@ -1506,7 +1707,11 @@ bool cat_held(int x, int y)
 static void gone(lv_event_t *event)
 {
     if (lv_event_get_target(event) != cat.stage) return;
-    cat.stage = NULL;
+    cat.stage=NULL;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    visit_progress=NULL; // child of the deleted stage
+    end_visit();
+#endif
     if (cat.timer) lv_timer_delete(cat.timer);
     cat.timer = NULL;
 }
@@ -1542,6 +1747,9 @@ void cat_sky(int x, int y, int radius, bool (*lit)(int x, int y))
 static void attach(lv_obj_t *page)
 {
     if (cat.stage) { /* the page it was on is going */
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        end_visit();
+#endif
         lv_obj_t *old = cat.stage;
         cat.stage = NULL;
         if (cat.timer) lv_timer_delete(cat.timer);
@@ -1591,6 +1799,19 @@ void cat_care(cat_action_t action)
 {
     static const act_t games[] = {A_BUTTERFLY, A_STAR, A_KNEAD, A_BOX, A_LEAF, A_YARN};
     if (!cat.on || !showing() || cat.world.alarm || (unsigned)action >= CAT_ACTIONS) return;
+    if(visits_active()) {
+        if(visits_away()) {
+            toast_show(TOAST_NOTE,lang()==LANG_RUSSIAN?"Позвони, чтобы вернуть кота":"Ring the bell to call home");
+            return;
+        }
+        visit_care_t before=visits_care_state();
+        visits_care(action);
+        if(!before.guest)visit_needs(1u<<action);
+        rewarded=true;
+        speak(action==CAT_FEED?CAT_SAYS_TRILL:action==CAT_PLAY?CAT_SAYS_MEOW:CAT_SAYS_PURR,true);
+        lv_obj_invalidate(cat.stage);
+        return;
+    }
     // The dock can call the cat back from a hiding place or a climb.
     if (cat.hidden || cat.act == A_PEEK || cat.act == A_SKY || cat.y != FLOOR) {
         settle();
@@ -1638,6 +1859,12 @@ void cat_rest(int level)
     bool was_lit = !cat.rest;
     cat.rest = level;
     if (!cat.on) return;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(level && was_lit && !cat.testing) {
+        end_visit();
+        ui_invite_dock(false);
+    }
+#endif
     if (level && was_lit) { /* the display dims: it lies down, and nothing more is drawn */
         settle();
         cat.x = HOME_X; /* in its place: a dimmed display is for reading the time */
@@ -1788,6 +2015,9 @@ void cat_set_name(const char *name)
 /* ---- the console ---- */
 bool cat_to_the_sky(void)
 {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(visits_active())return false;
+#endif
     load();
     if (!cat.on || !cat.stage || !cat.sky_r) return false;
     start(A_SKY); /* asleep or not */
@@ -1843,8 +2073,8 @@ void cat_report(char *out, size_t capacity)
     if (capacity) {
         size_t n=strlen(out);
         const cat_look_t *p=&cat.look;
-        snprintf(out+n,capacity-n," look=%02x%02x%02x%02x%02x%02x%02x%02x",
-                 p->fur,p->pattern,p->ink,p->eyes,p->ears,p->bib,p->item,p->trim);
+        snprintf(out+n,capacity-n," look=%02x%02x%02x%02x%02x%02x%02x%02x steps=%u named=%d",
+                 p->fur,p->pattern,p->ink,p->eyes,p->ears,p->bib,p->item,p->trim,(unsigned)paw_count,cat.name[0]!=0);
     }
 #endif
 }

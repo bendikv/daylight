@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include "model.h"
 #include <stddef.h>
 
@@ -11,6 +14,10 @@ void ui_system_button(void);
 /* Quick controls: opens them, or from them goes Home. */
 void ui_system_controls(void);
 #ifdef CONFIG_DAYLIGHT_EMODOT
+bool ui_visits_ready(void);
+void ui_invite_dock(bool visible);
+struct _lv_obj_t;
+struct _lv_obj_t *ui_classic_care(struct _lv_obj_t *stage);
 struct round_wallpaper;
 struct round_wallpaper ui_round_wallpaper(void);
 #endif
@@ -31,6 +38,7 @@ void ui_lock(void);
 
 bool ui_check_launch(unsigned id);
 #if defined(CONFIG_DAYLIGHT_EMODOT) && defined(ESP_PLATFORM)
+bool ui_check_visit(const char *cmd, char *reply, size_t size);
 bool ui_check_duel(const char *cmd, char *reply, size_t size);
 #endif
 /* The Library number of what is showing; 0 for Home's own pages without one. */

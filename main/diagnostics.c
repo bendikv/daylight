@@ -220,6 +220,14 @@ bool diagnostics_command(const char *line)
     else if (!strcmp(line, "perf bench")) bench();
 #if DAYLIGHT_STAGE >= 4
 #ifdef CONFIG_DAYLIGHT_EMODOT
+    else if (!strncmp(line,"visit ",6)) {
+        char reply[192];
+        if (!board_display_lock(3000)) { puts("DL ERR display busy"); return true; }
+        bool ok=ui_check_visit(line+6,reply,sizeof(reply));
+        board_display_unlock();
+        if(ok) printf("DL VISIT %s\n",reply);
+        else puts("DL ERR No matching cat visit control");
+    }
     else if (!strncmp(line,"duel ",5)) {
         char reply[300];
         if (!board_display_lock(3000)) { puts("DL ERR display busy"); return true; }

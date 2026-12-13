@@ -45,6 +45,7 @@ option(DAYLIGHT_EMODOT "Exercise EMO-Dot controls and render round previews" OFF
 if(DAYLIGHT_EMODOT)
     target_sources(daylight-sim PRIVATE ../boards/emodot/round.c
         ../boards/emodot/arcade.c ../boards/emodot/arcade_draw.c
+        ../boards/emodot/visit_scene.c ../boards/emodot/visit_link.c ../boards/emodot/visits.c
         ../boards/emodot/versus.c ../boards/emodot/versus_net.c ../main/cat_look.c
         ../boards/emodot/arcade_bubbles.c ../boards/emodot/arcade_face.c
         ../boards/emodot/arcade_bounce.c ../boards/emodot/arcade_magnet.c

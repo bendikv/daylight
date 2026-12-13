@@ -32,6 +32,8 @@
 #include "cat_dock_icons.h"
 #include "arcade.h"
 #include "cat_look.h"
+#include "visits.h"
+#define V(en,ru) (lang()==LANG_RUSSIAN?(ru):(en))
 #endif
 #include "programs.h"
 #include "voice_shortcut_app.h"
@@ -66,6 +68,9 @@ enum {
     NAV_RECENT, NAV_RECENT_FIRST, NAV_RECENT_LAST = NAV_RECENT_FIRST + 3, NAV_DIGIT_0, NAV_CLOCK_SYNC = NAV_DIGIT_0 + 10, NAV_BRIGHT_LEVELS, NAV_BRIGHT_CANCEL, NAV_BRIGHT_20,
     NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO, NAV_PIN, NAV_LOCK,
     NAV_LANGUAGE, NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME,
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    NAV_VISITS, NAV_VISIT_NOW, NAV_INVITE, NAV_VISIT_SWITCH, NAV_UNLINK, NAV_UNLINK_YES,
+#endif
     NAV_UPDATE, NAV_UPDATE_CHECK, NAV_UPDATE_INSTALL, NAV_UPDATE_CANCEL, NAV_UPDATE_LATER, NAV_UPDATE_NOW,
     NAV_STANDBY, NAV_SLEEP_UNTIL_ALARM,
     NAV_DOCK_FIRST, NAV_DOCK_LAST = NAV_DOCK_FIRST + 4, NAV_SIDE_BUTTON, NAV_ALARM_SOUND, NAV_ALARM_SOUND_BACK,
@@ -94,6 +99,8 @@ static struct {
     unsigned active_id, mounted_id;
 #ifdef CONFIG_DAYLIGHT_EMODOT
     int game;
+    bool visits, unlink, invite_visible;
+    lv_obj_t *care_tile[6], *care_icon[6], *care_label[6];
 #endif
     const app_host_t *mounted;
     /* The mounted app's page, and the app left for Home that is kept out of sight. */
@@ -325,7 +332,12 @@ static void activate(int id)
             ui.alarm_sound_panel = NULL;
             return;
         case NAV_PIN: ask_pin(); return;
-        case NAV_CAT: ui.cat_page = true; break;
+        case NAV_CAT:
+#ifdef CONFIG_DAYLIGHT_EMODOT
+            ui.visits=ui.unlink=false;
+#endif
+            ui.cat_page=true;
+            break;
         case NAV_STANDBY: ui.standby_page = true; break;
         case NAV_SLEEP_UNTIL_ALARM: confirm_power(ACT_SLEEP_UNTIL_ALARM); return;
         case NAV_REPEAT_MENU: open_choice(false); return;
@@ -375,6 +387,32 @@ static void activate(int id)
         case NAV_CAT_NEEDS: cat_set_needs_attention(!cat_needs_attention()); break;
         case NAV_CAT_SOUNDS: cat_set_volume((cat_volume_t)((cat_volume() + 1) % (CAT_NORMAL + 1))); break;
 #ifdef CONFIG_DAYLIGHT_EMODOT
+        case NAV_VISITS:
+            if(!cat_enabled()) { toast_show(TOAST_WARN,V("Turn the cat on first","Сначала включи кота")); return; }
+            ui.visits=true;
+            ui.unlink=false;
+            break;
+        case NAV_INVITE:
+        case NAV_VISIT_NOW:
+            if(id==NAV_INVITE && !visits_available())return;
+            if(visits_linked() && !visits_enabled())return;
+            if(visits_active() || visits_waiting() || visits_asking() || visits_finding()) {
+                toast_show(TOAST_NOTE,V("Visit in progress","Визит уже идёт"));
+                return;
+            }
+            if(ui.page!=HOME) {
+                ui.visits=ui.cat_page=false;
+                activate(NAV_HOME);
+            }
+            if(!ui_visits_ready() || !(home_launcher_classic() || home_launcher_scenic())) {
+                toast_show(TOAST_WARN,V("Use Scenic or clock Home","Выбери пейзаж или часы"));
+                return;
+            }
+            visits_start(id==NAV_INVITE);
+            return;
+        case NAV_VISIT_SWITCH: visits_enable(!visits_enabled()); break;
+        case NAV_UNLINK: ui.unlink=true; break;
+        case NAV_UNLINK_YES: visits_forget(); ui.unlink=false; break;
         case NAV_CAT_COAT: cat_look_editor(ui.screen, paint_page); return;
 #else
         case NAV_CAT_COAT: cat_set_coat((cat_coat_t)((cat_coat() + 1) % CAT_COATS)); break;
@@ -425,6 +463,11 @@ static void activate(int id)
 #endif
 #ifdef CONFIG_DAYLIGHT_EMODOT
             if(cat_look_back()) return;
+            if(ui.page==SETTINGS && ui.cat_page && ui.visits) {
+                if(ui.unlink) ui.unlink=false;
+                else ui.visits=false;
+                break;
+            }
             if(ui.page == ARCADE && arcade_back()) return;
 #endif
             if(ui.page == HOME && side_button) { open_controls(); return; }
@@ -851,19 +894,40 @@ static void horizon_home(lv_obj_t *page)
     const char *const care[] = {tr("Feed"), tr_at("cat", "Play"), tr("Pet"), tr("Brush"), tr("Nap")};
     _Static_assert(sizeof(care)/sizeof(*care) == CAT_ACTIONS, "One label per cat action");
     bool pet_dock = cat_enabled();
+    ui.invite_visible=false;
+    ui.care_tile[5]=NULL;
+    int count = pet_dock ? 6 : 5;
+#else
+    int count = 5;
 #endif
-    for(int n = 0; n < 5; ++n) {
-        lv_obj_t *tile = box(page, 12 + n * 60, HOME_SCENE_TALL, 56, 44, KIT_PANEL, 0);
-        clickable(tile, NAV_DOCK_FIRST + n);
-        const char *caption = tr(dock_names[n]);
+    int pitch = 60;
+    for(int n = 0; n < count; ++n) {
+        lv_obj_t *tile = box(page, 12 + n * pitch, HOME_SCENE_TALL, pitch-4, 44, KIT_PANEL, 0);
+        const char *caption;
+        int nav=NAV_DOCK_FIRST+n;
 #ifdef CONFIG_DAYLIGHT_EMODOT
         if (pet_dock) {
-            cat_dock_icon(tile, n);
-            caption = care[n];
+            ui.care_tile[n]=tile;
+            ui.care_icon[n]=cat_dock_icon(tile, n, pitch-4);
+            if(n==CAT_ACTIONS)lv_obj_add_flag(tile,LV_OBJ_FLAG_HIDDEN);
+            if(n==CAT_ACTIONS) {
+                caption=V("Invite","Позвать");
+                nav=NAV_INVITE;
+            } else caption=care[n];
         } else
 #endif
-        app_icon_create(tile, dock_apps[n], 12, 1, 2);
-        lv_obj_t *name = kit_fitted(tile, 1, 32, 54, caption, small_font, KIT_PAPER);
+        {
+            app_icon_create(tile, dock_apps[n], 12, 1, 2);
+            caption=tr(dock_names[n]);
+        }
+        clickable(tile,nav);
+        lv_obj_t *name = kit_fitted(tile, 1, 32, count==6?44:54, caption, small_font, KIT_PAPER);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        if(pet_dock) {
+            ui.care_label[n]=name;
+            lv_obj_set_width(name,54);
+        }
+#endif
         lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
     }
     horizon_values();
@@ -1318,7 +1382,12 @@ static void cat_named(const char *text, void *context)
 }
 static void ask_cat_name(void)
 {
-    keyboard_open(ui.screen, &(keyboard_t){.title = tr("The cat's name"), .value = cat_name(), .hint = tr("Shown when it asks for you"),
+    keyboard_open(ui.screen, &(keyboard_t){.title = tr("The cat's name"), .value = cat_name(),
+#ifdef CONFIG_DAYLIGHT_EMODOT
+                  .hint = V("Shown in Versus. Blank hides it.","Имя видно в игре. Можно стереть."),
+#else
+                  .hint = tr("Shown when it asks for you"),
+#endif
                   .accept = tr("Save"), .limit = CAT_NAME_MOST, .done = cat_named});
 }
 static void cat_row(int n, const char *name, const char *value, int nav, bool live)
@@ -1331,6 +1400,84 @@ static void cat_row(int n, const char *name, const char *value, int nav, bool li
     lv_obj_set_style_text_align(shown, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(shown, LV_ALIGN_RIGHT_MID, -12, 0);
 }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+lv_obj_t *ui_classic_care(lv_obj_t *stage)
+{
+    lv_obj_t *bar=kit_box(stage,0,87,320,85,KIT_INK);
+    lv_obj_add_flag(bar,LV_OBJ_FLAG_CLICKABLE);
+    const char *care[]={tr("Feed"),tr_at("cat","Play"),tr("Pet"),tr("Brush"),tr("Nap")};
+    kit_fitted(bar,12,6,296,V("Tap a cat to choose","Коснись кота, чтобы выбрать"),KIT_BODY,KIT_SKY);
+    for(int i=0;i<CAT_ACTIONS;i++) {
+        lv_obj_t *tile=kit_box(bar,12+60*i,31,56,52,KIT_PANEL);
+        clickable(tile,NAV_DOCK_FIRST+i);
+        cat_dock_icon(tile,i,56);
+        lv_obj_t *name=kit_fitted(tile,1,34,54,care[i],small_font,KIT_PAPER);
+        lv_obj_set_style_text_align(name,LV_TEXT_ALIGN_CENTER,0);
+    }
+    return bar;
+}
+
+void ui_invite_dock(bool visible)
+{
+    if(!ui.horizon || !ui.scene || ui.invite_visible==visible || !ui.care_tile[5])return;
+    // Do not move a target under a finger that is about to lift.
+    for(lv_indev_t *p=lv_indev_get_next(NULL);p;p=lv_indev_get_next(p))
+        if(lv_indev_get_state(p)==LV_INDEV_STATE_PRESSED)return;
+    ui.invite_visible=visible;
+    int pitch=visible?50:60;
+    for(int n=0;n<(visible?6:5);n++) {
+        lv_obj_set_x(ui.care_tile[n],12+n*pitch);
+        lv_obj_set_width(ui.care_tile[n],pitch-4);
+        lv_obj_set_x(ui.care_icon[n],(pitch-36)/2);
+        lv_obj_set_width(ui.care_label[n],pitch-6);
+    }
+    if(visible)lv_obj_remove_flag(ui.care_tile[5],LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(ui.care_tile[5],LV_OBJ_FLAG_HIDDEN);
+}
+
+bool ui_visits_ready(void)
+{
+    return ui.page==HOME && !home_launcher_page() && !home_launcher_editing() &&
+           !ui.drawer && !ui.controls && !ui.offer_overlay && !ui.alarm_overlay &&
+           !ui.power_overlay && !ui.view.alarm_ringing && ui.view.memo_state==MEMO_IDLE && !lock_locked();
+}
+
+static void visit_settings(void)
+{
+    bool linked=visits_linked();
+    page_header(ui.screen,(header_t){.title=V("Cat visits","В гости")});
+    if(ui.unlink) {
+        label(ui.screen,12,61,V("Forget this friend?","Забыть друга?"),title_font,KIT_YELLOW);
+        kit_fitted(ui.screen,12,103,296,V("Link both cats again to visit.","Для визитов свяжи котов заново."),small_font,KIT_MUTED);
+        button(ui.screen,9,166,145,58,KIT_PANEL,KIT_PAPER,tr("Cancel"),NAV_BACK,NULL);
+        button(ui.screen,162,166,149,58,KIT_DEEP,KIT_PAPER,V("Forget","Забыть"),NAV_UNLINK_YES,NULL);
+        return;
+    }
+    lv_obj_t *tip=box(ui.screen,9,46,302,linked?62:106,KIT_PANEL,0);
+    if(linked) {
+        bool enabled=visits_enabled();
+        kit_fitted(tip,10,6,282,enabled?V("Keep both awake on Home","Оба на главном экране"):
+                   V("Visits paused","Визиты выключены"),body_font,KIT_PAPER);
+        kit_fitted(tip,10,35,282,enabled?V("Invite nearby cats on Scenic Home","Позвать друга можно на пейзаже"):
+                   V("Turn on to visit or invite","Включи для встреч с другом"),small_font,KIT_SKY);
+        if(enabled) {
+            button(ui.screen,9,115,302,51,KIT_ROYAL,KIT_PAPER,V("Visit now","В гости сейчас"),NAV_VISIT_NOW,NULL);
+        } else {
+            kit_fitted(ui.screen,15,130,290,V("Your cats stay linked.","Коты остаются друзьями."),body_font,KIT_MUTED);
+        }
+        button(ui.screen,9,173,185,57,enabled?KIT_PANEL:KIT_ROYAL,KIT_PAPER,
+               enabled?V("Visits: On","Визиты: вкл"):V("Visits: Off","Визиты: выкл"),NAV_VISIT_SWITCH,NULL);
+        button(ui.screen,200,173,111,57,KIT_PANEL,KIT_SKY,V("Unlink","Разорвать"),NAV_UNLINK,NULL);
+    } else {
+        kit_fitted(tip,10,8,282,V("Two cats, one visit","Два кота вместе"),title_font,KIT_YELLOW);
+        label(tip,10,40,V("Tap Link on both cats.","Нажми Связать на обоих."),body_font,KIT_PAPER);
+        kit_fitted(tip,10,67,282,V("Auto visits while Home is awake.","Автовизиты на главном экране."),small_font,KIT_MUTED);
+        kit_fitted(tip,10,83,282,V("Outfits shared. Ring to recall.","Видны наряды. Звонок вернёт кота."),small_font,KIT_SKY);
+        button(ui.screen,9,162,302,66,KIT_ROYAL,KIT_PAPER,V("Link cats","Связать котов"),NAV_VISIT_NOW,NULL);
+    }
+}
+#endif
+
 static void cat_settings(void)
 {
     static const char *const volumes[] = {N_("Off"), N_("Quiet"), N_("Normal")};
@@ -1338,7 +1485,13 @@ static void cat_settings(void)
     static const char *const coats[] = {N_("White"), N_("Ginger"), N_("Blue")};
 #endif
     bool on = cat_enabled();
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(ui.visits) { visit_settings(); return; }
+    page_header(ui.screen,(header_t){.title=tr("Cat"),.action={
+        ACTION(V("Visits","В гости"),KIT_ROYAL,KIT_PAPER,NAV_VISITS)}});
+#else
     page_header(ui.screen, (header_t){.title = tr("Cat")});
+#endif
     cat_row(0, tr("Cat"), on ? tr("On") : tr("Off"), NAV_CAT_ON, true);
     cat_row(1, tr("Needs attention"), cat_needs_attention() ? tr("On") : tr("Off"), NAV_CAT_NEEDS, on);
     cat_row(2, tr("Sounds"), tr(volumes[cat_volume()]), NAV_CAT_SOUNDS, on);
@@ -2569,6 +2722,58 @@ bool ui_check_launch(unsigned id)
 }
 
 #if defined(CONFIG_DAYLIGHT_EMODOT) && defined(ESP_PLATFORM)
+// Visit diagnostics are limited to the same foreground controls available
+// on an unlocked screen. Neither pairing data nor device IDs are exported.
+bool ui_check_visit(const char *cmd,char *reply,size_t size)
+{
+    if(lock_locked())return false;
+    if(!strcmp(cmd,"status")) { visits_report(reply,size); return true; }
+    if(!cat_enabled() || ui.view.alarm_ringing || ui.view.memo_state!=MEMO_IDLE ||
+       ui.alarm_overlay || ui.offer_overlay || ui.controls || ui.drawer ||
+       ui.power_overlay || ui.discard_overlay || ui.delete_overlay)return false;
+    lv_indev_t *ptr=lv_indev_get_next(NULL);
+    while(ptr && lv_indev_get_type(ptr)!=LV_INDEV_TYPE_POINTER)ptr=lv_indev_get_next(ptr);
+    if(!ptr || !ui_check_pointer_idle(ptr))return false;
+    lv_point_t at;
+    bool meet=!strcmp(cmd,"meet");
+    bool toggle=!strcmp(cmd,"enable") || !strcmp(cmd,"disable");
+    if(meet || toggle || !strcmp(cmd,"now")) {
+        if(visits_linked()==meet || (toggle && visits_enabled()==!strcmp(cmd,"enable")) ||
+           (!toggle && !meet && !visits_enabled()) || visits_active() || visits_finding() ||
+           visits_asking() || visits_waiting() || !ui_check_launch(2))return false;
+        activate(NAV_CAT);
+        activate(NAV_VISITS);
+        at=toggle?(lv_point_t){94,201}:(lv_point_t){150,meet?189:139};
+    } else if(!strcmp(cmd,"invite")) {
+        if(!ui_visits_ready() || !visits_available() || !ui.horizon || !ui.invite_visible)return false;
+        at=(lv_point_t){284,209};
+    } else if(!strcmp(cmd,"allow") || !strcmp(cmd,"decline")) {
+        if(!ui_visits_ready() || !visits_asking())return false;
+        at=(lv_point_t){!strcmp(cmd,"allow")?230:88,home_launcher_scenic()?136:152};
+    } else {
+        if(!ui_visits_ready() || !visits_active())return false;
+        bool scenic=home_launcher_scenic();
+        if(visits_away() || !strcmp(cmd,"cheer")) {
+            if(visits_away() && strcmp(cmd,"bell"))return false;
+            at=scenic?(lv_point_t){160,156}:(lv_point_t){242,97};
+        } else if(!strcmp(cmd,"guest") || !strcmp(cmd,"resident")) {
+            bool guest=!strcmp(cmd,"guest");
+            at=scenic?(lv_point_t){guest?82:238,155}:(lv_point_t){guest?201:283,96};
+        } else {
+            const char *care[]={"feed","play","pet","brush","nap"};
+            int i=0;
+            while(i<CAT_ACTIONS && strcmp(cmd,care[i]))i++;
+            if(i==CAT_ACTIONS)return false;
+            at=(lv_point_t){40+60*i,scenic?210:186};
+        }
+    }
+    lv_obj_update_layout(lv_screen_active());
+    if(!ui_check_pointer_stroke(ptr,at,at))return false;
+    if(toggle)activate(NAV_HOME);
+    visits_report(reply,size);
+    return true;
+}
+
 bool ui_check_duel(const char *cmd, char *reply, size_t size)
 {
     if(lock_locked() || ui.view.alarm_ringing || ui.alarm_overlay || ui.offer_overlay ||

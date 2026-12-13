@@ -16,6 +16,7 @@ extern "C" {
 #include "../boards/emodot/arcade.h"
 #include "../boards/emodot/versus.h"
 #include "cat_look.h"
+#include "visits.h"
 #endif
 #include "ui.h"
 #include "wifi_service.h"
@@ -2284,12 +2285,19 @@ void test_cat(const std::filesystem::path &directory)
     cat_until_idle(directory, "fed", 0);
     expect(cat_number("food") >= 99, "Fed");
     // During a Focus session it does not ask and makes no sound.
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    int audible_steps=cat_number("steps");
+    expect(audible_steps>4,"Walking animations land alternating paw steps");
+#endif
     model.view.focus_state = FOCUS_RUNNING;
     step(40);
     cat_said_count = 0;
     expect(cat_do("hungry"), "hungry");
     cat_ticks(120);
     expect(cat_field("asks") == "-" && cat_said_count == 0, "The cat keeps quiet during Focus");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    expect(cat_number("steps")==audible_steps,"Focus mutes footsteps");
+#endif
     model.view.focus_state = FOCUS_IDLE;
     step(40);
     for (int i = 0; i < 1200 && cat_field("doing") != "ask"; ++i) cat_ticks(1);
@@ -2337,6 +2345,30 @@ void test_cat(const std::filesystem::path &directory)
     expect(cat_volume() == CAT_QUIET, "Sounds: Quiet again");
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "../main/cat_look_checks.inc"
+    tap_label(lang()==LANG_RUSSIAN ? "В гости" : "Visits");
+    save_round_preview(directory / "round-visits-settings.png");
+    tap(144,190);
+    cat_ticks(3);
+    expect(visits_finding(),"Link cats opens discovery on Home");
+    tap(218,60+42);
+    cat_ticks(2);
+    expect(!visits_finding(),"Stop cancels the search");
+    visits_simulate(true,true);
+    cat_ticks(4);
+    save_round_preview(directory / "round-visits-card.png");
+    tap(240,97);
+    expect(!visits_active(),"Recall from the clock card");
+    visits_simulate(true,false);
+    cat_ticks(3);
+    tap(200,95);
+    tap(220,186);
+    cat_ticks(3);
+    expect(visits_care_state().guest && visits_care_state().action[0]==CAT_BRUSH,"Care on the clock card");
+    save_round_preview(directory / "round-visits-classic.png");
+    visits_simulate(false,false);
+    cat_ticks(3);
+    open_settings();
+    tap_setting("Cat");
 #else
     tap_label("Coat");
     expect(cat_coat() == CAT_GINGER && has_text(lv_screen_active(), "Ginger"), "Coat: Ginger");
@@ -3552,6 +3584,81 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect(home_launcher_style() == HOME_SCENIC && home_launcher_scenic() && home_launcher_page() == 0, "Scenic chosen again");
     expect_text("09:41");
     save_png(directory / "scenic-home.png");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    expect(visits_schedule_check(),"Automatic visits need a fresh buddy and alternate host");
+    // Just linked without rebuilding Home. The sixth tile is initially hidden.
+    visits_simulate_ready();
+    cat_ticks(2);
+    expect(visits_available(),"Live friend makes Invite available");
+    cat_ticks(14);
+    expect(!visits_available(),"A stale friend can no longer be invited");
+    visits_simulate_ready();
+    cat_ticks(2);
+    save_round_preview(directory / "round-visits-invite.png");
+    tap(284,210);
+    cat_ticks(2);
+    expect(visits_finding(),"Sixth dock tile invites the other cat");
+    visits_simulate_prompt(true);
+    cat_ticks(3);
+    save_round_preview(directory / "round-visits-wait.png");
+    tap(154,136);
+    cat_ticks(2);
+    expect(!visits_waiting() && !visits_active(),"Sender can cancel");
+    visits_simulate_prompt(false);
+    cat_ticks(2);
+    save_round_preview(directory / "round-visits-ask.png");
+    tap(85,136);
+    expect(!visits_asking() && !visits_active(),"Decline keeps the cat at home");
+    cat_ticks(2);
+    visits_simulate_prompt(false);
+    cat_ticks(2);
+    tap(235,136);
+    expect(!visits_asking() && !visits_active(),"Allow still needs a live handshake");
+    visits_simulate(true,false);
+    cat_ticks(5);
+    expect(visits_active() && !visits_away(),"Host a visiting cat");
+    save_round_preview(directory / "round-visits-yarn.png");
+    tap(235,152);
+    cat_ticks(2);
+    expect(visits_cheer_age()<1300,"Tap a cat to cheer the pair");
+    save_round_preview(directory / "round-visits-cheer.png");
+    tap(82,155);
+    expect(visits_care_state().guest,"Touching the left cat selects the visitor");
+    tap(40,210);
+    expect(visits_care_state().action[0]==CAT_FEED && visits_care_state().action[1]==-1,
+           "Feed only the visitor");
+    tap(238,155);
+    tap(280,210);
+    expect(visits_care_state().action[1]==CAT_NAP && visits_care_state().action[0]==CAT_FEED,
+           "The resident sleeps while the visitor eats");
+    cat_ticks(3);
+    save_round_preview(directory / "round-visits-care.png");
+    tap(82,155);
+    for(int action: {CAT_PLAY,CAT_PET,CAT_BRUSH,CAT_NAP}) {
+        tap(40+60*action,210);
+        cat_ticks(2);
+        expect(visits_care_state().action[0]==action && visits_care_state().action[1]==CAT_NAP,
+               "Only the selected cat changes activity");
+        save_round_preview(directory / ("round-visits-action-"+std::to_string(action)+".png"));
+    }
+    cat_ticks(26);
+    tap(280,210);
+    expect(visits_care_state().action[0]==-1 && visits_care_state().action[1]==CAT_NAP,
+           "Wake only the visitor");
+    visits_simulate(true,true);
+    cat_ticks(3);
+    save_round_preview(directory / "round-visits-bell.png");
+    tap(160,154);
+    expect(!visits_active(),"Bell returns the visiting cat immediately");
+    cat_ticks(6);
+    visits_simulate(true,false);
+    cat_ticks(3);
+    cat_rest(1);
+    expect(!visits_active(),"Dimming ends the visit");
+    cat_rest(0);
+    visits_simulate(false,false);
+    cat_ticks(2);
+#endif
     home_launcher_cards_only(true);
     ui_check_launch(2);
     ui_check_launch(1);

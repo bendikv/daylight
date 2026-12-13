@@ -241,6 +241,46 @@ static void desktop(void)
     vs_simulate_peer(false);
 }
 
+static void lobby_names(void)
+{
+    vs_link_t a,b;
+    vs_init(&a,2,123,0);
+    vs_init(&b,2,456,0);
+    const char *name="Абвгдеёжзийк";
+    assert(strlen(name)==VS_NAME_BYTES);
+    vs_set_name(&a,name);
+    vs_set_name(&b,"Pip");
+    a.me.seq++;
+    vs_frame_t f=vs_packet(&a);
+    assert(!memcmp(&f,&a.me,sizeof(f)) && vs_accept(&b,&f,1));
+    b.me.seq++;
+    f=vs_packet(&b);
+    assert(!memcmp(&f,&b.me,sizeof(f)) && vs_accept(&a,&f,2));
+    assert(!a.peer_name[0]);
+    for(int phase=VS_PAIRED;phase<=VS_COUNT;phase++) {
+        a.me.phase=b.me.phase=phase;
+        a.me.seq++;
+        f=vs_packet(&a);
+        assert(vs_accept(&b,&f,3) && !strcmp(b.peer_name,name) && !b.other.data[0]);
+        b.me.seq++;
+        f=vs_packet(&b);
+        assert(vs_accept(&a,&f,4) && !strcmp(a.peer_name,"Pip"));
+    }
+    a.me.phase=VS_PLAY;
+    a.me.seq++;
+    a.me.data[0]=NAME_MARK;
+    a.me.data[1]=555;
+    f=vs_packet(&a);
+    assert(!memcmp(&f,&a.me,sizeof(f)) && vs_accept(&b,&f,5));
+    assert(b.other.data[1]==555 && !strcmp(b.peer_name,name));
+    a.me.slot=VISIT_BUDDY;
+    a.me.phase=VS_PAIRED;
+    f=vs_packet(&a);
+    assert(!memcmp(&f,&a.me,sizeof(f)));
+    vs_init(&a,2,123,0);
+    assert(!a.peer_name[0] && !a.local_name[0]);
+}
+
 int main(void)
 {
     const unsigned limits[]={30000,0,0,0,45000,30000,45000,60000,60000,60000};
@@ -250,6 +290,7 @@ int main(void)
         assert(vs_limit(slot)==limits[slot]);
         if(vs_supported(slot)){ exchange(slot,false); exchange(slot,true); }
     }
+    lobby_names();
     filter();
     timeouts();
     interrupted_countdown();

@@ -20,7 +20,7 @@
     .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_I4, .w = 32, .h = 28, .stride = 16}, \
     .data = pixels[index], .data_size = sizeof(pixels[index]) }
 
-static void cat_dock_icon(lv_obj_t *tile, unsigned slot)
+static lv_obj_t *cat_dock_icon(lv_obj_t *tile, unsigned slot, int width)
 {
     /* Transparent, white, navy, blue, yellow, orange, mint, pink, royal, lilac, cyan. */
     enum { z = 0, w = 0x11, n = 0x22, b = 0x33, y = 0x44, o = 0x55,
@@ -106,11 +106,27 @@ static void cat_dock_icon(lv_obj_t *tile, unsigned slot)
          CAT_DOCK_ROW(z,z,z,z,z,o,o,o,o,o,o,z,z,z,z,z),
          CAT_DOCK_ROW(z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z),
         },
+        {CAT_DOCK_PALETTE, /* Invite */
+         CAT_DOCK_ROW(z,z,z,z,z,p,p,z,z,p,p,z,z,z,z,z),
+         CAT_DOCK_ROW(z,z,z,z,p,w,p,p,p,p,p,p,z,z,z,z),
+         CAT_DOCK_ROW(z,z,z,z,p,p,p,p,p,p,p,p,z,z,z,z),
+         CAT_DOCK_ROW(z,z,z,z,z,p,p,p,p,p,p,z,z,z,z,z),
+         CAT_DOCK_ROW(z,z,z,z,z,z,p,p,p,p,z,z,z,z,z,z),
+         CAT_DOCK_ROW(z,z,z,z,z,z,z,p,p,z,z,z,z,z,z,z),
+         CAT_DOCK_ROW(z,w,w,w,w,w,w,w,w,w,w,w,w,w,w,z),
+         CAT_DOCK_ROW(z,w,b,b,w,w,w,w,w,w,w,w,b,b,w,z),
+         CAT_DOCK_ROW(z,w,w,c,b,b,w,w,w,w,b,b,c,w,w,z),
+         CAT_DOCK_ROW(z,w,w,w,c,c,b,b,b,b,c,c,w,w,w,z),
+         CAT_DOCK_ROW(z,w,w,b,b,w,w,c,c,w,w,b,b,w,w,z),
+         CAT_DOCK_ROW(z,b,b,w,w,w,w,w,w,w,w,w,w,b,b,z),
+         CAT_DOCK_ROW(z,c,c,c,c,c,c,c,c,c,c,c,c,c,c,z),
+         CAT_DOCK_ROW(z,z,z,z,z,z,z,z,z,z,z,z,z,z,z,z),
+        },
     };
     static const lv_image_dsc_t images[] = {
-        CAT_DOCK_IMAGE(0), CAT_DOCK_IMAGE(1), CAT_DOCK_IMAGE(2), CAT_DOCK_IMAGE(3), CAT_DOCK_IMAGE(4)
+        CAT_DOCK_IMAGE(0), CAT_DOCK_IMAGE(1), CAT_DOCK_IMAGE(2), CAT_DOCK_IMAGE(3), CAT_DOCK_IMAGE(4), CAT_DOCK_IMAGE(5)
     };
-    if (slot < sizeof(images) / sizeof(*images)) kit_image(tile, 12, 2, &images[slot]);
+    return kit_image(tile, (width-32)/2, 2, &images[slot]);
 }
 
 #undef CAT_DOCK_IMAGE

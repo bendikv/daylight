@@ -47,6 +47,8 @@ static void test_arcade(const std::filesystem::path &directory)
         frames(12);
         expect(page()==ARCADE_PAIR, "Open Versus on the Games guide");
         if(i==2)shot("versus");
+        if(i==0)shot("versus-long-name");
+        if(i==4)shot("versus-unnamed");
         hit(236,257);
         frames(14);
         if(i==2) {

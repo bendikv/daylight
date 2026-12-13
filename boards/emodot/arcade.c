@@ -3,6 +3,7 @@
 #include "arcade_draw.h"
 #include "cat.h"
 #include "cat_look.h"
+#include "pixel_font.h"
 #include "versus.h"
 #include "settings.h"
 #include "kit.h"
@@ -345,6 +346,27 @@ static const char *challenge(void)
     }
 }
 
+static void opponent_label(const vs_link_t *v, bool remote)
+{
+    char clean[VS_NAME_BYTES+sizeof("…")];
+    size_t n=pixel_font_clean((const uint8_t *)v->peer_name,VS_NAME_BYTES,clean,sizeof(clean));
+    const char *text=!remote ? "..." : n ? clean : L("CAT","КОТ");
+
+    // Keep the original scale for short names. Only trim at a glyph boundary
+    // if even the one-pixel horizontal scale in arcade_fit is too wide.
+    enum { WIDE=136, ROOM=WIDE-8 };
+    int width=arcade_width(text);
+    bool wide=width*2>102;
+    while(n && width>ROOM) {
+        --n;
+        while(n && ((unsigned char)clean[n]&0xc0)==0x80) --n;
+        memcpy(clean+n,"…",sizeof("…"));
+        width=arcade_width(clean);
+    }
+    g_box(wide ? 177 : 196,89,wide ? WIDE : 110,18,G_INK);
+    arcade_fit(wide ? 245 : 251,91,wide ? ROOM : 102,2,G_PINK,text);
+}
+
 static void duel_panel(void)
 {
     vs_link_t *v=&duel.link;
@@ -372,13 +394,14 @@ static void duel_panel(void)
     g_box(126,38,68,36,G_NAVY);
     if (counting && !lost) g_num(160,45,3,G_GOLD,(v->me.ms+999)/1000);
     else g_text(160,45,3,G_GOLD,"VS");
-    g_box(14,89,110,18,G_INK); g_box(196,89,110,18,G_INK);
+    g_box(14,89,110,18,G_INK);
     if (playing) {
+        g_box(196,89,110,18,G_INK);
         g_num(69,91,2,G_MINT,(int)v->me.score);
         g_num(251,91,2,G_PINK,(int)v->other.score);
     } else {
         g_text(69,91,2,G_MINT,L("YOU","ТЫ"));
-        g_text(251,91,2,G_PINK,remote ? L("RIVAL","СОПЕРНИК") : "...");
+        opponent_label(v,remote);
     }
     const char *title,*hint,*action=NULL;
     char detail[96];
@@ -574,6 +597,7 @@ static void open_match(void)
     uint32_t nonce=0x7f8159a2u+lv_tick_get();
 #endif
     vs_init(&duel.link,a.slot,nonce,lv_tick_get());
+    if(cat_enabled())vs_set_name(&duel.link,cat_name());
     cat_look_t look=cat_look_current();
     memcpy(duel.link.me.look,&look,sizeof(look));
     duel.live=vs_transport_begin();
