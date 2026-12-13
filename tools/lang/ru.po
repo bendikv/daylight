@@ -624,7 +624,7 @@ msgstr "Термометр"
 msgid "Heart Rate"
 msgstr "Пульс"
 
-#: main/ble_service.c main/home_launcher.c main/ui.c
+#: main/ble_service.c main/home_launcher.c main/programs.c main/ui.c
 msgid "Battery"
 msgstr "Батарея"
 
@@ -2754,11 +2754,11 @@ msgstr "Диктофон"
 msgid "No battery"
 msgstr "Нет батареи"
 
-#: main/home_launcher.c main/ui.c
+#: main/home_launcher.c main/programs.c main/ui.c
 msgid "Battery estimate"
 msgstr "Примерный заряд"
 
-#: main/home_launcher.c main/ui.c
+#: main/home_launcher.c main/programs.c main/ui.c
 msgid "USB power"
 msgstr "Питание от USB"
 
@@ -3244,6 +3244,12 @@ msgstr "Размер"
 #: main/keyboard.c
 msgid "Show"
 msgstr "Показ."
+
+# ---- main/kit.c ----
+
+#: main/kit.c
+msgid "Low"
+msgstr "Мало"
 
 # ---- main/lang.c ----
 
@@ -5983,6 +5989,10 @@ msgstr "Карта SD вынута"
 #: main/ui.c
 msgid "SD card cannot be read"
 msgstr "Карта SD не читается"
+
+#: main/ui.c
+msgid "Low battery. Connect power"
+msgstr "Низкий заряд. Подключите питание"
 
 #: main/ui.c
 msgid "Battery %d%%: connect a charger"

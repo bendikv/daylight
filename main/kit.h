@@ -3,6 +3,7 @@
 #include "pixel_font.h"
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,6 +30,7 @@ enum {
 #define KIT_BODY (&day_pixel_body)
 #define KIT_TITLE (&day_pixel_title)
 #define KIT_CLOCK (&day_pixel_clock)
+void kit_battery_text(char *out, size_t size, int percent);
 
 /* A plain rectangle that takes no touches and does not scroll. */
 lv_obj_t *kit_box(lv_obj_t *parent, int x, int y, int w, int h, int fill);

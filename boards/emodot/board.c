@@ -13,6 +13,9 @@
 #include "driver/gpio.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "battery_window.h"
 #include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_lvgl_port.h"
@@ -26,6 +29,10 @@ static const char tag[] = "emodot";
 static SemaphoreHandle_t pins;
 static i2c_master_bus_handle_t bus;
 static adc_oneshot_unit_handle_t adc;
+static adc_cali_handle_t calibration;
+static battery_window_t gauge;
+static atomic_int detached_mv;
+int emodot_last_detached_mv(void) { return atomic_load(&detached_mv); }
 static uint16_t *shadow, *dma;
 static uint32_t ticks(void) { return esp_timer_get_time()/1000; }
 void board_pin_lock(void) { xSemaphoreTake(pins, portMAX_DELAY); }
@@ -219,6 +226,14 @@ esp_err_t board_init(void)
         adc_oneshot_del_unit(adc);
         adc = NULL;
     }
+    if (adc) {
+        const adc_cali_curve_fitting_config_t cal = {
+            .unit_id = ADC_UNIT_1, .chan = ADC_CHANNEL_5,
+            .atten = channel.atten, .bitwidth = channel.bitwidth,
+        };
+        if (adc_cali_create_scheme_curve_fitting(&cal, &calibration) != ESP_OK)
+            calibration = NULL;
+    }
     lvgl_port_cfg_t cfg = ESP_LVGL_PORT_INIT_CONFIG();
     cfg.task_affinity = 1;
     cfg.timer_period_ms = 3600000;
@@ -272,11 +287,25 @@ power_state_t board_get_power(void)
         if (!adc || adc_oneshot_read(adc, ADC_CHANNEL_5, &sample) != ESP_OK) return p;
         sum += sample;
     }
-    // VIEWESMART's power_manager.h curve. No charge-status pin on this model.
-    int raw = sum/10;
-    if (raw > 1600 && raw < 3100) {
+    // A burst rejects ADC noise but cannot remove the USB/load transient.
+    // Average across ten separate seconds as well. The card is never used.
+    static portMUX_TYPE guard = portMUX_INITIALIZER_UNLOCKED;
+    uint32_t ms = ticks();
+    portENTER_CRITICAL(&guard);
+    int raw = battery_sample(&gauge, ms, (sum+5)/10, usb);
+    bool settled = gauge.detached == 10;
+    portEXIT_CRITICAL(&guard);
+    if (raw >= 0) {
         p.present = BATTERY_PRESENT;
-        p.battery_pct = raw < 2150 ? 0 : raw > 2450 ? 100 : (raw-2150)/3;
+        p.gauge_raw = raw;
+        p.battery_pct = battery_estimate(raw);
+        int pin_mv;
+        // VIEWESMART specifies a 100k/100k divider. The chip's calibration
+        // covers only the pin, so the displayed pack voltage is approximate.
+        if (calibration && adc_cali_raw_to_voltage(calibration,raw,&pin_mv)==ESP_OK) {
+            p.battery_mv = pin_mv * 2;
+            if (!usb && settled) atomic_store(&detached_mv,p.battery_mv);
+        }
     }
     return p;
 }

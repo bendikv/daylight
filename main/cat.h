@@ -1,4 +1,7 @@
 #pragma once
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include "lvgl.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -16,9 +19,9 @@ extern "C" {
    the edge of the screen, jumps down and walks along the foot of the page,
    plays with a ball of yarn, eats, and leaves a pile to be tapped away.
 
-   A tap on the cat pets it; four quick taps annoy it; a tap wakes it. Only a
-   touch on the cat itself (or its pile) is the cat's: everything else on the
-   page works as before.
+   A tap on the cat pets it or wakes it. On CoreS3 four quick taps annoy
+   it. On EMO-Dot taps cycle through five playful reactions, a stroke makes
+   it bounce and a hold rubs its chin. Other touches still go to the page.
 
    Three needs run down while the device is on: food (six hours), play (four)
    and company (three). When one is low the cat asks once: it comes forward,
@@ -65,9 +68,15 @@ void cat_attach_at(lv_obj_t *page, const cat_place_t *where);
    whether a pixel of the page is a lit part of the disc; the marks show only
    there. No radius: there is none within reach. */
 void cat_sky(int x, int y, int radius, bool (*lit)(int x, int y));
-/* A finger rested at this point of the screen. True when it was on the cat
-   or its pile, which take it as they take a tap. */
+/* A finger rested at this point on the screen. Requests and the pile
+   take a hold as a tap on both devices. */
 bool cat_held(int x, int y);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+/* Test at press time. Once the launcher commits the gesture, a stroke
+   trills and a sustained chin rub purrs, unless sounds are muted. */
+bool cat_pet_target(int screen_x, int screen_y);
+void cat_pet_gesture(bool rub);
+#endif
 /* The owner pointed at the sun or the moon: the cat goes for it now, woken
    if it slept. False when the cat is off or the light is out of its reach. */
 bool cat_to_the_sky(void);

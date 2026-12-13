@@ -18,6 +18,7 @@ typedef struct {
     int battery_pct;
     int pmu_status1, pmu_status2, gauge_raw, modules_raw, detector_raw; // -1 for unavailable registers
     bool usb_host; // Recent USB host frames, independent of PMIC input
+    int battery_mv; // Estimated terminal voltage in mV, zero if unavailable.
 } power_state_t;
 
 power_state_t power_decode(int status1, int status2, int gauge, int modules, int detector, bool usb_host);

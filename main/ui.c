@@ -1867,7 +1867,7 @@ static void show_power(void)
     bool percent_known = p->present == BATTERY_PRESENT && p->battery_pct >= 0 && p->battery_pct <= 100;
     if(p->present == BATTERY_ABSENT) snprintf(reading, sizeof(reading), tr("No battery"));
     else if(p->present == BATTERY_UNKNOWN) snprintf(reading, sizeof(reading), tr("Batt. ?"));
-    else if(percent_known) snprintf(reading, sizeof(reading), "%d%%", p->battery_pct);
+    else if(percent_known) kit_battery_text(reading, sizeof(reading), p->battery_pct);
     else snprintf(reading, sizeof(reading), "--%%");
 
     if(ui.page == HOME && ui.power_readout) {
@@ -2352,6 +2352,10 @@ static void battery_news(int percent, bool charging)
     for(unsigned i = 0; i < 2 && !charging; ++i)
         if(before > marks[i] && percent <= marks[i]) {
             char line[96];
+#ifdef CONFIG_DAYLIGHT_EMODOT
+            if (percent < 5) snprintf(line, sizeof(line), "%s", tr("Low battery. Connect power"));
+            else
+#endif
             snprintf(line, sizeof(line), tr("Battery %d%%: connect a charger"), percent);
             toast_show(TOAST_WARN, line);
             break;
@@ -2443,7 +2447,12 @@ void ui_render(const view_t *view)
     lock_refresh(view->clock_valid, view->hour, view->minute, measured ? power->battery_pct : -1);
     cat_world(&(cat_world_t){.uptime_s = view->uptime_seconds, .clock_valid = view->clock_valid, .hour = view->hour, .minute = view->minute,
                              .focus = view->focus_state == FOCUS_RUNNING, .alarm = view->alarm_ringing,
-                             .audio = view->memo_state != MEMO_IDLE});
+                             .audio = view->memo_state != MEMO_IDLE
+#ifdef CONFIG_DAYLIGHT_EMODOT
+                                      // Leave the speaker free for the Focus completion chime.
+                                      || (view->focus_state == FOCUS_RUNNING && view->focus_seconds <= 3)
+#endif
+    });
     offer_update();
     if(ui.page != HOME || !ui.glint || ui.controls || ui.drawer || ui.alarm_overlay || ui.delete_overlay || ui.offer_overlay) return;
     uint32_t idle = lv_display_get_inactive_time(NULL);

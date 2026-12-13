@@ -257,7 +257,7 @@ static bool apply(input_t e, uint64_t now)
         const view_t *v = &model.view;
         printf("DL STATUS app=%s version=%s uptime=%" PRIu32
 #ifdef CONFIG_DAYLIGHT_EMODOT
-               " display=360x360 viewport=288x216 backlight_duty=%u"
+               " display=360x360 viewport=288x216 backlight_duty=%u battery_mv=%d last_detached_mv=%d"
 #else
                " display=320x240"
 #endif
@@ -267,7 +267,7 @@ static bool apply(input_t e, uint64_t now)
                "power_key=%d power_clicks=%lu volume=%d app_order=%u%u%u%u%u%u board=%s notes=%s\n",
                esp_app_get_description()->project_name, esp_app_get_description()->version, v->uptime_seconds,
 #ifdef CONFIG_DAYLIGHT_EMODOT
-               emodot_backlight_duty(),
+               emodot_backlight_duty(), v->power.battery_mv, emodot_last_detached_mv(),
 #endif
                first_paint_ms,
                v->clock_valid ? "set" : "unset", v->hour, v->minute, (int)v->focus_state,
@@ -391,7 +391,12 @@ void app_main(void)
     bool pending_key = false;
     uint64_t next_key = 0, next_refresh = 0, display_refused = 0;
     enum { DISPLAY_STUCK_MS = 60000 };
-    uint64_t stats_due = now + 5000;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    enum { STATS_PERIOD = 1000 }; // Time-separated battery ADC readings.
+#else
+    enum { STATS_PERIOD = 5000 };
+#endif
+    uint64_t stats_due = now + STATS_PERIOD;
     for (;;) {
         input_t input;
         bool dirty = false;
@@ -455,7 +460,7 @@ void app_main(void)
             dl_ble_set_battery(model.view.power.present == BATTERY_PRESENT ? model.view.power.battery_pct : -1);
 #endif
             if (!power_key_ready) power_key_ready = board_power_key_init();
-            stats_due = now + 5000;
+            stats_due = now + STATS_PERIOD;
         }
         memos_status(&model.view);
         bool audio = model.view.memo_state != MEMO_IDLE, timing = model.view.focus_state == FOCUS_RUNNING;

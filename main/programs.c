@@ -25,7 +25,11 @@
 #endif
 
 enum { SAMPLE_COUNT=32, LAP_COUNT=16, TIMERS=3 };
-typedef struct {uint32_t t;int heap,psram,battery;power_source_t source;charge_state_t charge;} sample_t;
+typedef struct {uint32_t t;int heap,psram,battery;power_source_t source;charge_state_t charge;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    int battery_mv;
+#endif
+} sample_t;
 typedef struct {char name[20];unsigned seconds;uint64_t end, paused_ms;bool done;} countdown_t;
 static struct {
     sample_t samples[SAMPLE_COUNT]; unsigned next, count, low_internal, low_psram, last_frame_ms, slowest_frame_ms;
@@ -249,6 +253,17 @@ static void finder(void)
     }
     if(!y)ft_text(list,6,8,280,p.pinned && !p.query[0]?tr("No favorites yet. Tap Show all, then Pin beside an app."):tr("No matching apps. Try a shorter name."),true);
 }
+static void power_summary(char *out, size_t n, sample_t s)
+{
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    const char *name = s.source == POWER_USB ? "USB" : tr("Battery");
+    int cv = (s.battery_mv+5)/10;
+    if (cv > 0) snprintf(out,n,"%s / ~%d.%02d V",name,cv/100,cv%100);
+    else snprintf(out,n,"%s",s.source == POWER_USB ? tr("USB power") : tr("Battery estimate"));
+#else
+    snprintf(out,n,"%s / %s",tr(power_source_name(s.source)),tr(charge_state_name(s.charge)));
+#endif
+}
 static void update_readings(void)
 {
     if(!p.count || !p.reading)return;
@@ -256,14 +271,18 @@ static void update_readings(void)
     bool power=p.active==5;
     char summary[100];
     if(power){
-        if(last.battery>=0)snprintf(summary,sizeof(summary),"%d%%",last.battery);
+        if(last.battery>=0)kit_battery_text(summary,sizeof(summary),last.battery);
         else snprintf(summary,sizeof(summary),"%s",tr("Gauge unavailable"));
     }else snprintf(summary,sizeof(summary),tr("%d KiB"),p.external_memory?last.psram:last.heap);
-    const lv_font_t *reading_font=power && last.battery<0?KIT_BODY:&day_pixel_timer;
+    bool numeric = last.battery >= 0;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    numeric = last.battery >= 5;
+#endif
+    const lv_font_t *reading_font=power && !numeric?KIT_BODY:&day_pixel_timer;
     if(lv_obj_get_style_text_font(p.reading,0)!=reading_font)
         lv_obj_set_style_text_font(p.reading,reading_font,0);
     set_text(p.reading,summary);
-    if(power)snprintf(summary,sizeof(summary),"%s / %s",tr(power_source_name(last.source)),tr(charge_state_name(last.charge)));
+    if(power)power_summary(summary,sizeof(summary),last);
     else snprintf(summary,sizeof(summary),tr("Low %u KiB / frame %u ms"),p.external_memory ? p.low_psram : p.low_internal,p.last_frame_ms);
     set_text(p.source,summary);
     sample_t oldest=p.samples[(p.next+SAMPLE_COUNT-p.count)%SAMPLE_COUNT];
@@ -301,8 +320,9 @@ static void monitor(void)
             }
             if(power){
                 char pct[48];snprintf(pct,sizeof(pct),"%s",tr("Gauge unknown"));
-                if(s.battery>=0)snprintf(pct,sizeof(pct),"%d%%",s.battery);
-                snprintf(summary,sizeof(summary),"%s / %s / %s",pct,tr(power_source_name(s.source)),tr(charge_state_name(s.charge)));
+                if(s.battery>=0)kit_battery_text(pct,sizeof(pct),s.battery);
+                char detail[48];power_summary(detail,sizeof(detail),s);
+                snprintf(summary,sizeof(summary),"%s / %s",pct,detail);
             }else snprintf(summary,sizeof(summary),tr("Internal %d KiB / PSRAM %d KiB"),s.heap,s.psram);
             ft_text(list,5,y,295,summary,false);
             unsigned age = p.last_sample - s.t;
@@ -569,7 +589,11 @@ void programs_update(const view_t *v)
 #ifdef ESP_PLATFORM
     psram=heap_caps_get_free_size(MALLOC_CAP_SPIRAM)/1024;
 #endif
-    p.samples[p.next]=(sample_t){v->uptime_seconds,v->heap_kb,psram,v->power.battery_pct,v->power.source,v->power.charge};
+    p.samples[p.next]=(sample_t){v->uptime_seconds,v->heap_kb,psram,v->power.battery_pct,v->power.source,v->power.charge,
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        v->power.battery_mv,
+#endif
+    };
     p.next=(p.next+1)%SAMPLE_COUNT;if(p.count<SAMPLE_COUNT)p.count++;
     if (v->heap_kb > 0 && (!p.low_internal || (unsigned)v->heap_kb < p.low_internal)) p.low_internal = v->heap_kb;
     if (psram > 0 && (!p.low_psram || (unsigned)psram < p.low_psram)) p.low_psram = psram;

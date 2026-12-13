@@ -4,6 +4,9 @@
 #include "settings.h"
 #include "worker.h"
 #include "kit.h"
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "cat.h"
+#endif
 #include "app_icons.h"
 #include "file_tools_ui.h"
 #include "files_app.h"
@@ -70,6 +73,9 @@ static struct {
     slide_t cur, peek;
     int offset, grab, side;
     bool armed, dragging, animating;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    bool pet, stroked;
+#endif
     struct { int x; uint32_t tick; } trail[4];
     void (*classic)(lv_obj_t *);
     bool (*held)(lv_point_t); /* the first page's own use of a held finger */
@@ -276,7 +282,7 @@ static void widget_read(unsigned id,const view_t *v,char *value,size_t n,char *d
     case W_MEMOS: snprintf(value,n,tr_n((unsigned long)v->memo_count,"%d memo","%d memos"),v->memo_count);
         snprintf(detail,d,"%s",v->memo_state==MEMO_RECORDING?tr("Recording"):v->memo_state==MEMO_PLAYING?tr("Playing"):tr("Voice Notes")); break;
     case W_POWER:
-        if(v->power.present==BATTERY_PRESENT && v->power.battery_pct>=0 && v->power.battery_pct<=100)snprintf(value,n,"%d%%",v->power.battery_pct);
+        if(v->power.present==BATTERY_PRESENT && v->power.battery_pct>=0 && v->power.battery_pct<=100)kit_battery_text(value,n,v->power.battery_pct);
         else snprintf(value,n,"%s",v->power.present==BATTERY_ABSENT?tr("No battery"):tr("Unknown"));
 #ifdef CONFIG_DAYLIGHT_EMODOT
         snprintf(detail,d,"%s",v->power.usb_host ? tr("USB power") : tr("Battery estimate"));break;
@@ -843,6 +849,32 @@ static void follow(lv_point_t point,bool pressed)
     }
     int dx=point.x-home.start.x,dy=point.y-home.start.y;
     uint32_t now=lv_tick_get();
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    // A small sweep starting on the cat stays on the animal. Crossing its
+    // width hands the original displacement back to the normal page swipe.
+    if(home.pet) {
+        int travel=abs(dx)>abs(dy)?abs(dx):abs(dy);
+        if(travel>54 || (abs(dx)>40 && abs(dx)>abs(dy) && now-home.held_from<150)) {
+            home.pet=false;
+        } else {
+            // Claim a chin rub just before LVGL suppresses short clicks at 550 ms.
+            bool rub=pressed && now-home.held_from>=500;
+            if(pressed && !home.stroked && (travel>=DRAG_START || rub)) {
+                home.stroked=true;
+                ui_cancel_touch();
+                lv_indev_wait_release(home.pointer);
+                if(home.pressed && lv_obj_is_valid(home.pressed))lv_obj_remove_state(home.pressed,LV_STATE_PRESSED);
+            }
+            if(home.stroked && (!pressed || rub)) {
+                home.pet=home.armed=false;
+                cat_pet_gesture(rub);
+                return;
+            }
+            if(pressed)return;
+        }
+    }
+    home.pet=false;
+#endif
     if(pressed && !home.dragging) {
         if(abs(dx)<DRAG_START || abs(dx)<=abs(dy)) {
             /* A vertical stroke is not a page turn. Leave the tap to LVGL. */
@@ -866,6 +898,12 @@ static void follow(lv_point_t point,bool pressed)
         if(lv_indev_get_state(home.pointer)==LV_INDEV_STATE_PRESSED)lv_indev_wait_release(home.pointer);
         if(home.pressed && lv_obj_is_valid(home.pressed))lv_obj_remove_state(home.pressed,LV_STATE_PRESSED);
         memset(home.trail,0,sizeof(home.trail));
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        if(home.stroked) {
+            home.trail[0].x=home.start.x;
+            home.trail[0].tick=home.held_from;
+        }
+#endif
     }
     if(pressed) {
         if(home.trail[0].tick!=now || !now)memmove(home.trail+1,home.trail,3*sizeof(home.trail[0]));
@@ -902,6 +940,10 @@ static void swipe(lv_event_t *e)
         if(event!=LV_EVENT_PRESSED || home.armed || !home.cur.obj)return;
         if(home.animating){lv_anim_delete(&home,slide_exec);home.animating=false;}
         home.armed=true;home.dragging=false;home.start=point;home.grab=home.offset;home.pressed=target;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        home.pet=!home.checking && !home.page && !home.grab && cat_pet_target(point.x,point.y);
+        home.stroked=false;
+#endif
         home.held_from=lv_tick_get();
         return;
     }
@@ -969,6 +1011,9 @@ void home_launcher_close(void)
     if(home.pointer){lv_indev_remove_event_cb_with_user_data(home.pointer,swipe,&home);ui_touch_watch(NULL);}
     if(home.animating)lv_anim_delete(&home,slide_exec);
     home.pointer=NULL;home.tracking=home.armed=home.dragging=home.animating=false;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    home.pet=home.stroked=false;
+#endif
     home.screen=home.track=home.pressed=home.top_time=home.top_date=NULL;home.offset=home.grab=home.side=0;
     memset(&home.cur,0,sizeof(home.cur));memset(&home.peek,0,sizeof(home.peek));
     memset(home.dots,0,sizeof(home.dots));

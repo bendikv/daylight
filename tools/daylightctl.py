@@ -333,7 +333,7 @@ def main(argv=None):
     pin.add_argument("words", nargs="*")
     opener = actions.add_parser("unlock", help="Open a locked device with its PIN; a wrong PIN counts as one on the screen does")
     opener.add_argument("pin")
-    pet = actions.add_parser("cat", help="Say how the cat on the clock card is; 'do NAME' starts an activity (swish wash tummy eat poop claws peek sneeze rub sleep yarn down) or makes it ask (hungry bored lonely); 'say NAME' plays one of its sounds (meow trill purr sneeze crunch scratch)")
+    pet = actions.add_parser("cat", help="Show the cat's state. 'do NAME' starts an activity (swish wash tummy eat poop claws peek sneeze rub sleep yarn down, plus butterfly star knead box leaf on EMO-Dot) or a request (hungry bored lonely). 'say NAME' plays a sound (meow trill purr sneeze crunch scratch)")
     pet.add_argument("words", nargs="*")
     news = actions.add_parser("notice", help="Show a line of news at the foot of the display; start it with ! for a warning")
     news.add_argument("text")
@@ -507,7 +507,7 @@ def main(argv=None):
                 print(next(request(port, "unlock " + args.pin)))
             elif args.action == "cat":
                 command = " ".join(["cat"] + args.words)
-                if not re.fullmatch(r"cat( (do|say) [a-z]{2,8})?", command):
+                if not re.fullmatch(r"cat( (do|say) [a-z]{2,9})?", command):
                     raise DeviceError("Use: cat, cat do NAME, or cat say NAME.")
                 reply = next(request(port, command))
                 if not reply.startswith("CAT "):

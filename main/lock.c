@@ -417,7 +417,7 @@ void lock_refresh(bool clock_valid, int hour, int minute, int percent)
     if (clock_valid) snprintf(text, sizeof(text), "%02d:%02d", hour, minute);
     else snprintf(text, sizeof(text), "--:--");
     if (strcmp(lv_label_get_text(lock.clock), text)) lv_label_set_text(lock.clock, text);
-    if (percent >= 0) snprintf(text, sizeof(text), "%d%%", percent);
+    if (percent >= 0) kit_battery_text(text, sizeof(text), percent);
     else text[0] = 0;
     if (strcmp(lv_label_get_text(lock.power), text)) lv_label_set_text(lock.power, text);
     lv_obj_align(lock.power, LV_ALIGN_TOP_RIGHT, -12, 14);

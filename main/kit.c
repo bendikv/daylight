@@ -1,9 +1,21 @@
 #include "kit.h"
+#include "lang.h"
 #include "lvgl_private.h"
 #include "touch_input.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+void kit_battery_text(char *out, size_t size, int percent)
+{
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (percent >= 0 && percent < 5) {
+        snprintf(out, size, "%s", tr("Low"));
+        return;
+    }
+#endif
+    snprintf(out, size, "%d%%", percent);
+}
 
 /* Objects the kit made carry MADE and may be reused. STALE marks everything
    that was on the page when a rebuild began and has not been reused yet.

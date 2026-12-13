@@ -703,6 +703,7 @@ void check_power_readings()
 #ifdef CONFIG_DAYLIGHT_EMODOT
         {power_decode(0x28,0x14,100,8,1,false), "100%", "Battery estimate"},
         {power_decode(0x08,0x55,24,8,1,false), "24%", "Battery estimate"},
+        {power_decode(0x08,0x55,0,8,1,false), "Low", "Battery estimate"},
         {power_decode(0x28,0x32,73,8,1,true), "73%", "USB power"},
 #else
         {power_decode(0x28,0x14,100,8,1,false), "100%", "External / full"},
@@ -731,6 +732,10 @@ std::array<uint16_t, 144> glint_image()
 
 void test_home_animation()
 {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    // Measure the glint alone. Cat animations invalidate independent regions.
+    cat_rest(1);
+#endif
     auto &v = model.view;
     const auto power = v.power;
     const bool auto_dim = v.auto_dim;
@@ -814,6 +819,9 @@ void test_home_animation()
 
     v.power = power;
     v.auto_dim = auto_dim;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    cat_rest(0);
+#endif
     clock_base = start;
     clock_set_ms = now_ms;
     lv_display_trigger_activity(nullptr);
@@ -2166,11 +2174,19 @@ void test_cat(const std::filesystem::path &directory)
     // Four quick taps and it has had enough.
     cat_until_idle(directory, "back", 0);
     x = std::stoi(cat_field("x"));
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    for (const char *reaction : {"pounce", "roll", "wave", "stretch"}) {
+        tap(x, 42 + 70);
+        expect(cat_field("doing") == reaction, "Each tap produces a different cat reaction");
+    }
+    cat_until_idle(directory, "stretch", 0);
+#else
     for (int i = 0; i < 4; ++i) tap(x, 42 + 70);
     expect(cat_field("doing") == "annoyed", "Four quick taps annoy the cat");
     cat_ticks(3);
     save_png(directory / "cat-annoyed.png");
     cat_until_idle(directory, "annoyed", 0);
+#endif
 
     // Hungry: it comes forward, meows once, says so at the foot of the screen and waits under a "!".
     cat_said_count = 0;
@@ -2296,7 +2312,7 @@ void test_cat(const std::filesystem::path &directory)
     press_system_key();
     expect_text("Daylight");
     expect(cat_field("shown") == "1", "Switched on again, the cat is back on its page");
-    std::puts("Cat passed: twelve activities, touches, asking, quiet in Focus, the dimmed display, and its settings.");
+    std::puts("Cat checks passed for activities, touches, requests, Focus sound policy, dimming and settings.");
 }
 
 // Updates over Wi-Fi: Settings > Update, with a stand-in for the network.
@@ -3217,14 +3233,49 @@ void test_scenic_home(const std::filesystem::path &directory)
         int cx = cat_number("x"), cy = cat_number("y");
         if (side) tap(cx + side * 42, cy - 20);
         else tap(cx, cy - 60);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        auto reaction = cat_field("doing");
+        expect(reaction == "petted" || reaction == "pounce" || reaction == "wave" ||
+               reaction == "roll" || reaction == "stretch", "A tap near the cat gets a reaction");
+#else
         expect(cat_field("doing") == "petted", "A tap near the cat pets it");
+#endif
         cat_ticks(40);
     }
     expect(cat_do("swish"), "The cat swishes again");
     tap(cat_number("x") - 60, cat_number("y") - 20);
     expect(cat_field("doing") == "swish", "A tap well away from the cat is not the cat's");
     hold_finger(cat_number("x") + 20, cat_number("y") - 24, 800);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    expect(cat_field("doing") == "chin", "Holding the cat gives a chin rub");
+    save_png(directory / "scenic-chin.png");
+    cat_until_idle(directory, "chin", 0);
+    int start_x = cat_number("x"), start_y = cat_number("y") - 20;
+    move_finger(start_x, start_y, 2);
+    for (int i = 1; i <= 5; ++i) move_finger(start_x-i*6, start_y-i*2);
+    lift_finger(start_x-30, start_y-10);
+    cat_ticks(1);
+    expect(cat_field("doing") == "stroke" && home_launcher_page()==0, "A short stroke pets without changing page");
+    save_png(directory / "scenic-stroke.png");
+    cat_until_idle(directory, "stroke", 0);
+    drag(cat_number("x"), 42, cat_number("y") - 20);
+    expect(home_launcher_page() == 1, "A full swipe starting on the cat still changes page");
+    drag(60,260,120);
+    expect(home_launcher_page() == 0, "Return from pet swipe");
+    const struct { const char *name; int frame; } play[] = {
+        {"butterfly",13},{"star",16},{"knead",9},{"box",19},{"leaf",25}
+    };
+    for (const auto &a : play) {
+        expect(cat_do(a.name), a.name);
+        cat_ticks(a.frame);
+        expect(cat_field("doing") == a.name, a.name);
+        save_png(directory / (std::string("scenic-") + a.name + ".png"));
+        cat_until_idle(directory,a.name,0);
+        expect(home_launcher_page() == 0 && cat_field("shown") == "1", "Play finishes back on Home");
+    }
+#else
     expect(cat_field("doing") == "petted", "A finger resting on the cat pets it");
+#endif
     expect(home_launcher_scenic() && !has_text(lv_screen_active(), "Home style"), "A finger resting on the cat is not a question about Home");
     cat_ticks(40);
 
