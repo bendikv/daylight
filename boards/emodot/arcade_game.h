@@ -16,6 +16,10 @@ typedef struct {
     uint32_t rng;        // nonzero, via g_rand
     bool freeplay;       // full round games also support an endless sandbox
     bool dirty;          // set on visible state changes during G_TICK
+    bool versus, left;
+    uint32_t out[8], peer[8]; // latest local and remote game snapshots
+    unsigned peer_score, peer_ms;
+    int peer_finish;
     union { uint64_t align; unsigned char data[4096]; } state; // zero at start
 } game_t;
 
@@ -39,6 +43,7 @@ void g_disc(int x,int y,int radius,int color); // filled
 void g_text(int cx,int y,int scale,int color,const char *text); // centered 6x8 font, y top
 void g_num(int cx,int y,int scale,int color,int number);
 void g_cat(int cx,int cy,int scale,cat_pose_t pose,bool mirror);
+void g_opponent_cat(int cx,int cy,int scale,cat_pose_t pose,bool mirror);
 void g_prop(int cx,int cy,int scale,cat_prop_t prop);
 bool g_ru(void);
 static inline int g_rand(game_t *g,int n) {

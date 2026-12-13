@@ -64,7 +64,8 @@ typedef struct {
 typedef struct {
     island_t gate[3];
     int altitude, target, distance, crossed, chain, flash, sparkle;
-    int made, previous;
+    int made, previous, ghost;
+    unsigned flown_ms;
     bool started;
 } sky_t;
 _Static_assert(sizeof(sky_t) <= sizeof(((game_t *)0)->state.data), "sky state");
@@ -87,23 +88,16 @@ static void sky_start(game_t *g)
 {
     sky_t *s = (sky_t *)g->state.data;
     g->level=1;
-    g->lives=3;
-    s->target=102;
+    g->lives=g->versus ? 0 : 3;
+    s->started=g->versus;
+    if (g->versus) g->out[0]=102;
+    s->target=s->ghost=102;
     s->altitude=102000;
     for (int i=0; i<3; i++) island(g, &s->gate[i], (236+i*SKY_DISTANCE)*1000);
 }
 
-static void sky_event(game_t *g, g_event_t e, int x, int y, int dt)
+static void sky_step(game_t *g, sky_t *s, int dt)
 {
-    sky_t *s = (sky_t *)g->state.data;
-    (void)x;
-    if (e==G_DOWN || e==G_MOVE) {
-        s->started=true;
-        s->target=bound(y,16,188);
-        g->dirty=true;
-    }
-    if (e!=G_TICK || g->finish) return;
-    if (!s->started) { g->dirty = g->ms%100 < (unsigned)dt; return; }
     const int travel = dt*(91+19*g->level);
     s->altitude=approach(s->altitude, 1000*s->target, 292*dt);
     s->distance+=travel;
@@ -119,7 +113,7 @@ static void sky_event(game_t *g, g_event_t e, int x, int y, int dt)
             a->hit=true;
             s->chain=0;
             s->flash=390;
-            if (--g->lives==0) g->finish=1;
+            if (!g->versus && --g->lives==0) g->finish=1;
         }
         if (!a->hit && !a->fish && abs(dx)<=17 && dy<=15) {
             a->fish=true;
@@ -132,8 +126,10 @@ static void sky_event(game_t *g, g_event_t e, int x, int y, int dt)
             if (!a->fish) s->chain=0;
             if (!a->hit) g->score+=10*g->level;
             if (++s->crossed==SKY_GATES*SKY_LEGS) {
-                g->score+=100*g->lives;
-                g->finish=2;
+                if (!g->versus) {
+                    g->score+=100*g->lives;
+                    g->finish=2;
+                }
             } else g->level=1+s->crossed/SKY_GATES;
         }
         if (a->x < -24000) {
@@ -142,6 +138,29 @@ static void sky_event(game_t *g, g_event_t e, int x, int y, int dt)
         }
     }
     g->dirty=true;
+}
+
+static void sky_event(game_t *g, g_event_t e, int x, int y, int dt)
+{
+    sky_t *s = (sky_t *)g->state.data;
+    (void)x;
+    if (e==G_DOWN || e==G_MOVE) {
+        s->started=true;
+        s->target=bound(y,16,188);
+        g->dirty=true;
+    }
+    if (e!=G_TICK || g->finish) return;
+    if (!s->started) { g->dirty = g->ms%100 < (unsigned)dt; return; }
+    if (!g->versus) { sky_step(g,s,dt); return; }
+    // A common simulation clock keeps the gates aligned across frame rates.
+    // Only the rival's altitude travels over the air.
+    while (s->flown_ms+20<=g->ms && s->flown_ms<30000) {
+        sky_step(g,s,20);
+        s->flown_ms+=20;
+    }
+    g->out[0]=s->altitude/1000;
+    if (g->peer[0]>=16 && g->peer[0]<=188)
+        s->ghost=approach(s->ghost,(int)g->peer[0],1+dt*2/5);
 }
 
 static void fish(int x,int y,unsigned ms)
@@ -286,6 +305,12 @@ static void sky_draw(const game_t *g)
     }
     glitter(12+wave(g->ms/46,9),y+1,4,G_WHITE);
     glitter(28+wave(g->ms/55,7),y+22,3,G_WHITE);
+    if (g->versus && g->peer[0]>=16 && g->peer[0]<=188) {
+        g_box(7,s->ghost+5,29,8,G_NAVY);
+        g_box(9,s->ghost+5,25,6,G_PINK);
+        g_rect(12,s->ghost+6,14,2,G_WHITE);
+        g_opponent_cat(21,s->ghost-2,1,CAT_LEAP,false);
+    }
     g_box(SKY_X-24,y+6,46,13,0x3042ad);
     g_box(SKY_X-22,y+6,42,10,G_AQUA);
     g_rect(SKY_X-19,y+8,37,4,G_WHITE);
@@ -346,13 +371,15 @@ typedef struct {
     int paddle, x,y, dx,dy;
     int leaves_x[2], leaves_y[2], wide;
     int flowers, volley, arm, flash_x, flash_y, sparkle, wide_flash;
+    unsigned received;
+    int thorn_x, thorn_y, shrink, cast;
     bool serve, first;
 } yarn_t;
 _Static_assert(sizeof(yarn_t) <= sizeof(((game_t *)0)->state.data), "yarn state");
 
 static int garden_x(int i) { return 31 + i%7*43; }
 static int garden_y(int i) { return 16 + i/7*23; }
-static int reach(const yarn_t *b) { return b->wide>0 ? 64 : 40; }
+static int reach(const yarn_t *b) { return b->shrink>0 ? 25 : b->wide>0 ? 64 : 40; }
 
 static void bud(int x, int y, int color)
 {
@@ -375,6 +402,8 @@ static void yarn_icon(int x,int y)
 static void serve(game_t *g)
 {
     yarn_t *b=(yarn_t *)g->state.data;
+    b->thorn_y=b->shrink=b->cast=0;
+    if (g->versus) b->paddle=bound(b->paddle,40,280);
     b->serve=true;
     b->x=b->paddle*1000;
     b->y=(RAIL_Y-BALL_R)*1000;
@@ -396,8 +425,15 @@ static void garden(game_t *g)
 static void yarn_start(game_t *g)
 {
     g->level=1;
-    g->lives=3;
+    g->lives=g->versus ? 0 : 3;
     garden(g);
+}
+
+static void clear_flower(game_t *g, yarn_t *b, int n)
+{
+    b->tile[n]='.';
+    --b->flowers;
+    if (g->versus && (++g->out[0]%2)==0) b->cast=500;
 }
 
 static void pop_flower(game_t *g, int n)
@@ -412,8 +448,7 @@ static void pop_flower(game_t *g, int n)
         g->score+=3;
         return;
     }
-    b->tile[n]='.';
-    --b->flowers;
+    clear_flower(g,b,n);
     if (b->volley<5) ++b->volley;
     g->score+=10*b->volley;
     if (kind=='m') {
@@ -425,8 +460,7 @@ static void pop_flower(game_t *g, int n)
     if (kind=='g') {
         for (int k=0; k<FLOWERS; k++) {
             if (b->tile[k]=='.' || abs(n%7-k%7)>1 || abs(n/7-k/7)>1) continue;
-            b->tile[k]='.';
-            --b->flowers;
+            clear_flower(g,b,k);
             g->score+=10;
         }
     }
@@ -478,7 +512,7 @@ static void yarn_step(game_t *g, int dt)
         return;
     }
     if (b->y > 210000) {
-        if (--g->lives==0) g->finish=1;
+        if (!g->versus && --g->lives==0) g->finish=1;
         else {
             serve(g);
             b->first=false;
@@ -505,12 +539,32 @@ static void yarn_step(game_t *g, int dt)
                 g->score+=g->lives*100;
             } else {
                 ++g->level;
-                if (g->lives<4) ++g->lives;
+                if (!g->versus && g->lives<4) ++g->lives;
                 garden(g);
             }
         }
         return;
     }
+}
+
+// Read the cumulative flower count, so repeated or missed packets cannot
+// duplicate or erase a thorn. Each targets the paddle's position at launch.
+static void thorns(game_t *g, yarn_t *b, int dt)
+{
+    if (b->cast>0) b->cast-=dt;
+    if (b->shrink>0 && (b->shrink-=dt)<=0) b->paddle=bound(b->paddle,40,280);
+    if (!b->thorn_y && g->peer[0]<=BEDS*FLOWERS && g->peer[0]/2>b->received) {
+        ++b->received;
+        b->thorn_x=b->paddle;
+        b->thorn_y=10000;
+    }
+    if (!b->thorn_y) return;
+    int y=(b->thorn_y+=dt*130)/1000;
+    if (y>=RAIL_Y-8 && y<=RAIL_Y+12 && abs(b->thorn_x-b->paddle)<=reach(b)+7) {
+        b->thorn_y=b->wide=b->wide_flash=0;
+        b->shrink=2400;
+        g_chime(0);
+    } else if (y>210) b->thorn_y=0;
 }
 
 static void yarn_event(game_t *g,g_event_t e,int x,int y,int dt)
@@ -531,6 +585,7 @@ static void yarn_event(game_t *g,g_event_t e,int x,int y,int dt)
     }
     if (e!=G_TICK) return;
     if (b->serve) { g->dirty=g->ms%120<(unsigned)dt; return; }
+    if (g->versus) thorns(g,b,dt);
     if (b->arm>0) b->arm-=dt;
     if (b->sparkle>0) b->sparkle-=dt;
     if (b->wide_flash>0) b->wide_flash-=dt;
@@ -540,6 +595,7 @@ static void yarn_event(game_t *g,g_event_t e,int x,int y,int dt)
         int y=(b->leaves_y[i]+=dt*87)/1000;
         if (y>=RAIL_Y-10 && y<=RAIL_Y+12 && abs(b->leaves_x[i]-b->paddle)<reach(b)+10) {
             b->leaves_y[i]=0;
+            b->shrink=0;
             b->wide=9000;
             b->wide_flash=750;
             b->paddle=bound(b->paddle,64,256);
@@ -675,13 +731,30 @@ static void yarn_draw(const game_t *g)
         g_box(lx-10,ly-7,20,14,G_MINT);
         g_line(lx-8,ly+6,lx+4,ly-3,3,0x0a7677);
     }
+    if (b->cast>0) {
+        int ty=100+b->cast/12;
+        g_line(285,ty+7,292,ty,3,G_PINK);
+        g_line(292,ty,299,ty+7,3,G_PINK);
+        g_rect(290,ty+4,5,12,G_WHITE);
+    }
+    if (b->thorn_y) {
+        int tx=b->thorn_x, ty=b->thorn_y/1000;
+        for (int i=0; i<3; ++i) {
+            g_rect(tx-3,ty-i*6-8,6,3,i==0 ? G_WHITE : G_PINK);
+            g_box(tx-12+3*i,ty-8+6*i,24-6*i,9,G_INK);
+            g_box(tx-9+3*i,ty-6+6*i,18-6*i,5,G_PINK);
+        }
+        g_rect(tx-5,ty-5,9,2,G_WHITE);
+        if (ty<RAIL_Y-30 && (g->ms/130)%2)
+            glitter(tx,RAIL_Y-12,6,G_PINK);
+    }
     if (!b->serve) for (int k=5; k>=1; k--)
         g_disc(x-b->dx*k/24,y-b->dy*k/24,7-k,tint(0xff965a,0xbb347b,k*3));
     g_disc(x,y,9,G_NAVY);
     g_disc(x,y,8,G_WHITE);
     g_prop(x,y,3,(cat_prop_t)(CAT_YARN_A+(g->ms/80)%4));
     g_box(p-w-1,RAIL_Y-1,2*w+2,14,G_NAVY);
-    g_box(p-w,RAIL_Y,2*w,11,b->wide>0?G_MINT:G_BLUE);
+    g_box(p-w,RAIL_Y,2*w,11,b->shrink>0?G_PINK:b->wide>0?G_MINT:G_BLUE);
     g_rect(p-w+4,RAIL_Y+1,2*w-8,5,G_AQUA);
     g_rect(p-w+5,RAIL_Y+1,2*w-10,3,G_WHITE);
     for(int i=-1;i<=1;i+=2){
@@ -689,6 +762,7 @@ static void yarn_draw(const game_t *g)
         g_rect(tip-3,RAIL_Y+2,6,7,G_PINK);
         g_rect(tip-2,RAIL_Y+2,4,4,G_WHITE);
     }
+    if (b->shrink>0) g_rect(p-w+3,RAIL_Y+7,1+b->shrink*(2*w-7)/2400,2,G_NAVY);
     if (b->wide>0) g_rect(p-w+3,RAIL_Y+7,1+b->wide*(2*w-7)/9000,2,G_NAVY);
     cat_pose_t pose=(cat_pose_t)(CAT_BACK_HANG+(g->ms/180)%3);
     g_cat(p,184,2,b->arm>0?CAT_BACK_JUMP:pose,x<p);

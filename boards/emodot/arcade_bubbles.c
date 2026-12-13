@@ -13,7 +13,7 @@ static const point_t centers[] = {
 static const int targets[] = {2,3,4,6,7};
 
 enum { CELLS=sizeof(centers)/sizeof(*centers), R=61, POP=440, RETURN=1800, RISE=190,
-       STAGES=12, WAVES=3, GAP=550 };
+       STAGES=12, WAVES=3, GAP=550, DUEL_WAVE=1500, DUEL_REST=200 };
 
 typedef struct {
     uint16_t age[CELLS]; // zero when inflated
@@ -29,7 +29,7 @@ _Static_assert(sizeof(bubbles_t)<=sizeof(((game_t*)0)->state),"bubble state");
 static void wave(game_t *g)
 {
     bubbles_t *b=(bubbles_t*)g->state.data;
-    int count=1+(g->level-1)/4;
+    int count=1+(g->level-1)/(g->versus ? 7 : 4);
     int deck[5];
     memcpy(deck,targets,sizeof(deck));
     b->stars=0;
@@ -44,6 +44,12 @@ static void wave(game_t *g)
     }
     b->previous=b->stars;
     b->time=b->limit=2350+360*(count-1)-300*((g->level-1)%4)-85*b->wave;
+    if (g->versus) {
+        b->time=b->limit=DUEL_WAVE-DUEL_REST;
+        b->down=false;
+        g->out[0]=0;
+        g->out[1]=g->level;
+    }
     b->combo=0;
     b->missed=false;
     b->popped=0;
@@ -53,7 +59,7 @@ static void start(game_t *g)
 {
     g->level=1;
     if (!g->freeplay) {
-        g->lives=3;
+        g->lives=g->versus ? 0 : 3;
         wave(g);
     }
 }
@@ -71,6 +77,11 @@ static void pop(game_t *g,int i)
     ++b->combo;
     if (g->freeplay) return;
     b->stars&=~bit;
+    if (g->versus) {
+        g->out[0]|=bit;
+        ++g->score;
+        return;
+    }
     g->score+=10+5*(b->combo-1);
     if (!b->stars) {
         g->score+=b->time/100;
@@ -125,6 +136,25 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
         b->age[i]=age>=RETURN+RISE ? 0 : age;
     }
     if (g->freeplay) return;
+    if (g->versus) {
+        // Every player gets exactly the same windows, even after a missed
+        // frame. Neither a quick clear nor a miss advances the random stream.
+        unsigned window=g->ms/DUEL_WAVE;
+        if (window>=20) { g->finish=1; return; }
+        while ((unsigned)g->level<=window) {
+            ++g->level;
+            wave(g);
+            g->dirty=true;
+        }
+        int left=b->limit-(int)(g->ms%DUEL_WAVE);
+        if (left<0) left=0;
+        if (b->time*24/b->limit!=left*24/b->limit || (b->time && !left))
+            g->dirty=true;
+        b->missed=!left;
+        b->gap=!left;
+        b->time=left;
+        return;
+    }
     if (b->gap) {
         b->gap-=dt;
         if (b->gap>0) return;
@@ -284,6 +314,10 @@ static void draw(const game_t *g)
         }
         if (b->stars&(1u<<i)) target(x,y,(24*b->time+b->limit-1)/b->limit,b->missed);
     }
+    // A pink glint means the opponent already spotted that star.
+    if (g->versus && g->peer[1]==(unsigned)g->level)
+        for (int i=0;i<(int)CELLS;++i) if (g->peer[0]&(1u<<i))
+            sparkle(centers[i].x+(centers[i].x>180?-30:30),centers[i].y-28,7,G_PINK);
     for (int i=0;i<(int)CELLS;++i)
         if (b->age[i] && b->age[i]<POP)
             burst(centers[i].x,centers[i].y,b->age[i]);

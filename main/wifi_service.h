@@ -1,4 +1,7 @@
 #pragma once
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -78,6 +81,10 @@ void wf_resume(void);
 int wf_choose(const wf_network_t *known, unsigned known_count, int previous,
               const wf_network_t *seen, unsigned seen_count);
 bool wf_check_claim(void);
+#if defined(ESP_PLATFORM) && defined(CONFIG_DAYLIGHT_EMODOT)
+bool wf_game_claim(bool *started);
+void wf_game_release(bool started);
+#endif
 bool wf_check_radio(bool enable);
 bool wf_check_phone_ap(void);
 void wf_phone_password(char out[9], uint32_t value);

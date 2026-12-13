@@ -1,4 +1,7 @@
 #include "cat.h"
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "cat_look.h"
+#endif
 #include "lang.h"
 #include "cat_art.h"
 #include "kit.h"
@@ -72,6 +75,9 @@ static struct cat_state {
     /* the owner's choices */
     bool loaded, on, needs_on;
     uint8_t sounds, coat;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    cat_look_t look;
+#endif
     char name[CAT_NAME_MOST + 1];
     /* the world */
     cat_world_t world;
@@ -184,6 +190,11 @@ static void load(void)
     int32_t sounds = settings_int("dl_cat", "sounds_v1", CAT_QUIET), coat = settings_int("dl_cat", "coat_v1", CAT_WHITE);
     cat.sounds = (uint8_t)(sounds < 0 || sounds > CAT_NORMAL ? CAT_QUIET : sounds);
     cat.coat = (uint8_t)(coat < 0 || coat >= CAT_COATS ? CAT_WHITE : coat);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (!settings_read("dl_cat", "look_v1", &cat.look, sizeof(cat.look)) || !cat_look_valid(&cat.look))
+        cat.look = (cat_look_t){.fur = cat.coat, .ink = 5};
+    cat.coat = cat.look.fur < CAT_COATS ? cat.look.fur : CAT_WHITE;
+#endif
     char name[CAT_NAME_MOST + 1];
     if (settings_read("dl_cat", "name_v1", name, sizeof(name))) {
         name[CAT_NAME_MOST] = 0;
@@ -1318,7 +1329,7 @@ static void draw_toy(lv_layer_t *layer, const lv_area_t *page, const thing_t *t)
             while (c + run < art->w && row[c + run] == ch) ++run;
             if (ch != '.') {
                 int ink = ch == '#' ? KIT_INK : ch == 'y' ? KIT_YELLOW : ch == 'p' ? PINK :
-                          ch == 'o' ? ink_of(2) : ch == 'w' ? KIT_PAPER : KIT_DEEP;
+                          ch == 'o' ? cat_look_fur(&cat.look) : ch == 'w' ? KIT_PAPER : KIT_DEEP;
                 kit_fill(layer, page, box.x1 + c * CELL, box.y1 + r * CELL, run * CELL, CELL, ink);
             }
             c += run;
@@ -1340,6 +1351,25 @@ static lv_area_t thing_box(const thing_t *thing)
     }
     return box;
 }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+static void draw_pet(lv_layer_t *layer, const lv_area_t *page)
+{
+    lv_area_t at = cat_box();
+    const lv_area_t *clip = &layer->_clip_area;
+    if (page->x1 + at.x2 < clip->x1 || page->x1 + at.x1 > clip->x2 || page->y1 + at.y2 < clip->y1 || page->y1 + at.y1 > clip->y2) return;
+    cat_sprite_t pet;
+    cat_look_sprite(&pet, cat.pose, &cat.look);
+    for (int y = 0; y < CAT_ART_H; ++y) {
+        for (int x = 0; x < CAT_ART_W;) {
+            int ink = pet.cells[y][x], n = 1;
+            while (x+n < CAT_ART_W && pet.cells[y][x+n] == ink) ++n;
+            int left = cat.dir < 0 ? CAT_ART_W-x-n : x;
+            if (ink) kit_fill(layer, page, at.x1 + left*CELL, at.y1 + y*CELL, n*CELL, CELL, pet.palette[ink]);
+            x += n;
+        }
+    }
+}
+#endif
 static void draw(lv_event_t *event)
 {
     lv_layer_t *layer = lv_event_get_layer(event);
@@ -1369,8 +1399,10 @@ static void draw(lv_event_t *event)
         }
         draw_cells(layer, &page, art->cells, art->w, art->h, box_of(thing->x, thing->y, art->w, art->h), false);
     }
+#ifndef CONFIG_DAYLIGHT_EMODOT
     if (!cat.hidden) draw_cells(layer, &page, cat_poses[cat.pose], CAT_ART_W, CAT_ART_H, cat_box(), cat.dir < 0);
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#else
+    if (!cat.hidden) draw_pet(layer, &page);
     if (cat.ball >= 0 && cat.ball < THINGS && cat.things[cat.ball].kind == T_TOY)
         draw_toy(layer, &page, &cat.things[cat.ball]);
 #endif
@@ -1702,10 +1734,35 @@ cat_coat_t cat_coat(void)
 void cat_set_coat(cat_coat_t coat)
 {
     load();
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    cat_look_t look = cat.look;
+    look.fur = (uint8_t)(coat % CAT_COATS);
+    cat_look_commit(&look);
+#else
     cat.coat = (uint8_t)(coat % CAT_COATS);
     settings_set_int("dl_cat", "coat_v1", cat.coat);
     show();
+#endif
 }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+cat_look_t cat_look_current(void)
+{
+    load();
+    return cat.look;
+}
+
+bool cat_look_commit(const cat_look_t *look)
+{
+    load();
+    if (!cat_look_valid(look)) return false;
+    if (!memcmp(&cat.look,look,sizeof(*look))) return true;
+    if (!settings_write("dl_cat", "look_v1", look, sizeof(*look))) return false;
+    cat.look = *look;
+    cat.coat = cat.look.fur < CAT_COATS ? cat.look.fur : CAT_WHITE;
+    if (cat.stage) lv_obj_invalidate(cat.stage);
+    return true;
+}
+#endif
 const char *cat_name(void)
 {
     load();
@@ -1773,13 +1830,23 @@ void cat_report(char *out, size_t capacity)
     static const char *const volumes[] = {"off", "quiet", "normal"}, *const coats[] = {"white", "ginger", "blue"};
     load();
     const char *doing = cat.dozing ? "doze" : act_names[cat.act];
+    const char *coat=coats[cat.coat];
 #ifdef CONFIG_DAYLIGHT_EMODOT
     if (cat.act == A_PETTED) doing = pet_names[cat.pet];
+    if (cat.look.fur>=CAT_COATS) coat="custom";
 #endif
     snprintf(out, capacity, "on=%d shown=%d doing=%s x=%d y=%d food=%d play=%d company=%d asks=%s pile=%d needs=%d sounds=%s coat=%s rest=%d",
              cat.on, showing(), doing, (int)lroundf(cat.x), cat.y, (int)lroundf(cat.need[NEED_FOOD] * 100),
              (int)lroundf(cat.need[NEED_PLAY] * 100), (int)lroundf(cat.need[NEED_COMPANY] * 100), cat.wants >= 0 ? need_names[cat.wants] : "-",
-             cat.pile >= 0, cat.needs_on, volumes[cat.sounds], coats[cat.coat], cat.rest);
+             cat.pile >= 0, cat.needs_on, volumes[cat.sounds], coat, cat.rest);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (capacity) {
+        size_t n=strlen(out);
+        const cat_look_t *p=&cat.look;
+        snprintf(out+n,capacity-n," look=%02x%02x%02x%02x%02x%02x%02x%02x",
+                 p->fur,p->pattern,p->ink,p->eyes,p->ears,p->bib,p->item,p->trim);
+    }
+#endif
 }
 
 /* ---- checks ---- */
@@ -2127,6 +2194,7 @@ static bool on_the_card_test(char *message, size_t capacity)
 #ifdef CONFIG_DAYLIGHT_EMODOT
     if (ok) ok = test_playthings();
     if (ok) ok = test_replies();
+    if (ok && !cat_look_selftest()) ok=fail("Cat studio artwork or preset invalid");
 #endif
     cat = saved;
     if (ok) snprintf(message, capacity, "cat activities=%d ticks=%u", A_SKY - A_SWISH, test.ticks);

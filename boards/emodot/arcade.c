@@ -2,6 +2,8 @@
 #include "src/misc/cache/instance/lv_image_cache.h"
 #include "arcade_draw.h"
 #include "cat.h"
+#include "cat_look.h"
+#include "versus.h"
 #include "settings.h"
 #include "kit.h"
 #include <stdlib.h>
@@ -37,6 +39,14 @@ static struct {
     uint32_t last, result_ms;
 } a;
 
+// Solo runs stay allocated behind a temporary match, including when paused.
+static struct {
+    vs_link_t link;
+    game_t *game;
+    uint32_t paint, completed, paused;
+    bool live, busy, started;
+} duel;
+
 static void *reserve(size_t bytes)
 {
 #ifdef ESP_PLATFORM
@@ -47,7 +57,7 @@ static void *reserve(size_t bytes)
 }
 
 static const game_def_t *def(void) { return titles[a.slot]; }
-static game_t *run(void) { return a.runs[a.slot]; }
+static game_t *run(void) { return duel.game ? duel.game : a.runs[a.slot]; }
 static const char *name(const game_def_t *d) { return g_ru() ? d->ru_title : d->title; }
 
 static bool full(void) { return a.slot < ROUND_GAMES; }
@@ -234,7 +244,9 @@ static void rules(int top)
         *end = 0; p = end+1;
     }
     int gap = n>4 ? 18 : 21;
-    top += (98-gap*n)/2;
+    int room=vs_supported(a.slot) ? 70 : 98;
+    if (n*gap>room) gap=room/n;
+    top += (room-gap*n)/2;
     for (int i=0;i<n;++i) arcade_fit(160,top+i*gap,306,2,G_WHITE,lines[i]);
 }
 
@@ -251,6 +263,11 @@ static void guide(void)
     g_text(185,41,1,def()->accent,line);
     rules(64);
     if (a.error) g_text(160,163,1,G_PINK,L("Low memory. Close another app.","Мало памяти. Закройте приложение."));
+    else if (vs_supported(a.slot)) {
+        button(5,134,310,40,0x4832b0,L("Versus   2P","Дуэль   2P"));
+        spark(56,151,G_MINT);
+        spark(264,151,G_PINK);
+    }
     else if (paused) g_text(160,163,1,G_SKY,L("Back keeps this round","Назад сохранит раунд"));
     if (!paused && full()) {
         button(5,179,147,54,G_BLUE,L("Free play","Свободно"));
@@ -304,21 +321,146 @@ static void heart(int x,int y)
     g_rect(x-4,y+1,2,2,0xffc9ee);
 }
 
+_Static_assert(sizeof(cat_look_t)==8,"Versus shares only the eight style bytes");
+
+void g_opponent_cat(int x,int y,int scale,cat_pose_t pose,bool mirror)
+{
+    cat_look_t style;
+    memcpy(&style,duel.link.other.look,sizeof(style));
+    if (cat_look_valid(&style)) g_cat_look(x,y,scale,pose,mirror,&style);
+    else g_cat(x,y,scale,pose,mirror);
+}
+
+static const char *challenge(void)
+{
+    switch(a.slot) {
+        case 0:return L("Pop more in 30 seconds","Больше хлопков за 30 с");
+        case 2:return L("Flick across. First to 5","Бросай соседу. До 5 очков");
+        case 4:return L("Repeat more in 45 sec","Повтори больше за 45 с");
+        case 5:return L("Most points in 30 sec","Больше очков за 30 с");
+        case 6:return L("Send thorns every 2 hits","Каждые 2 удара - шипы");
+        case 7:return L("Light the grid first","Зажги всю сеть первым");
+        case 8:return L("Win with fewer pushes","Меньше толчков - победа");
+        default:return L("Merge all stars first","Собери звёзды первым");
+    }
+}
+
+static void duel_panel(void)
+{
+    vs_link_t *v=&duel.link;
+    bool done=a.page==ARCADE_OVER, lost=a.page==ARCADE_LOST;
+    bool playing=duel.started && !lost;
+    bool counting=v->me.phase==VS_COUNT;
+    bool mine=v->me.flags&VS_HOLD;
+    bool remote=v->agreed && !lost;
+    int result=done ? vs_result(v) : 0;
+    unsigned time=lv_tick_get();
+    cover(a.slot,5,4,310,103);
+    g_box(62,7,196,23,G_INK);
+    arcade_fit(160,11,188,2,G_WHITE,name(def()));
+    int bob=(time/425)%2 ? 2 : 0;
+    g_box(22,80,92,7,G_MINT);
+    g_box(206,80,92,7,remote ? G_PINK : G_TILE);
+    g_cat(70,57-bob,3,result<0 ? CAT_TUMMY_A :
+          v->me.phase>=VS_READY ? CAT_SIT_HAPPY : CAT_SIT_A,false);
+    if (remote) g_opponent_cat(250,55+bob,3,result>0 ? CAT_TUMMY_A :
+          v->other.phase>=VS_READY ? CAT_SIT_HAPPY : CAT_SIT_A,true);
+    else {
+        g_box(230,37,42,40,G_NAVY);
+        g_text(251,47,3,G_SKY,"?");
+    }
+    g_box(126,38,68,36,G_NAVY);
+    if (counting && !lost) g_num(160,45,3,G_GOLD,(v->me.ms+999)/1000);
+    else g_text(160,45,3,G_GOLD,"VS");
+    g_box(14,89,110,18,G_INK); g_box(196,89,110,18,G_INK);
+    if (playing) {
+        g_num(69,91,2,G_MINT,(int)v->me.score);
+        g_num(251,91,2,G_PINK,(int)v->other.score);
+    } else {
+        g_text(69,91,2,G_MINT,L("YOU","ТЫ"));
+        g_text(251,91,2,G_PINK,remote ? L("RIVAL","СОПЕРНИК") : "...");
+    }
+    const char *title,*hint,*action=NULL;
+    char detail[96];
+    if (lost) {
+        title=duel.busy ? L("Radio busy","Связь занята") : L("No partner","Нет связи");
+        hint=duel.busy ? L("Close Bluetooth or hotspot","Закрой Bluetooth или точку") :
+            L("Try with Wi-Fi off","Отключи Wi-Fi и повтори");
+        action=L("Retry","Повторить");
+    } else if (done) {
+        title=result>0 ? L("You win!","Победа!") : result<0 ? L("Rival wins","Победа соперника") : L("Draw!","Ничья!");
+        if (a.slot==8) {
+            snprintf(detail,sizeof(detail),"%s  %u  /  %u",L("Pushes","Толчки"),(unsigned)v->me.data[0],(unsigned)v->other.data[0]);
+            hint=detail;
+        } else if (a.slot>=7 && (v->me.finish==2 || v->other.finish==2)) {
+            unsigned t=result<0?v->other.ms:v->me.ms;
+            snprintf(detail,sizeof(detail),"%s %u.%02u s",L("Solved in","Решено за"),t/1000,t/10%100);
+            hint=detail;
+        } else hint=challenge();
+        action=L("Rematch","Ещё раз");
+    } else if (playing) {
+        if(v->me.phase==VS_FINISH) {
+            title=L("Round complete","Раунд окончен");
+            hint=L("Waiting for rival","Ждём соперника");
+        } else {
+            title=mine ? L("Paused","Пауза") : v->other.flags&VS_HOLD ?
+                L("Rival paused","Соперник на паузе") : L("Reconnecting","Ищем связь");
+            hint=challenge();
+        }
+        if(mine) action=L("Resume","Продолжить");
+    } else if (!remote) {
+        title=L("Looking for a cat","Ищем кота");
+        hint=L("Open Versus here on both","Открой дуэль на обоих");
+    } else {
+        title=a.slot==2 ? (vs_left(v) ? L("Place me on the LEFT","Поставь меня СЛЕВА") :
+                                      L("Place me on the RIGHT","Поставь меня СПРАВА")) :
+              counting ? L("Get ready!","На старт!") : L("Cat found!","Кот найден!");
+        hint=challenge();
+        if(v->me.phase==VS_PAIRED) action=L("Ready!","Готов!");
+    }
+    arcade_fit(160,116,304,2,done ? G_GOLD : G_WHITE,title);
+    arcade_fit(160,144,308,2,G_SKY,hint);
+    button(5,179,110,54,G_TILE,L("Leave","Выйти"));
+    if(action) button(121,179,194,54,G_BLUE,action);
+    else {
+        g_box(121,179,194,51,G_NAVY);
+        arcade_fit(218,197,186,2,G_MINT,counting ? L("Starting...","Старт...") :
+                   remote ? L("Waiting...","Ждём...") : L("Searching...","Поиск..."));
+        g_rect(127+(int)(time/100%10)*18,222,18,3,G_AQUA);
+    }
+}
+
+static unsigned remaining(const game_t *g)
+{
+    unsigned end=vs_limit(a.slot);
+    return g->ms>=end ? 0 : (end-g->ms+999)/1000;
+}
+
+
 static void hud(void)
 {
     game_t *g = run();
     int tint=blend(G_INK,themes[a.slot].sky,7);
     g_rect(0,0,320,HUD,tint);
     g_rect(0,HUD-2,320,2,themes[a.slot].ridge);
-    g_box(4,4,102,27,G_INK);
-    g_rect(14,10,2,16,0xaa510e);
-    spark(15,17,G_GOLD);
-    g_num(67,10,2,G_WHITE,(int)g->score);
-    char stage[32];
-    snprintf(stage,sizeof(stage),"%s %d",L("LV","УР"),g->level);
-    arcade_fit(149,11,68,2,G_SKY,stage);
-    for (int i=0; i<g->lives && i<5; ++i) {
-        heart(192+i*15,13);
+    if (g->versus) {
+        g_box(4,4,88,27,G_INK);
+        g_box(168,4,88,27,G_INK);
+        g_num(48,11,2,G_MINT,g->score);
+        g_num(212,11,2,G_PINK,g->peer_score);
+        g_num(130,11,2,G_GOLD,(int)remaining(g));
+        g_rect(93,29,(int)(74*remaining(g)/(vs_limit(a.slot)/1000)),2,G_GOLD);
+    } else {
+        g_box(4,4,102,27,G_INK);
+        g_rect(14,10,2,16,0xaa510e);
+        spark(15,17,G_GOLD);
+        g_num(67,10,2,G_WHITE,(int)g->score);
+        char stage[32];
+        snprintf(stage,sizeof(stage),"%s %d",L("LV","УР"),g->level);
+        arcade_fit(149,11,68,2,G_SKY,stage);
+        for (int i=0; i<g->lives && i<5; ++i) {
+            heart(192+i*15,13);
+        }
     }
     g_box(266,1,52,33,0x0c219b);
     g_box(266,1,52,30,G_BLUE);
@@ -344,10 +486,16 @@ static void draw(bool all)
             g_box(94,25,66,20,G_NAVY);
             char points[16];
             snprintf(points,sizeof(points),"%u",run()->score);
-            arcade_fit(127,28,62,2,G_GOLD,points);
+            arcade_fit(127,28,62,2,run()->versus ? G_MINT : G_GOLD,points);
             g_box(200,25,66,20,G_NAVY);
             char status[24];
-            if (run()->lives > 0) {
+            if (run()->versus) {
+                g_num(233,28,2,G_PINK,(int)run()->peer_score);
+                if (a.slot==0) {
+                    g_box(158,42,44,19,G_NAVY);
+                    g_num(180,45,2,G_GOLD,remaining(run()));
+                }
+            } else if (run()->lives > 0) {
                 g_num(215,28,2,G_MINT,run()->level);
                 heart(238,29);
                 g_num(254,28,2,G_WHITE,run()->lives);
@@ -371,7 +519,8 @@ static void draw(bool all)
         run()->dirty = false;
     } else {
         g_rect(0,0,320,240,G_INK);
-        if (a.page == ARCADE_RESULT) result();
+        if (duel.game) duel_panel();
+        else if (a.page == ARCADE_RESULT) result();
         else guide();
     }
     lv_area_t area = {0,all ? 0 : HUD,319,239};
@@ -383,7 +532,7 @@ static void change(arcade_page_t page)
     a.page=page;
     a.down=a.hud=a.dragging=false;
     a.error=false;
-    if (page == ARCADE_PLAY) {
+    if (page == ARCADE_PLAY || duel.live) {
         a.last=lv_tick_get();
         lv_timer_reset(a.timer);
         lv_timer_resume(a.timer);
@@ -394,19 +543,178 @@ static void change(arcade_page_t page)
 static void save_best(void)
 {
     game_t *g = run();
-    if (!g || g->freeplay || g->score <= a.best[a.slot]) return;
+    if (!g || g->versus || g->freeplay || g->score <= a.best[a.slot]) return;
     a.best[a.slot]=g->score;
     a.save_failed = !settings_write("dl_arcade","records_v1",a.best,sizeof(a.best));
 }
 
+static void release_radio(void)
+{
+    if (duel.live) vs_transport_end(&duel.link);
+    duel.live=false;
+}
+
+static void close_match(void)
+{
+    release_radio();
+    free(duel.game);
+    memset(&duel,0,sizeof(duel));
+}
+
+static void open_match(void)
+{
+    if (!vs_supported(a.slot)) return;
+    close_match();
+    duel.game=reserve(sizeof(game_t));
+    if (!duel.game) { change(ARCADE_GUIDE); a.error=true; draw(true); return; }
+    duel.game->versus=true;
+#ifdef ESP_PLATFORM
+    uint32_t nonce=esp_random();
+#else
+    uint32_t nonce=0x7f8159a2u+lv_tick_get();
+#endif
+    vs_init(&duel.link,a.slot,nonce,lv_tick_get());
+    cat_look_t look=cat_look_current();
+    memcpy(duel.link.me.look,&look,sizeof(look));
+    duel.live=vs_transport_begin();
+    duel.busy=!duel.live;
+    duel.link.lost=!duel.live;
+    change(duel.live ? ARCADE_PAIR : ARCADE_LOST);
+}
+
+static void publish_move(void)
+{
+    game_t *g=duel.game;
+    vs_frame_t *m=&duel.link.me;
+    memcpy(m->data,g->out,sizeof(g->out));
+    m->score=g->score;
+    m->ms=g->ms;
+    if(g->finish) {
+        m->finish=g->finish;
+        m->phase=VS_FINISH;
+        m->flags&=~VS_HOLD;
+    }
+}
+
+static void play_match(uint32_t now)
+{
+    vs_link_t *v=&duel.link;
+    vs_frame_t *p=&v->other;
+    game_t *g=duel.game;
+    if (!duel.started) {
+        g->rng=vs_seed(v);
+        g->left=vs_left(v);
+        g->level=1;
+        def()->start(g);
+        duel.started=true;
+        publish_move();
+        change(vs_hold(v,now) ? ARCADE_PAUSE : ARCADE_PLAY);
+        return;
+    }
+    if (vs_hold(v,now)) {
+        if (a.page==ARCADE_PLAY) {
+            arcade_cancel();
+            change(ARCADE_PAUSE);
+        }
+        return;
+    }
+    if (a.page==ARCADE_PAUSE) {
+        change(ARCADE_PLAY);
+        return;
+    }
+    unsigned dt=now-a.last;
+    a.last=now;
+    if (dt>250) dt=250;
+    unsigned before=g->score, clock=remaining(g);
+    bool redraw=p->score!=g->peer_score || memcmp(g->peer,p->data,sizeof(g->peer));
+    g->peer_score=p->score;
+    g->peer_ms=p->ms;
+    g->peer_finish=p->finish;
+    memcpy(g->peer,p->data,sizeof(g->peer));
+    unsigned limit=vs_limit(a.slot);
+    // Timer jitter must not change a race's duration or a ball's velocity.
+    while(dt && !g->finish) {
+        unsigned step=dt>50 ? 50 : dt;
+        if(limit && g->ms+step>limit) step=limit-g->ms;
+        g->ms+=step;
+        def()->event(g,G_TICK,0,0,(int)step);
+        if(limit && g->ms>=limit && !g->finish) g->finish=1;
+        if((a.slot==7 || a.slot==9) && p->finish==2 && g->ms>p->ms+75 && !g->finish)
+            g->finish=1;
+        dt-=step;
+    }
+    if(!full() && g->score>before) g_chime(g->level%8);
+    publish_move();
+    bool hud_changed=redraw || g->score!=before || clock!=remaining(g);
+    if(!g->finish && (hud_changed || g->dirty || a.moving)) draw(hud_changed);
+}
+
+static void match_tick(void)
+{
+    uint32_t now=lv_tick_get();
+    vs_link_t *v=&duel.link;
+    if(!vs_transport_poll(v,now)) v->lost=duel.busy=true;
+    vs_step(v,now);
+    if (a.page==ARCADE_OVER) {
+        // Continue sending the final snapshot while the other cat confirms it.
+        if (v->lost || ((v->other.flags&VS_ACK) && now-duel.completed>1100)) {
+            release_radio();
+            lv_timer_pause(a.timer);
+        }
+        return;
+    }
+    if(a.page==ARCADE_PAUSE) {
+        if(!duel.paused) duel.paused=now;
+        if(now-duel.paused>=120000) v->lost=true;
+    } else duel.paused=0;
+    if(v->lost) {
+        release_radio();
+        change(ARCADE_LOST);
+        return;
+    }
+    if(v->me.phase==VS_PLAY) play_match(now);
+    if(v->me.phase==VS_FINISH) {
+        if(v->other.phase==VS_FINISH && (v->other.flags&VS_ACK)) {
+            duel.completed=now;
+            change(ARCADE_OVER);
+            return;
+        }
+        if(a.page==ARCADE_PLAY) change(ARCADE_PAIR);
+    }
+    if(a.page==ARCADE_PLAY || a.page==ARCADE_PAIR) lv_display_trigger_activity(NULL);
+    if(a.page!=ARCADE_PLAY && now-duel.paint>=(a.page==ARCADE_PAUSE?500u:160u)) {
+        duel.paint=now;
+        draw(true);
+    }
+}
+
+static void match_button(int x,int y)
+{
+    if (y<173) { draw(true); return; }
+    if(a.page==ARCADE_OVER && lv_tick_elaps(duel.completed)<800) return;
+    if(x<118) {
+        close_match();
+        change(run() ? ARCADE_PAUSE : ARCADE_GUIDE);
+    } else if(a.page==ARCADE_LOST || a.page==ARCADE_OVER) open_match();
+    else {
+        vs_link_t *v=&duel.link;
+        if(v->agreed && v->me.phase==VS_PAIRED) v->me.phase=VS_READY;
+        if(a.page==ARCADE_PAUSE) v->me.flags&=~VS_HOLD;
+        draw(true);
+    }
+}
+
+
 static void send(g_event_t e,int x,int y,int dt)
 {
     game_t *g = run();
+    if (g->finish) return;
     unsigned score=g->score;
     int lives=g->lives, level=g->level;
     def()->event(g,e,x,y,dt);
     if (!full() && g->score > score) g_chime((int)(g->level%8));
-    if (g->finish) {
+    if (g->versus) publish_move();
+    else if (g->finish) {
         a.record = g->score > a.best[a.slot];
         save_best();
         if (g->score) cat_arcade_reward();
@@ -424,6 +732,7 @@ static void send(g_event_t e,int x,int y,int dt)
 static void tick(lv_timer_t *timer)
 {
     (void)timer;
+    if (duel.live) { match_tick(); return; }
     if (a.page != ARCADE_PLAY) return;
     uint32_t now = lv_tick_get(), elapsed = now-a.last;
     a.last = now;
@@ -459,6 +768,10 @@ void arcade_cancel(void)
 
 void arcade_pause(void)
 {
+    // An alarm, lock or control sheet can arrive during the countdown or
+    // while the other player is paused. Never resume underneath that sheet.
+    if (duel.live && duel.link.me.phase>=VS_READY && duel.link.me.phase<=VS_PLAY)
+        duel.link.me.flags|=VS_HOLD;
     if (a.page != ARCADE_PLAY) return;
     arcade_cancel();
     save_best();
@@ -474,6 +787,11 @@ static void leave_result(void)
 
 bool arcade_back(void)
 {
+    if(duel.game && a.page!=ARCADE_PLAY) {
+        close_match();
+        change(run() ? ARCADE_PAUSE : ARCADE_GUIDE);
+        return true;
+    }
     if (a.page != ARCADE_PLAY) return false;
     arcade_pause();
     return true;
@@ -481,6 +799,9 @@ bool arcade_back(void)
 
 static void choose(int x,int y)
 {
+    if (duel.game) { match_button(x,y); return; }
+    if (vs_supported(a.slot) && (a.page==ARCADE_GUIDE || a.page==ARCADE_PAUSE)
+        && y>=134 && y<174) { open_match(); return; }
     if (y >= 173) {
         if (a.page==ARCADE_GUIDE && full()) start(x<155);
         else if (x < 118) {
@@ -499,6 +820,7 @@ static void input(lv_event_t *event)
     if (code==LV_EVENT_DELETE) {
         if (a.page == ARCADE_PLAY && a.down && !a.hud)
             def()->event(run(),G_CANCEL,0,0,0);
+        if (duel.game) close_match();
         if (run()) save_best();
         leave_result();
         lv_timer_delete(a.timer);
@@ -569,6 +891,58 @@ void arcade_open(lv_obj_t *parent, int slot, void (*leave)(void))
     lv_obj_add_event_cb(a.image,input,LV_EVENT_ALL,NULL);
     change(run() ? ARCADE_PAUSE : ARCADE_GUIDE);
 }
+
+#ifdef ESP_PLATFORM
+#include "touch_input.h"
+
+// The unlocked service console can exercise the actual LVGL input path of
+// a match. Coordinates are accepted only inside its own playfield.
+bool arcade_check(const char *cmd, char *reply, size_t size)
+{
+    bool open=!strncmp(cmd,"open ",5);
+    if (!a.image || !a.timer || (!open && !duel.game)) return false;
+    lv_indev_t *pointer=lv_indev_get_next(NULL);
+    while(pointer && lv_indev_get_type(pointer)!=LV_INDEV_TYPE_POINTER)
+        pointer=lv_indev_get_next(pointer);
+    bool status=!strcmp(cmd,"status");
+    if(!status && (!pointer || !ui_check_pointer_idle(pointer))) return false;
+    lv_point_t from={0,0},to={0,0};
+    if (!strcmp(cmd,"leave")) {
+        if(a.page==ARCADE_PLAY) arcade_pause();
+        arcade_back();
+        snprintf(reply,size,"left");
+        return true;
+    }
+    if (open) {
+        if(duel.game || !vs_supported(a.slot)) return false;
+        from=to=(lv_point_t){160,152};
+    } else if(!strcmp(cmd,"ready") || !strcmp(cmd,"resume")) {
+        if(a.page!=ARCADE_PAUSE && a.page!=ARCADE_PAIR) return false;
+        from=to=(lv_point_t){216,203};
+    } else if(!strcmp(cmd,"pause")) {
+        if(a.page!=ARCADE_PLAY)return false;
+        from=to=full()?(lv_point_t){160,15}:(lv_point_t){291,19};
+    } else if(!status) {
+        unsigned x,y,u,w;
+        if(a.page!=ARCADE_PLAY || sscanf(cmd,"stroke %u %u %u %u",&x,&y,&u,&w)!=4 ||
+           x>=320 || y>=240 || u>=320 || w>=240 || y<(full()?30:HUD))return false;
+        from=(lv_point_t){x,y}; to=(lv_point_t){u,w};
+    }
+    if(!status) {
+        lv_obj_update_layout(lv_screen_active());
+        if(!ui_check_pointer_stroke(pointer,from,to) || !duel.game)return false;
+    }
+    vs_link_t *v=&duel.link;
+    vs_frame_t *m=&v->me,*p=&v->other;
+    snprintf(reply,size,"slot=%d phase=%d left=%d agreed=%d seed=%u ms=%u peer_ms=%u "
+             "score=%u peer_score=%u flags=%u peer_flags=%u out=%u in=%u seq=%u peer_seq=%u result=%d lost=%d",
+             a.slot,m->phase,vs_left(v),v->agreed,(unsigned)vs_seed(v),(unsigned)m->ms,(unsigned)p->ms,
+             (unsigned)m->score,(unsigned)p->score,m->flags,p->flags,(unsigned)m->data[0],
+             (unsigned)p->data[0],(unsigned)m->seq,(unsigned)p->seq,
+             a.page==ARCADE_OVER ? vs_result(v) : 0,v->lost);
+    return true;
+}
+#endif
 
 #ifndef ESP_PLATFORM
 arcade_page_t arcade_inspect(int *selection,unsigned *clock,unsigned *score)

@@ -7,7 +7,7 @@
   </a>
 </h1>
 
-**Daylight 0.9.0** is standalone ESP32-S3 firmware for the **M5Stack CoreS3 SE** and the round **EMO-Dot 1.8**. A pixel cat lives on your clock. Both devices have **32 built-in apps**, from Focus Timer and Voice Notes to a web reader and an SD file manager. On EMO-Dot, swipe left once for **[10 games](#games-on-emo-dot)** and again for the app shelves on Scenic Home.
+**Daylight 0.9.0** is standalone ESP32-S3 firmware for the **M5Stack CoreS3 SE** and the round **EMO-Dot 1.8**. A pixel cat lives on your clock. Both devices have **32 built-in apps**, from Focus Timer and Voice Notes to a web reader and an SD file manager. On EMO-Dot, swipe left once for **[10 games](#games-on-emo-dot)** and again for the app shelves on Scenic Home. Eight games support [two nearby cats](#play-together).
 
 [*Still Awake?*](docs/media/daylight.mp4) (MP4, 32 s, 1080p) · [App gallery](docs/media/apps.png) · [Hardware](#choose-your-device) · [Build](#build-and-update) · [Try the simulator](#try-the-simulator)
 
@@ -57,6 +57,38 @@ Swipe left once from **Scenic** or **Cards** Home. Choose a cover to see the con
 | Star Forge | Slide equal gems together along a clear row or column. Two threes make a star. |
 
 Tap **Ⅱ** to pause, then **Back** to return to Games. A small pause mark on a cover means you can resume until the next restart. Best scores are saved on the device. Finishing a round with points counts as play for the cat when needs are enabled.
+
+### Play together
+
+On **both EMO-Dots**, open the same game and tap **Versus 2P**. The cats find each other over ESP-NOW. Tap **Ready** on each screen for a three-second countdown. No account, router or pairing code is needed. Your score is mint and your rival’s is pink.
+
+<p align="center">
+  <img src="docs/media/versus.png" width="30%" alt="Bounce lobby showing the two cats and where to place this device">
+  <img src="docs/media/volley.png" width="30%" alt="The left cat is ready to serve the glowing ball to the right">
+  <img src="docs/media/flight.png" width="30%" alt="Fish Flight with two cats and a shared race clock">
+</p>
+
+- **Bounce** · Place the screens side by side as shown. Flick the ball toward the other cat. Swipe it back before it escapes. First to five wins.
+- **Bubble Pop** and **Fish Flight** · Race for points over 30 seconds with the same targets or course.
+- **Paw Echo** and **Yarn Bloom** · Score as much as you can in 45 seconds. In Yarn Bloom, every second flower hit sends thorns to the other garden.
+- **Circuit**, **Star Forge** and **Parcel Cat** · Both cats get the same puzzle and a minute to solve it. Finish first in Circuit or Star Forge. In Parcel Cat, aim for the fewest pushes, then the fastest time.
+
+**Pause** stops both games. **Leave** ends the match and preserves your solo round. **Rematch** starts another search. Star Wink and Magnet are solo games.
+
+Use the same build on both cats. If discovery stalls, close Bluetooth or a hotspot. Two cats joined to Wi-Fi on different channels can meet by turning Wi-Fi off on one. Versus temporarily starts the radio when needed. Game packets include the outfit and game state, with no cat name or Wi-Fi credentials. Nearby game traffic is unencrypted.
+
+### Cat studio on EMO-Dot
+
+Open **Settings → Cat → Appearance**. Choose one of nine outfits in **Sets**, or use **Surprise me**. Under **Fur**, **Face** and **Gear**, mix colors, patterns, markings, eyes, nose and ears, cheek details, hats, collars and accent colors.
+
+<p align="center">
+  <img src="docs/media/cat-studio.png" width="34%" alt="Cat studio showing a ginger tabby with a blue crown and bow tie">
+  <img src="docs/media/cat-outfits.png" width="34%" alt="Nine preset outfits with Midnight selected">
+</p>
+
+Tap **Pose** to preview sitting, walking, sleeping or hanging. **Done** returns to the editor. **Save** keeps the look on this cat across restarts. **Cancel** leaves the original intact. The same outfit follows [all 42 poses](docs/media/cat-poses.png) on Home and appears in games and the Versus lobby.
+
+[![The same crowned tabby walking, playing and sleeping](docs/media/cat-activities.png)](docs/media/cat-poses.png)
 
 ## Build and update
 

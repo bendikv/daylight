@@ -31,6 +31,7 @@
 #include "round.h"
 #include "cat_dock_icons.h"
 #include "arcade.h"
+#include "cat_look.h"
 #endif
 #include "programs.h"
 #include "voice_shortcut_app.h"
@@ -373,7 +374,11 @@ static void activate(int id)
         case NAV_CAT_ON: cat_set_enabled(!cat_enabled()); break;
         case NAV_CAT_NEEDS: cat_set_needs_attention(!cat_needs_attention()); break;
         case NAV_CAT_SOUNDS: cat_set_volume((cat_volume_t)((cat_volume() + 1) % (CAT_NORMAL + 1))); break;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        case NAV_CAT_COAT: cat_look_editor(ui.screen, paint_page); return;
+#else
         case NAV_CAT_COAT: cat_set_coat((cat_coat_t)((cat_coat() + 1) % CAT_COATS)); break;
+#endif
         case NAV_CAT_NAME: ask_cat_name(); return;
         case NAV_LOCK:
             close_controls();
@@ -419,6 +424,7 @@ static void activate(int id)
             if(ui.page == HOME && home_launcher_back()) return;
 #endif
 #ifdef CONFIG_DAYLIGHT_EMODOT
+            if(cat_look_back()) return;
             if(ui.page == ARCADE && arcade_back()) return;
 #endif
             if(ui.page == HOME && side_button) { open_controls(); return; }
@@ -1327,13 +1333,20 @@ static void cat_row(int n, const char *name, const char *value, int nav, bool li
 }
 static void cat_settings(void)
 {
-    static const char *const volumes[] = {N_("Off"), N_("Quiet"), N_("Normal")}, *const coats[] = {N_("White"), N_("Ginger"), N_("Blue")};
+    static const char *const volumes[] = {N_("Off"), N_("Quiet"), N_("Normal")};
+#ifndef CONFIG_DAYLIGHT_EMODOT
+    static const char *const coats[] = {N_("White"), N_("Ginger"), N_("Blue")};
+#endif
     bool on = cat_enabled();
     page_header(ui.screen, (header_t){.title = tr("Cat")});
     cat_row(0, tr("Cat"), on ? tr("On") : tr("Off"), NAV_CAT_ON, true);
     cat_row(1, tr("Needs attention"), cat_needs_attention() ? tr("On") : tr("Off"), NAV_CAT_NEEDS, on);
     cat_row(2, tr("Sounds"), tr(volumes[cat_volume()]), NAV_CAT_SOUNDS, on);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    cat_row(3, lang()==LANG_RUSSIAN ? "Внешность" : "Appearance", cat_look_label(), NAV_CAT_COAT, true);
+#else
     cat_row(3, tr("Coat"), tr(coats[cat_coat()]), NAV_CAT_COAT, on);
+#endif
     cat_row(4, tr("Name"), cat_name()[0] ? cat_name() : tr("None"), NAV_CAT_NAME, on);
 }
 /* Settings > Update: what is installed, where updates come from, how it
@@ -2554,6 +2567,19 @@ bool ui_check_launch(unsigned id)
     }
     return current_program() == id;
 }
+
+#if defined(CONFIG_DAYLIGHT_EMODOT) && defined(ESP_PLATFORM)
+bool ui_check_duel(const char *cmd, char *reply, size_t size)
+{
+    if(lock_locked() || ui.view.alarm_ringing || ui.alarm_overlay || ui.offer_overlay ||
+       ui.controls || ui.drawer || ui.power_overlay || ui.discard_overlay || ui.delete_overlay) return false;
+    if (!strncmp(cmd,"open ",5)) {
+        if (cmd[5]<'0' || cmd[5]>'9' || cmd[6] || !ui_check_launch(1)) return false;
+        open_home_tile(ARCADE_FIRST+cmd[5]-'0');
+    }
+    return ui.page==ARCADE && arcade_check(cmd,reply,size);
+}
+#endif
 
 /* Deliver the same short-click event LVGL emits after a qualified finger tap.
    The host simulator covers the input driver's physical press/release sequence. */

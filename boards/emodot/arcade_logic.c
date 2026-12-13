@@ -94,7 +94,7 @@ typedef struct {
     touch_t t;
     int w, h, pitch, left, top, root, turns, hints, used;
     int8_t history[96];
-    uint8_t wires[20], goal[20];
+    uint8_t wires[20], goal[20], initial[20];
     uint32_t lit;
 } circuit_t;
 _Static_assert(sizeof(circuit_t) <= sizeof(((game_t*)0)->state), "Circuit state");
@@ -159,7 +159,16 @@ static void circuit_load(game_t *g)
     energize(s);
 }
 
-static void circuit_start(game_t *g) { g->level=1; circuit_load(g); }
+static void circuit_start(game_t *g)
+{
+    g->level=g->versus ? 3 : 1;
+    circuit_load(g);
+    if (g->versus) {
+        circuit_t *s=(circuit_t*)g->state.data;
+        memcpy(s->initial,s->wires,sizeof(s->initial));
+        g->score=__builtin_popcount(s->lit);
+    }
+}
 
 static void circuit_event(game_t *g, g_event_t e, int x, int y, int dt)
 {
@@ -174,6 +183,15 @@ static void circuit_event(game_t *g, g_event_t e, int x, int y, int dt)
             p=s->history[--s->used];
             for (int j=0; j<3; ++j) s->wires[p]=spin(s->wires[p]);
             --s->turns;
+        } else if (g->versus) {
+            // A paid hint would let a player skip the race. Restart the
+            // identical layout instead, without touching the shared seed.
+            memcpy(s->wires,s->initial,sizeof(s->wires));
+            s->turns=s->used=0;
+            energize(s);
+            g->score=__builtin_popcount(s->lit);
+            flash(&s->t,s->root);
+            return;
         } else {
             // A hint fixes one tile. Keep the cost even if the player resets it.
             for (p=0; p<s->w*s->h && s->wires[p]==s->goal[p]; ++p) {}
@@ -196,7 +214,10 @@ static void circuit_event(game_t *g, g_event_t e, int x, int y, int dt)
     }
     flash(&s->t,p);
     energize(s);
-    if (s->lit==BIT(s->w*s->h)-1) complete(g,&s->t,s->turns+12*s->hints);
+    if (g->versus) {
+        g->score=__builtin_popcount(s->lit);
+        if (s->lit==BIT(s->w*s->h)-1) g->finish=2;
+    } else if (s->lit==BIT(s->w*s->h)-1) complete(g,&s->t,s->turns+12*s->hints);
 }
 
 static void bulb(int x, int y, int color)
@@ -282,7 +303,8 @@ static void circuit_draw(const game_t *g)
             g_disc(cx,cy-1,4,live ? G_WHITE : 0x191343);
         }
     }
-    rail(&s->t,s->turns,g_ru()?"ПОВОРОТЫ":"TURNS",g_ru()?"Помощь":"Hint",s->used,G_MINT);
+    const char *action=g->versus ? (g_ru()?"Сброс":"Reset") : (g_ru()?"Помощь":"Hint");
+    rail(&s->t,s->turns,g_ru()?"ПОВОРОТЫ":"TURNS",action,s->used,g->versus?G_GOLD:G_MINT);
 }
 const game_def_t game_circuit = {
     "Circuit", "Цепь",
@@ -350,7 +372,11 @@ static void parcel_load(game_t *g)
 {
     arrange((parcel_t*)g->state.data,g->level,g->level==1 ? 0 : g_rand(g,4));
 }
-static void parcel_start(game_t *g) { g->level=1; parcel_load(g); }
+static void parcel_start(game_t *g)
+{
+    g->level=g->versus ? 2+g_rand(g,5) : 1;
+    parcel_load(g);
+}
 
 static bool floor_path(parcel_t *s, int tile)
 {
@@ -382,6 +408,7 @@ static void parcel_event(game_t *g,g_event_t e,int x,int y,int dt)
             s->current=s->history[--s->used];
             flash(&s->t,s->current.cat);
         }
+        if (g->versus) g->score=__builtin_popcount(s->current.boxes&s->marks);
         return;
     }
     int tile;
@@ -403,6 +430,9 @@ static void parcel_event(game_t *g,g_event_t e,int x,int y,int dt)
         if (n<0 || ((s->wall|next.boxes)&BIT(n))) return;
         next.boxes^=BIT(n)|BIT(tile);
         ++next.push;
+        // Count actual pushes. Walking is free. Undo and Reset rescue a
+        // blocked position but cannot erase the cost of a bad push.
+        if (g->versus) ++g->out[0];
     } else if (dir<0 && !floor_path(s,tile)) return;
     if (s->used==128) {
         --s->used;
@@ -413,7 +443,10 @@ static void parcel_event(game_t *g,g_event_t e,int x,int y,int dt)
     next.cat=tile;
     s->current=next;
     flash(&s->t,tile);
-    if (next.boxes==s->marks) complete(g,&s->t,5*(next.push-depots[g->level-1].par));
+    if (g->versus) {
+        g->score=__builtin_popcount(next.boxes&s->marks);
+        if (next.boxes==s->marks) g->finish=2;
+    } else if (next.boxes==s->marks) complete(g,&s->t,5*(next.push-depots[g->level-1].par));
 }
 
 static void crate(int x,int y,bool packed)
@@ -549,7 +582,8 @@ static void parcel_draw(const game_t *g)
             }
         }
     }
-    rail(&s->t,s->current.push,g_ru()?"ТОЛЧКИ":"PUSHES",g_ru()?"Сброс":"Reset",s->used,G_GOLD);
+    int pushes=g->versus ? (int)g->out[0] : s->current.push;
+    rail(&s->t,pushes,g_ru()?"ТОЛЧКИ":"PUSHES",g_ru()?"Сброс":"Reset",s->used,G_GOLD);
 }
 const game_def_t game_parcel={
     "Parcel Cat", "Кот-курьер",

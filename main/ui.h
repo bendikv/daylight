@@ -30,6 +30,9 @@ void ui_home_for_checks(bool cards);
 void ui_lock(void);
 
 bool ui_check_launch(unsigned id);
+#if defined(CONFIG_DAYLIGHT_EMODOT) && defined(ESP_PLATFORM)
+bool ui_check_duel(const char *cmd, char *reply, size_t size);
+#endif
 /* The Library number of what is showing; 0 for Home's own pages without one. */
 unsigned ui_showing_app(void);
 /* The app that was left for Home and waits out of sight, or 0. */

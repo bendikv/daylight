@@ -8,12 +8,19 @@
 enum { CENTER = 180, RIM = 159, ORB = 35, LIMIT = RIM - ORB, TURN = 96,
        WAVES = 6, HITS = 3, SKY_BLACK = 0x020512, TRAIL = 8 };
 typedef struct { float x,y; } vec_t;
+enum { AWAY, SERVE, INBOUND, OUTBOUND };
+enum { PASS=1, MISS=2, GOAL=5, Y_LIMIT=62, SERVE_MS=7000, GRAB_MS=1750 };
+typedef struct {
+    unsigned serial;
+    int phase, lost, rally, patience, notice;
+} volley_t;
 typedef struct {
     vec_t p, velocity, finger, contact, offset, impulse, normal;
     vec_t history[TRAIL];
     unsigned stamp, pressed, impact;
     int sparks, countdown, target, direction, step_ms, hits, chain, notice;
     bool held, touching, struck, started, scored;
+    volley_t volley;
 } bounce_t;
 _Static_assert(sizeof(bounce_t) <= sizeof(((game_t *)0)->state), "Orb storage");
 
@@ -65,6 +72,12 @@ static void bounce_start(game_t *g)
     bounce_t *b = (bounce_t *)g->state.data;
     memset(b,0,sizeof(*b));
     g->level = 1;
+    if (g->versus) {
+        g->lives = 0;
+        b->volley.phase = g->left ? SERVE : AWAY;
+        b->volley.patience = SERVE_MS;
+        return;
+    }
     g->lives = g->freeplay ? 0 : 3;
     if (g->freeplay) {
         b->velocity = mul(bearing(g_rand(g,TURN)),620);
@@ -188,11 +201,137 @@ static void finger_move(game_t *g,bounce_t *b,vec_t finger)
     b->stamp = g->ms;
 }
 
+/* Only the owner simulates the ball. Each pass or miss hands ownership
+   to the opposite screen. That event stays in every outgoing snapshot
+   until a later return proves receipt. No shared clocks or per-frame
+   position packets are needed. Heights and velocities are biased integers. */
+static void handoff(game_t *g,bounce_t *b,bool miss)
+{
+    volley_t *v=&b->volley;
+    v->phase=AWAY;
+    b->held=b->touching=false;
+    g->out[0]=++v->serial;
+    g->out[1]=miss ? MISS : PASS;
+    g->out[2]=(unsigned)(b->p.y+Y_LIMIT+0.5f);
+    g->out[3]=(unsigned)(b->velocity.y+200.5f);
+    g->out[4]=fabsf(b->velocity.x)>550;
+    if (miss) {
+        v->rally=0;
+        v->notice=950;
+        if (++v->lost==GOAL) g->finish=1;
+        g_chime(0);
+    } else {
+        if (v->rally<10) ++v->rally;
+        g_chime(5);
+    }
+}
+
+static void receive_volley(game_t *g,bounce_t *b)
+{
+    volley_t *v=&b->volley;
+    if (g->peer[0]!=v->serial+1) return;
+    const int side=g->left ? 1 : -1;
+    if (g->peer[1]==MISS) {
+        v->rally=0;
+        v->phase=SERVE;
+        v->notice=950;
+        b->p=b->velocity=(vec_t){0};
+        if (++g->score==GOAL) g->finish=2;
+        g_chime(7);
+    } else if (g->peer[1]==PASS && g->peer[2]<=2*Y_LIMIT && g->peer[3]<=400 && g->peer[4]<=1) {
+        if (v->rally<10) ++v->rally;
+        v->phase=INBOUND;
+        v->notice=0;
+        int speed=150+15*v->rally+30*(int)g->peer[4];
+        b->p=(vec_t){side*184,(int)g->peer[2]-Y_LIMIT};
+        b->velocity=(vec_t){-side*speed,((int)g->peer[3]-200)*0.65f};
+        g_chime(4);
+    } else return;
+    ++v->serial;
+    v->patience=SERVE_MS;
+    for (int i=0;i<TRAIL;i++) b->history[i]=b->p;
+    g->dirty=true;
+}
+
+static void volley_tick(game_t *g,bounce_t *b,int dt)
+{
+    volley_t *v=&b->volley;
+    if (v->notice>0) { v->notice-=dt; g->dirty=true; }
+    if (v->phase==AWAY) {
+        if (g->ms%160<(unsigned)dt) g->dirty=true;
+        receive_volley(g,b);
+        return;
+    }
+    g->dirty=true;
+    if (v->phase==SERVE || b->held) {
+        v->patience-=dt;
+        if (v->patience<=0) { handoff(g,b,true); return; }
+    } else {
+        b->p=add(b->p,mul(b->velocity,dt/1000.f));
+        if (fabsf(b->p.y)>Y_LIMIT) {
+            b->p.y=copysignf(2*Y_LIMIT-fabsf(b->p.y),b->p.y);
+            b->velocity.y=-b->velocity.y;
+        }
+        float along=b->p.x*(g->left ? 1 : -1);
+        if (v->phase==OUTBOUND && along>=194) handoff(g,b,false);
+        else if (v->phase==INBOUND && along<=-176) handoff(g,b,true);
+    }
+    memmove(b->history+1,b->history,(TRAIL-1)*sizeof(vec_t));
+    b->history[0]=b->p;
+}
+
+static void volley_touch(game_t *g,bounce_t *b,g_event_t e,vec_t finger)
+{
+    volley_t *v=&b->volley;
+    if (v->phase==AWAY || v->phase==OUTBOUND) return;
+    if (e==G_DOWN) {
+        b->contact=b->finger=finger;
+        b->touching=true;
+    }
+    if (!b->touching) return;
+    if (!b->held && e!=G_CANCEL) {
+        /* Hit-test the entire segment between reports so fast flicks can
+           scoop up an approaching ball even if neither endpoint touches it. */
+        vec_t d=sub(finger,b->finger);
+        float t=dot(sub(b->p,b->finger),d)/fmaxf(1,square(d));
+        vec_t near=add(b->finger,mul(d,fminf(1,fmaxf(0,t))));
+        if (square(sub(b->p,near))<=58*58) {
+            b->held=true;
+            b->offset=b->p;
+            b->pressed=g->ms;
+            if (v->patience>GRAB_MS) v->patience=GRAB_MS;
+            g_chime(2);
+        }
+    }
+    b->finger=finger;
+    if (b->held) {
+        vec_t d=sub(finger,b->contact);
+        b->p=add(b->offset,d);
+        b->p.x=fminf(120,fmaxf(-120,b->p.x));
+        b->p.y=fminf(Y_LIMIT,fmaxf(-Y_LIMIT,b->p.y));
+        if (e==G_UP || e==G_CANCEL) {
+            int side=g->left ? 1 : -1;
+            if (e==G_UP && d.x*side>=22) {
+                v->phase=OUTBOUND;
+                float power=fabsf(d.x)*1000.f/(80+g->ms-b->pressed);
+                b->velocity=(vec_t){side*(power>450 ? 660 : 460),fminf(200,fmaxf(-200,d.y*2))};
+                v->notice=0;
+            } else b->p=b->offset;
+        }
+    }
+    if (e==G_UP || e==G_CANCEL) b->touching=b->held=false;
+}
+
 static void bounce_event(game_t *g,g_event_t e,int x,int y,int dt)
 {
     bounce_t *b = (bounce_t *)g->state.data;
     if (g->finish) return;
     vec_t finger = {x-CENTER,y-CENTER};
+    if (g->versus) {
+        if (e==G_TICK) volley_tick(g,b,dt);
+        else volley_touch(g,b,e,finger);
+        return;
+    }
     if (e == G_TICK) { bounce_tick(g,b,dt); return; }
     if (e == G_CANCEL) { b->touching = b->held = false; return; }
     if (e == G_DOWN) {
@@ -265,7 +404,7 @@ static void arena(const game_t *g,const bounce_t *b)
         vec_t dash=mul(n,RIM+9);
         g_rect(px(dash.x)-1,px(dash.y)-1,3,3,c);
     }
-    if (!g->freeplay) {
+    if (!g->freeplay && !g->versus) {
         int width = aperture(g);
         /* Paint whole arcs in layers so joins never interrupt the target. */
         const int thickness[]={17,11,7,3};
@@ -377,10 +516,75 @@ static void sparks(const bounce_t *b)
     if (age < 100) g_disc(px(center.x),px(center.y),6-age/20,G_WHITE);
 }
 
+/* The blue gate always faces the other cat. The outer edge turns pink
+   during defence. Position cues and arrows also work without colour. */
+static void volley_draw(const game_t *g,const bounce_t *b)
+{
+    const volley_t *v=&b->volley;
+    int side=g->left ? 1 : -1;
+    int base=g->left ? 0 : TURN/2;
+    bool defend=v->phase==INBOUND;
+    bool away=v->phase==AWAY;
+    unsigned pulse=g->ms/125;
+    for (int k=-11;k<11;k++) {
+        rim_segment(base+k,RIM,16,0x063692);
+        rim_segment(base+k,RIM,9,G_BLUE);
+        rim_segment(base+k,RIM,4,(k+12+(int)(pulse%6))%6 ? G_AQUA : G_WHITE);
+        if (defend) {
+            rim_segment(base+k+TURN/2,RIM,10,0x76133d);
+            rim_segment(base+k+TURN/2,RIM,4,G_PINK);
+        }
+    }
+    for(int i=-1;i<=1;i+=2) {
+        vec_t p=mul(bearing(base+i*11),RIM);
+        flare(px(p.x),px(p.y),9,G_AQUA);
+    }
+    int limit=b->held ? GRAB_MS : SERVE_MS;
+    if (b->held || v->phase==SERVE) {
+        int w=136*v->patience/limit;
+        g_box(109,54,142,12,0x123674);
+        g_rect(112,57,w,6,w<39 ? G_PINK : G_MINT);
+        g_rect(112,57,w,2,G_WHITE);
+    } else if (v->rally) {
+        for(int i=0;i<v->rally;i++)
+            flare(180+(2*i-v->rally+1)*8,59,4,i+1==v->rally ? G_GOLD : G_SKY);
+    }
+    if (away) {
+        int y=178+(int)(unit((g->ms/13)%TURN)*4);
+        g_box(122,219,116,12,0x172961);
+        g_box(138,217,84,9,0x3054bf);
+        if (v->notice>0) {
+            g_cat(180,y,5,CAT_TUMMY_A,side<0);
+            g_prop(180,112,3,CAT_BANG);
+        } else {
+            g_opponent_cat(180,y,5,pulse%10==0 ? CAT_SIT_BLINK :
+                           (pulse/2)%2 ? CAT_SIT_A : CAT_SIT_B,side<0);
+            for(int k=-1;k<=1;k++)
+                flare(180+26*k,106+abs(k)*7,6,(unsigned)(k+1)==pulse%3 ? G_GOLD : G_BLUE);
+        }
+    } else {
+        for(int n=0;n<3;n++) {
+            int x=180+side*(78+16*n);
+            int c=(unsigned)n==pulse%3 ? G_WHITE : G_AQUA;
+            g_line(x,170,x+side*9,180,5,c);
+            g_line(x,190,x+side*9,180,5,c);
+        }
+        orb(b);
+    }
+    bool ru=g_ru();
+    const char *cue=away ? (v->notice>0 ? (ru?"ПРОМАХ":"MISSED") : (ru?"ЖДИ МЯЧ":"THEIR TURN")) :
+                    v->phase==OUTBOUND ? (ru?"ПАС!":"SENT!") :
+                    v->notice>0 && !b->held ? (ru?"ТВОЁ ОЧКО!":"+1 POINT!") :
+                    defend && !b->held ? (ru?"ЛОВИ!":"CATCH!") :
+                    g->left ? (ru?"СМАХНИ ВПРАВО":"FLICK RIGHT") : (ru?"СМАХНИ ВЛЕВО":"FLICK LEFT");
+    g_text(180,296,2,away && v->notice>0 ? G_PINK : (away ? G_SKY : G_GOLD),cue);
+}
+
 static void bounce_draw(const game_t *g)
 {
     const bounce_t *b = (const bounce_t *)g->state.data;
     arena(g,b);
+    if (g->versus) { volley_draw(g,b); return; }
     if (!g->freeplay) {
         bool urgent = b->countdown < 1700;
         g_box(109,56,142,12,0x13244a);

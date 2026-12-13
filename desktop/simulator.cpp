@@ -14,6 +14,8 @@ extern "C" {
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "../boards/emodot/round.h"
 #include "../boards/emodot/arcade.h"
+#include "../boards/emodot/versus.h"
+#include "cat_look.h"
 #endif
 #include "ui.h"
 #include "wifi_service.h"
@@ -2333,8 +2335,12 @@ void test_cat(const std::filesystem::path &directory)
     expect(cat_volume() == CAT_QUIET_OFF && has_text(lv_screen_active(), "Off"), "Sounds: Off");
     tap_label("Sounds");
     expect(cat_volume() == CAT_QUIET, "Sounds: Quiet again");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "../main/cat_look_checks.inc"
+#else
     tap_label("Coat");
     expect(cat_coat() == CAT_GINGER && has_text(lv_screen_active(), "Ginger"), "Coat: Ginger");
+#endif
     tap_label("Needs attention");
     expect(!cat_needs_attention(), "Needs attention: Off");
     tap_label("Needs attention");

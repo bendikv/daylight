@@ -1039,6 +1039,33 @@ bool wf_check_claim(void)
     portEXIT_CRITICAL(&lock);
     return free;
 }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+// A game may borrow a joined station, or start an empty one in RAM. Keep
+// station credentials, reconnect policy and any ongoing association untouched.
+bool wf_game_claim(bool *started)
+{
+    portENTER_CRITICAL(&lock);
+    wf_state_t state=published.state;
+    bool ok=!check_lease && !pending && !servicing && !creating_worker &&
+            (state==WF_OFF || state==WF_IDLE || state==WF_READY);
+    if(ok)check_lease=true;
+    portEXIT_CRITICAL(&lock);
+    if(!ok)return false;
+    *started=state==WF_OFF;
+    if (*started && !submit(&(wf_request_t){.type=WF_ENABLE},true)) {
+        wf_check_release();
+        return false;
+    }
+    return true;
+}
+
+void wf_game_release(bool started)
+{
+    if(started) submit(&(wf_request_t){.type=WF_DISABLE},true);
+    wf_check_release();
+}
+#endif
+
 bool wf_check_radio(bool enable)
 {
     wf_request_t request = {.type = enable ? WF_START_AP : WF_DISABLE};

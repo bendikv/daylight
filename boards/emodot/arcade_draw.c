@@ -1,5 +1,6 @@
 #include "arcade_draw.h"
 #include "cat.h"
+#include "cat_look.h"
 #include "lang.h"
 #include "pixel_font.h"
 #include <stdio.h>
@@ -114,8 +115,25 @@ static void sprite(int x, int y, int scale, int w, int h, const uint8_t *cells, 
 
 void g_cat(int x, int y, int scale, cat_pose_t pose, bool mirror)
 {
-    if ((unsigned)pose < CAT_POSES)
-        sprite(x,y,scale,CAT_ART_W,CAT_ART_H,cat_poses[pose],mirror);
+    cat_look_t look = cat_look_current();
+    g_cat_look(x,y,scale,pose,mirror,&look);
+}
+
+void g_cat_look(int x,int y,int scale,cat_pose_t pose,bool mirror,const cat_look_t *look)
+{
+    if ((unsigned)pose >= CAT_POSES || !cat_look_valid(look)) return;
+    cat_sprite_t pet;
+    cat_look_sprite(&pet,pose,look);
+    x -= CAT_ART_W*scale/2;
+    y -= CAT_ART_H*scale/2;
+    for (int r=0; r<CAT_ART_H; ++r) {
+        for (int c=0; c<CAT_ART_W;) {
+            int ink=pet.cells[r][c], n=1;
+            while(c+n<CAT_ART_W && pet.cells[r][c+n]==ink) ++n;
+            if (ink) g_rect(x+(mirror?CAT_ART_W-c-n:c)*scale,y+r*scale,n*scale,scale,pet.palette[ink]);
+            c+=n;
+        }
+    }
 }
 
 void g_prop(int x, int y, int scale, cat_prop_t prop)

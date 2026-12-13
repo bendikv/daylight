@@ -51,6 +51,7 @@ typedef struct {
     int phase, left, step, n, down, flash, last, wrong;
     uint8_t tune[9];
     bool reverse, replayed, missed;
+    uint32_t rival_level, rival_steps;
 } echo_t;
 _Static_assert(sizeof(echo_t) <= sizeof(((game_t *)0)->state), "Echo storage");
 
@@ -91,7 +92,7 @@ static void echo_round(game_t *g)
 
 static void echo_start(game_t *g)
 {
-    g->lives = 3;
+    g->lives = g->versus ? 0 : 3;
     g->level = 1;
     echo_round(g);
 }
@@ -124,7 +125,7 @@ static void echo_tick(game_t *g, echo_t *e, int dt)
     g->dirty = true;
     switch (e->phase) {
     case MISS:
-        if (g->lives) echo_watch(e);
+        if (g->versus || g->lives) echo_watch(e);
         else g->finish = 1;
         return;
     case CHEER:
@@ -152,7 +153,24 @@ static void echo_event(game_t *g, g_event_t event, int x, int y, int dt)
 {
     echo_t *e = (echo_t *)g->state.data;
     if (g->finish) return;
-    if (event == G_TICK) { echo_tick(g, e, dt); return; }
+    if (event == G_TICK) {
+        // In a timed duel, carry excess milliseconds into the next cue.
+        // Otherwise a slower display stretches the tune by a frame per note.
+        int carry=g->versus && e->phase!=INPUT && dt>e->left ? dt-e->left : 0;
+        echo_tick(g, e, dt);
+        if (g->versus) {
+            if (e->phase!=INPUT) e->left-=carry;
+            // Share only how far the other player got, never the tune.
+            if (e->rival_level!=g->peer[0] || e->rival_steps!=g->peer[1]) {
+                e->rival_level=g->peer[0];
+                e->rival_steps=g->peer[1];
+                g->dirty=true;
+            }
+            g->out[0]=g->level;
+            g->out[1]=e->phase==INPUT || e->phase==CHEER ? e->step : 0;
+        }
+        return;
+    }
     if (e->phase != INPUT) return;
     int hit = echo_hit(x, y);
     if (event == G_DOWN) {
@@ -167,7 +185,7 @@ static void echo_event(game_t *g, g_event_t event, int x, int y, int dt)
         e->replayed = true;
         echo_watch(e);
     } else if (hit != expected(e)) {
-        --g->lives;
+        if (!g->versus) --g->lives;
         g_chime(0);
         e->phase = MISS;
         e->left = 1050;
@@ -294,6 +312,15 @@ static void echo_draw(const game_t *g)
     if (e->phase == CHEER) {
         glint(128, 57, 6, G_GOLD);
         glint(193, 72, 4, G_MINT);
+    }
+    if (g->versus && g->peer[0]>0 && g->peer[0]<=sizeof(lengths)) {
+        int count=lengths[g->peer[0]-1];
+        for (int n=0; n<count; n++) {
+            int x=160-count*5+n*10;
+            bool lit=(unsigned)n<g->peer[1];
+            g_box(x,142,8,5,lit ? G_PINK : G_TILE);
+            if (lit) g_rect(x+1,142,3,2,G_WHITE);
+        }
     }
     if (e->phase == INPUT && !e->replayed) {
         g_box(114,151,92,47,0x122471);
@@ -428,7 +455,8 @@ static void forge_round(game_t *g)
 
 static void forge_start(game_t *g)
 {
-    g->level = 1;
+    // A fresh one-star sky for both players. Skip the fixed tutorial.
+    g->level = g->versus ? 2 : 1;
     g->lives = 0;
     forge_round(g);
 }
@@ -494,7 +522,10 @@ static void forge_merge(game_t *g, forge_t *f, int from, int to)
     f->selected = -1;
     f->animation = 280;
     f->guiding = f->rewind = false;
-    if (f->turn == f->count) {
+    if (g->versus) {
+        g->score=f->turn;
+        if (f->turn==f->count) g->finish=2;
+    } else if (f->turn == f->count) {
         g->score += 100 * f->stars + 10 * f->count + (f->assisted ? 0 : 50);
         f->clear = 960;
     }
@@ -533,9 +564,14 @@ static void forge_event(game_t *g, g_event_t event, int x, int y, int dt)
     f->down = f->drag = -1;
     if (from >= FORGE_HINT) {
         if (hit != from) return;
-        if (hit == FORGE_HINT) forge_guide(f);
+        if (hit==FORGE_HINT && g->versus) {
+            f->turn=0;
+            f->selected=-1;
+            g->score=0;
+        } else if (hit == FORGE_HINT) forge_guide(f);
         else if (f->turn) {
             --f->turn;
+            if (g->versus) g->score=f->turn;
             f->selected = -1;
             f->assisted = true;
             f->guiding = f->rewind = false;
@@ -672,7 +708,8 @@ static void forge_draw(const game_t *g)
     g_rect(210,106,100,2,0x9787ff);
     glint(ru ? 213 : 222,126,ru ? 2 : 4,G_GOLD);
     glint(ru ? 306 : 298,126,ru ? 2 : 4,G_GOLD);
-    g_text(260,119,2,G_WHITE,ru ? "ПОМОЩЬ" : "HINT");
+    const char *action=g->versus ? (ru?"СБРОС":"RESET") : (ru?"ПОМОЩЬ":"HINT");
+    g_text(260,119,2,G_WHITE,action);
     g_box(204,156,112,44,stuck ? 0xb26c11 : 0x12225a);
     g_box(204,156,112,39,stuck ? G_GOLD : f->down == FORGE_UNDO ? G_SKY : f->turn ? G_BLUE : G_NAVY);
     g_rect(210,156,100,2,stuck ? G_WHITE : f->turn ? G_AQUA : G_TILE);

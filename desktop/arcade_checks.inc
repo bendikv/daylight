@@ -40,6 +40,35 @@ static void test_arcade(const std::filesystem::path &directory)
             std::copy_n(frame+y*FACE,FACE,gallery.data()+(top+y)*width+left);
     };
     shot("00-games");
+    vs_simulate_peer(true);
+    for(int i : {2,0,4,5,6,7,8,9}) {
+        open(i);
+        hit(180,209);
+        frames(12);
+        expect(page()==ARCADE_PAIR, "Open Versus on the Games guide");
+        if(i==2)shot("versus");
+        hit(236,257);
+        frames(14);
+        if(i==2) {
+            shot("countdown");
+            arcade_pause();  // interrupt before the native round frame starts
+            frames(80);
+            expect(page()==ARCADE_PAUSE && !arcade_round_frame(), "Interruption holds the countdown start");
+            hit(236,257);
+        }
+        frames(84);
+        expect(page()==ARCADE_PLAY && clock_ms()>0, "Two ready players start a round");
+        shot("versus-"+std::to_string(i));
+        pause_button(i<4);
+        hit(236,257);
+        frames(4);
+        expect(page()==ARCADE_PLAY,"Versus resumes");
+        pause_button(i<4);
+        hit(86,257);
+        expect(page()==ARCADE_GUIDE,"Leave frees just the match");
+        leave();
+    }
+    vs_simulate_peer(false);
     for (int i=0;i<10;++i) {
         std::string num = std::to_string(i+1);
         open(i);
