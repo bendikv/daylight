@@ -219,7 +219,6 @@ bool diagnostics_command(const char *line)
     else if (!strcmp(line, "perf")) report();
     else if (!strcmp(line, "perf bench")) bench();
 #if DAYLIGHT_STAGE >= 4
-#ifdef CONFIG_DAYLIGHT_EMODOT
     else if (!strncmp(line,"visit ",6)) {
         char reply[192];
         if (!board_display_lock(3000)) { puts("DL ERR display busy"); return true; }
@@ -236,7 +235,6 @@ bool diagnostics_command(const char *line)
         if(ok) printf("DL duel %s\n",reply);
         else puts("DL ERR no matching Versus screen or touch in progress");
     }
-#endif
     else if (!strcmp(line, "perf swipe")) swipe();
     else if (!strncmp(line, "perf open ", 10)) open_app((unsigned)atoi(line + 10), true);
     else if (!strncmp(line, "open ", 5)) open_app((unsigned)atoi(line + 5), false);

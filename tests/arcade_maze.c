@@ -10,7 +10,7 @@ void g_chime(int n)
     if (n==35) ++ticks;
     else ++wins;
 }
-#include "../boards/emodot/fidget_maze.c"
+#include "../main/fidget_maze.c"
 
 static maze_t *state(game_t *g) { return (maze_t *)g->state.data; }
 static void tick(game_t *g,int ms)

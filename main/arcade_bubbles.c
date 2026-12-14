@@ -100,8 +100,10 @@ static void stroke(game_t *g,int x,int y)
     int n=1+span/14;
     for (int k=1;k<=n && !b->gap;++k) {
         int px=b->last.x+dx*k/n,py=b->last.y+dy*k/n;
+#ifdef CONFIG_DAYLIGHT_EMODOT
         if ((px-180)*(px-180)+(py-180)*(py-180)>180*180) continue;
         if (py<45 && px>=(g->freeplay?150:80) && px<=(g->freeplay?210:280)) continue;
+#endif
         for (int i=0;i<(int)CELLS;++i) {
             int a=px-centers[i].x,c=py-centers[i].y;
             if (a*a+c*c<=(R+4)*(R+4)) { pop(g,i); break; }

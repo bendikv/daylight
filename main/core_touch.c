@@ -1,4 +1,8 @@
 #include "core_touch.h"
+#include "os_stage.h"
+#if DAYLIGHT_STAGE >= 4
+#include "arcade.h"
+#endif
 #include "touch_input.h"
 
 #include <stdlib.h>
@@ -49,6 +53,9 @@ static void cancel_contact(lv_indev_t *pointer, core_touch_t *touch)
 {
     if (touch->tracking) {
         touch->tracking = false;
+#if DAYLIGHT_STAGE >= 4
+        arcade_cancel();
+#endif
         ui_cancel_touch();
         lv_indev_wait_release(pointer);
     }
@@ -75,6 +82,10 @@ static void read_pair(lv_indev_t *pointer, core_touch_t *touch, ft_contact_t a, 
         return;
     }
     /* Slot order can change without changing the identities of the pair. */
+#if DAYLIGHT_STAGE >= 4
+    // A second finger must not release a throw or activate a side control.
+    if (touch->tracking) arcade_cancel();
+#endif
     touch->pair_ids = ids;
     touch->tracking = false;
     touch->wait_for_clear = true;

@@ -25,9 +25,23 @@ void g_rect(int x, int y, int w, int h, int c)
     if (w > stride - x) w = stride - x;
     if (h > rows - y) h = rows - y;
     if (w <= 0 || h <= 0) return;
+    int pitch=stride;
+#ifndef CONFIG_DAYLIGHT_EMODOT
+    if (stride==ARC_ARENA) {
+        // Map clipped edges once per span, without an intermediate surface
+        // or a second pass over the frame. Keep single-pixel stars visible.
+        int right=((x+w)*2+1)/3, bottom=((y+h)*2+1)/3;
+        x=(x*2+1)/3;
+        y=(y*2+1)/3;
+        w=right>x ? right-x : 1;
+        h=bottom>y ? bottom-y : 1;
+        x+=ARC_RAIL;
+        pitch=320;
+    }
+#endif
     const uint16_t pixel = ((c >> 8) & 0xf800) | ((c >> 5) & 0x7e0) | ((c >> 3) & 31);
     for (int j = 0; j < h; ++j) {
-        uint16_t *p = dst + (y+j) * stride + x;
+        uint16_t *p = dst + (y+j) * pitch + x;
         for (int i = 0; i < w; ++i) p[i] = pixel;
     }
 }

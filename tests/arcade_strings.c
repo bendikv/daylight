@@ -9,7 +9,7 @@ void g_chime(int tone)
     assert(tone>=10 && tone<15 && count<20);
     notes[count++]=tone;
 }
-#include "../boards/emodot/fidget_strings.c"
+#include "../main/fidget_strings.c"
 
 static void touch(game_t *g,g_event_t e,int x,int y)
 {

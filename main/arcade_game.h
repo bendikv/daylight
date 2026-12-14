@@ -1,9 +1,13 @@
 #pragma once
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include <stdint.h>
 #include <stdbool.h>
 #include "cat_art.h"
 
-// The six fidgets and four round games use 360x360. The remaining games use 320x204.
+// Four arena games and the circular toys use 360x360 world coordinates.
+// CoreS3 uses native 320x240 for the other toys. Six games use 320x204.
 // The shell handles clock, HUD (score, stage, lives), pause, end screens,
 // replay and record persistence. All input, animation and drawing are local.
 typedef enum { G_DOWN, G_MOVE, G_UP, G_CANCEL, G_TICK } g_event_t;

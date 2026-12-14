@@ -13,12 +13,12 @@ extern "C" {
 #include "touch_input.h"
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "../boards/emodot/round.h"
-#include "../boards/emodot/arcade.h"
-#include "../boards/emodot/fidget_sound.h"
-#include "../boards/emodot/versus.h"
+#endif
+#include "../main/arcade.h"
+#include "../main/fidget_sound.h"
+#include "../main/versus.h"
 #include "cat_look.h"
 #include "visits.h"
-#endif
 #include "ui.h"
 #include "wifi_service.h"
 #include "network_tools_io.h"
@@ -432,6 +432,15 @@ void save_png(const std::filesystem::path &path)
 #endif
 }
 
+static void save_panel(const std::filesystem::path &path)
+{
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    save_round_preview(path.parent_path()/("round-"+path.filename().string()));
+#else
+    save_png(path);
+#endif
+}
+
 void touch(int x, int y, bool down)
 {
     touch_x = x;
@@ -815,10 +824,8 @@ std::array<uint16_t, 144> glint_image()
 
 void test_home_animation()
 {
-#ifdef CONFIG_DAYLIGHT_EMODOT
     // Measure the glint alone. Cat animations invalidate independent regions.
     cat_rest(1);
-#endif
     auto &v = model.view;
     const auto power = v.power;
     const bool auto_dim = v.auto_dim;
@@ -902,9 +909,7 @@ void test_home_animation()
 
     v.power = power;
     v.auto_dim = auto_dim;
-#ifdef CONFIG_DAYLIGHT_EMODOT
     cat_rest(0);
-#endif
     clock_base = start;
     clock_set_ms = now_ms;
     lv_display_trigger_activity(nullptr);
@@ -2254,22 +2259,14 @@ void test_cat(const std::filesystem::path &directory)
     expect(has_text(lv_screen_active(), "Set time"), "A tap beside the cat opens the Clock");
     tap_label("<");
     expect_text("Daylight");
-    // Four quick taps and it has had enough.
+    // Four more taps cycle through the other reactions.
     cat_until_idle(directory, "back", 0);
     x = std::stoi(cat_field("x"));
-#ifdef CONFIG_DAYLIGHT_EMODOT
     for (const char *reaction : {"pounce", "roll", "wave", "stretch"}) {
         tap(x, 42 + 70);
         expect(cat_field("doing") == reaction, "Each tap produces a different cat reaction");
     }
     cat_until_idle(directory, "stretch", 0);
-#else
-    for (int i = 0; i < 4; ++i) tap(x, 42 + 70);
-    expect(cat_field("doing") == "annoyed", "Four quick taps annoy the cat");
-    cat_ticks(3);
-    save_png(directory / "cat-annoyed.png");
-    cat_until_idle(directory, "annoyed", 0);
-#endif
 
     // Hungry: it comes forward, meows once, says so at the foot of the screen and waits under a "!".
     cat_said_count = 0;
@@ -2286,19 +2283,15 @@ void test_cat(const std::filesystem::path &directory)
     cat_until_idle(directory, "fed", 0);
     expect(cat_number("food") >= 99, "Fed");
     // During a Focus session it does not ask and makes no sound.
-#ifdef CONFIG_DAYLIGHT_EMODOT
     int audible_steps=cat_number("steps");
     expect(audible_steps>4,"Walking animations land alternating paw steps");
-#endif
     model.view.focus_state = FOCUS_RUNNING;
     step(40);
     cat_said_count = 0;
     expect(cat_do("hungry"), "hungry");
     cat_ticks(120);
     expect(cat_field("asks") == "-" && cat_said_count == 0, "The cat keeps quiet during Focus");
-#ifdef CONFIG_DAYLIGHT_EMODOT
     expect(cat_number("steps")==audible_steps,"Focus mutes footsteps");
-#endif
     model.view.focus_state = FOCUS_IDLE;
     step(40);
     for (int i = 0; i < 1200 && cat_field("doing") != "ask"; ++i) cat_ticks(1);
@@ -2344,10 +2337,9 @@ void test_cat(const std::filesystem::path &directory)
     expect(cat_volume() == CAT_QUIET_OFF && has_text(lv_screen_active(), "Off"), "Sounds: Off");
     tap_label("Sounds");
     expect(cat_volume() == CAT_QUIET, "Sounds: Quiet again");
-#ifdef CONFIG_DAYLIGHT_EMODOT
 #include "../main/cat_look_checks.inc"
     tap_label(lang()==LANG_RUSSIAN ? "В гости" : "Visits");
-    save_round_preview(directory / "round-visits-settings.png");
+    save_panel(directory / "visits-settings.png");
     tap(144,190);
     cat_ticks(3);
     expect(visits_finding(),"Link cats opens discovery on Home");
@@ -2356,7 +2348,7 @@ void test_cat(const std::filesystem::path &directory)
     expect(!visits_finding(),"Stop cancels the search");
     visits_simulate(true,true);
     cat_ticks(4);
-    save_round_preview(directory / "round-visits-card.png");
+    save_panel(directory / "visits-card.png");
     tap(240,97);
     expect(!visits_active(),"Recall from the clock card");
     visits_simulate(true,false);
@@ -2365,15 +2357,11 @@ void test_cat(const std::filesystem::path &directory)
     tap(220,186);
     cat_ticks(3);
     expect(visits_care_state().guest && visits_care_state().action[0]==CAT_BRUSH,"Care on the clock card");
-    save_round_preview(directory / "round-visits-classic.png");
+    save_panel(directory / "visits-classic.png");
     visits_simulate(false,false);
     cat_ticks(3);
     open_settings();
     tap_setting("Cat");
-#else
-    tap_label("Coat");
-    expect(cat_coat() == CAT_GINGER && has_text(lv_screen_active(), "Ginger"), "Coat: Ginger");
-#endif
     tap_label("Needs attention");
     expect(!cat_needs_attention(), "Needs attention: Off");
     tap_label("Needs attention");
@@ -3197,6 +3185,8 @@ void scenic_home_again()
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "arcade_checks.inc"
 #include "fidget_checks.inc"
+#else
+#include "landscape_checks.inc"
 #endif
 
 void test_scenic_home(const std::filesystem::path &directory)
@@ -3220,48 +3210,30 @@ void test_scenic_home(const std::filesystem::path &directory)
         std::snprintf(clock, sizeof(clock), "%02d:%02d", time.hour, time.minute);
         expect_text(clock);
         home_scene_light(&x, &y, &radius);
-#ifdef CONFIG_DAYLIGHT_EMODOT
-        expect(x-radius > 170 && y-radius >= 26 && x+radius < PAGE_W, "Round Home keeps the light clear of the clock and status");
-#endif
+        expect(x-radius > 170 && y-radius >= 26 && x+radius < width, "Home keeps the light clear of the clock and status");
         bool rises = time.hour == 18 || (time.hour == 6 && time.minute == 30); // the moon, then the sun, begins at the left again
         expect(before < 0 || (rises ? x < before : x > before), "The light moves to the right through the day and the night");
         before = x;
         save_png(directory / (std::string("scenic-") + time.name + ".png"));
     }
     at_time(12, 0);
-#ifdef CONFIG_DAYLIGHT_EMODOT
     expect(home_scene_light(&x, &y, &radius) && x == 249 && y == 47, "Noon in the open sky to the right");
     expect_pixel(x, y + 6, 0xFFEB58, "The clock does not cross the noon sun");
-#else
-    expect(home_scene_light(&x, &y, &radius) && x > 150 && x < 170 && y < 50, "The sun is highest at noon, in the middle");
-    expect_pixel(x, y + 6, 0x0A1238, "The time is dark where the sun stands behind it");
-#endif
     at_time(15, 0);
     expect(home_scene_light(&x, &y, &radius) && x > 200, "The afternoon sun is past the time");
     expect_pixel(x, y + 6, 0xFFEB58, "The sun is the kit's yellow");
-#ifdef CONFIG_DAYLIGHT_EMODOT
     at_time(15, 46);
-#else
-    at_time(15, 39);
-#endif
     expect(home_scene_light(&x, &y, &radius), "The sun remains visible before its vertical step");
     const int prior_x = x, prior_y = y;
-#ifdef CONFIG_DAYLIGHT_EMODOT
     at_time(15, 47);
-#else
-    at_time(15, 40);
-#endif
     expect(home_scene_light(&x, &y, &radius) && x == prior_x && y == prior_y + 2, "The light can move down without moving across");
     expect_pixel(x, y + radius, 0xFFEB58, "The vertical step redraws the sun below the clock text");
-#ifdef CONFIG_DAYLIGHT_EMODOT
     at_time(18, 18);
     expect(home_scene_light(&x,&y,&radius) && radius==16 && home_scene_bright(x-8,y+4), "Crescent is visible above the peaks at dusk");
     expect_pixel(x-8, y+4, KIT_PAPER, "The moon is clear of the mountains");
     save_png(directory / "scenic-1818.png");
-#endif
     at_time(0, 0);
     expect_pixel(4, 150, 0x162048, "The night's mountains are dark");
-#ifdef CONFIG_DAYLIGHT_EMODOT
     const auto sound_before = cat_volume();
     const auto focus_before = model.view.focus_state;
     model.view.focus_state = FOCUS_IDLE;
@@ -3285,7 +3257,6 @@ void test_scenic_home(const std::filesystem::path &directory)
     cat_set_voice(nullptr);
     cat_set_volume(sound_before);
     model.view.focus_state = focus_before;
-#endif
     at_time(9, 41);
     char date[48];
     home_launcher_date(&model.view, date, sizeof(date));
@@ -3300,7 +3271,6 @@ void test_scenic_home(const std::filesystem::path &directory)
     tap(100, 96);
     expect_text("Focus timer");
     scenic_home_again();
-#ifdef CONFIG_DAYLIGHT_EMODOT
     expect_text("Feed");
     expect_text("Brush");
     expect_text("Nap");
@@ -3341,7 +3311,6 @@ void test_scenic_home(const std::filesystem::path &directory)
     ui_check_launch(2);
     cat_set_enabled(false);
     scenic_home_again();
-#endif
     static const char *const docked[] = {"Focus timer", "Notes", "Tasks", "Daily alarm", "Files"};
     for (int n = 0; n < 5; ++n) {
         tap(40 + n * 60, 221);
@@ -3349,23 +3318,10 @@ void test_scenic_home(const std::filesystem::path &directory)
         expect_text(docked[n]);
         scenic_home_again();
     }
-#ifdef CONFIG_DAYLIGHT_EMODOT
     ui_check_launch(2);
     cat_set_enabled(true);
     scenic_home_again();
     expect_text("Pet");
-#else
-    // A tap under the resting cat's feet belongs to the visible Files tile.
-    cat_rest(1);
-    cat_rest(0);
-    lv_area_t files_tile;
-    lv_obj_get_coords(lv_obj_get_parent(wait_label("Files")),&files_tile);
-    int cat_x=cat_number("x");
-    expect(cat_x>=files_tile.x1 && cat_x<=files_tile.x2,"The home cat rests above Files");
-    tap(cat_x,files_tile.y1);
-    wait_label("Choose storage");
-    scenic_home_again();
-#endif
     // The icons at the top right open the controls, which lead to the other apps in use.
     tap(290, 12);
     expect_text("Quick controls");
@@ -3388,7 +3344,6 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect(ui_round_wallpaper().cells && ui_round_wallpaper().shift == 0, "Cancel restores the landscape");
 #endif
     drag(260, 60, 120);
-#ifdef CONFIG_DAYLIGHT_EMODOT
     constexpr int first_shelf = 3;
     expect(home_launcher_page() == 1, "A stroke to the left opens Games");
     test_arcade(directory);
@@ -3397,9 +3352,6 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect(home_launcher_page() == 2, "Anti-stress follows Games");
     test_fidgets(directory);
     drag(260, 60, 120);
-#else
-    constexpr int first_shelf = 1;
-#endif
     expect(home_launcher_page() == first_shelf, "A stroke to the left reaches the first app shelf");
     expect_text("Search apps");
     expect_text("Focus Timer");
@@ -3455,20 +3407,15 @@ void test_scenic_home(const std::filesystem::path &directory)
         int cx = cat_number("x"), cy = cat_number("y");
         if (side) tap(cx + side * 42, cy - 20);
         else tap(cx, cy - 60);
-#ifdef CONFIG_DAYLIGHT_EMODOT
         auto reaction = cat_field("doing");
         expect(reaction == "petted" || reaction == "pounce" || reaction == "wave" ||
                reaction == "roll" || reaction == "stretch", "A tap near the cat gets a reaction");
-#else
-        expect(cat_field("doing") == "petted", "A tap near the cat pets it");
-#endif
         cat_ticks(40);
     }
     expect(cat_do("swish"), "The cat swishes again");
     tap(cat_number("x") - 60, cat_number("y") - 20);
     expect(cat_field("doing") == "swish", "A tap well away from the cat is not the cat's");
     hold_finger(cat_number("x") + 20, cat_number("y") - 24, 800);
-#ifdef CONFIG_DAYLIGHT_EMODOT
     expect(cat_field("doing") == "chin", "Holding the cat gives a chin rub");
     save_png(directory / "scenic-chin.png");
     cat_until_idle(directory, "chin", 0);
@@ -3495,9 +3442,6 @@ void test_scenic_home(const std::filesystem::path &directory)
         cat_until_idle(directory,a.name,0);
         expect(home_launcher_page() == 0 && cat_field("shown") == "1", "Play finishes back on Home");
     }
-#else
-    expect(cat_field("doing") == "petted", "A finger resting on the cat pets it");
-#endif
     expect(home_launcher_scenic() && !has_text(lv_screen_active(), "Home style"), "A finger resting on the cat is not a question about Home");
     cat_ticks(40);
 
@@ -3530,8 +3474,7 @@ void test_scenic_home(const std::filesystem::path &directory)
     // The moon: only its lit part takes a mark.
     at_time(20, 30);
     expect(home_scene_light(&x, &y, &radius), "The evening moon is within reach");
-#ifdef CONFIG_DAYLIGHT_EMODOT
-    // The round screen is small enough that resting a thumb on the crescent
+    // The screen is small enough that resting a thumb on the crescent
     // can move its centre by a whole moon. A short touch is still a tap.
     hold_finger(x, y, 180);
     expect(home_launcher_page() == 0 && cat_field("doing") != "sky", "A short touch cannot start a climb");
@@ -3550,7 +3493,10 @@ void test_scenic_home(const std::filesystem::path &directory)
     for (int i = 0; i < 24; ++i) {
         step(20);
         touch(x - 9 + (i < 12 ? -2*i : 2*(i-12)), y + (i%3)*5, true);
-        expect(ui_round_wallpaper().shift == 0 && home_launcher_page() == 0,
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        expect(ui_round_wallpaper().shift == 0, "Landscape stays fixed during a hold");
+#endif
+        expect(home_launcher_page() == 0,
                "A thumb wobbling on the moon must not move Home");
     }
     expect(cat_field("doing") == "sky", "Holding the crescent starts the climb before release");
@@ -3558,22 +3504,14 @@ void test_scenic_home(const std::filesystem::path &directory)
     touch(x - 85, y, false);
     step(40);
     expect(home_launcher_page() == 0 && !on_screen("Home style"), "The climb owns the rest of the contact");
-#else
-    hold_finger(x, y, 800);
-#endif
     expect(cat_field("doing") == "sky", "The cat goes for the moon it was shown");
     for (int n = 0; n < 300 && cat_field("doing") == "sky"; ++n) step(125);
     expect(cat_field("doing") != "sky", "And comes down from the moon");
     cat_ticks(48);
-    // Shown a sun that is down among the mountains, the finger asks about Home as anywhere else.
+    // A long press outside the sun still opens Home style.
     at_time(6, 10);
-#ifdef CONFIG_DAYLIGHT_EMODOT
-    expect(home_scene_light(&x, &y, &radius), "On the round screen even the early sun is clear of the peaks");
+    expect(home_scene_light(&x, &y, &radius), "Even the early sun is clear of the peaks");
     hold_finger(160, 114, 800);
-#else
-    expect(!home_scene_light(&x, &y, &radius), "The early sun is out of reach");
-    hold_finger(x, y - 30, 800);
-#endif
     expect_text("Home style");
     tap(160, 215);
     expect(home_launcher_scenic(), "Back from the question");
@@ -3588,22 +3526,29 @@ void test_scenic_home(const std::filesystem::path &directory)
     tap(160, 157);
     expect(home_launcher_style() == HOME_CARDS && !home_launcher_scenic(), "Cards chosen");
     expect_text("Daylight");
-#ifdef CONFIG_DAYLIGHT_EMODOT
     drag(260, 60, 120);
     expect(home_launcher_page()==1,"Cards also opens Games on the first swipe");
     lv_refr_now(nullptr);
-    save_round_preview(directory/"game-cards.png");
+    save_panel(directory/"game-cards.png");
     tap(34,100);
     expect(arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_PAUSE,"Cards reopens Bubble Pop");
+#ifdef CONFIG_DAYLIGHT_EMODOT
     round_touch(120,316,true); step(60); round_touch(120,316,false); step(80);
+#else
+    tap(35,33);
+#endif
     expect(home_launcher_page()==1 && arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_OFF,"Back to Games on Cards");
     drag(260,60,120);
     expect(home_launcher_page()==2,"Anti-stress follows Games on Cards");
     lv_refr_now(nullptr);
-    save_round_preview(directory/"fidget-cards.png");
+    save_panel(directory/"fidget-cards.png");
     tap(55,100);
-    expect(arcade_round_frame()!=nullptr,"Strings opens from Cards");
+    expect(arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_PLAY,"Strings opens from Cards");
+#ifdef CONFIG_DAYLIGHT_EMODOT
     round_touch(180,345,true); step(50); round_touch(180,345,false); step(80);
+#else
+    tap(20,24);
+#endif
     expect(home_launcher_page()==2 && arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_OFF,"Back to Anti-stress on Cards");
     drag(260,60,120);
     expect(home_launcher_page()==3,"Original second Cards page follows Anti-stress");
@@ -3614,7 +3559,6 @@ void test_scenic_home(const std::filesystem::path &directory)
     drag(60,260,120);
     drag(60,260,120);
     expect(home_launcher_page()==0,"Back on Cards Home");
-#endif
     drag(60, 260, 100); // round to the cards' last page
     expect_text("Edit Home");
     expect_text("Home style");
@@ -3628,7 +3572,6 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect(home_launcher_style() == HOME_SCENIC && home_launcher_scenic() && home_launcher_page() == 0, "Scenic chosen again");
     expect_text("09:41");
     save_png(directory / "scenic-home.png");
-#ifdef CONFIG_DAYLIGHT_EMODOT
     expect(visits_schedule_check(),"Automatic visits need a fresh buddy and alternate host");
     // Just linked without rebuilding Home. The sixth tile is initially hidden.
     visits_simulate_ready();
@@ -3638,19 +3581,19 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect(!visits_available(),"A stale friend can no longer be invited");
     visits_simulate_ready();
     cat_ticks(2);
-    save_round_preview(directory / "round-visits-invite.png");
+    save_panel(directory / "visits-invite.png");
     tap(284,210);
     cat_ticks(2);
     expect(visits_finding(),"Sixth dock tile invites the other cat");
     visits_simulate_prompt(true);
     cat_ticks(3);
-    save_round_preview(directory / "round-visits-wait.png");
+    save_panel(directory / "visits-wait.png");
     tap(154,136);
     cat_ticks(2);
     expect(!visits_waiting() && !visits_active(),"Sender can cancel");
     visits_simulate_prompt(false);
     cat_ticks(2);
-    save_round_preview(directory / "round-visits-ask.png");
+    save_panel(directory / "visits-ask.png");
     tap(85,136);
     expect(!visits_asking() && !visits_active(),"Decline keeps the cat at home");
     cat_ticks(2);
@@ -3661,11 +3604,11 @@ void test_scenic_home(const std::filesystem::path &directory)
     visits_simulate(true,false);
     cat_ticks(5);
     expect(visits_active() && !visits_away(),"Host a visiting cat");
-    save_round_preview(directory / "round-visits-yarn.png");
+    save_panel(directory / "visits-yarn.png");
     tap(235,152);
     cat_ticks(2);
     expect(visits_cheer_age()<1300,"Tap a cat to cheer the pair");
-    save_round_preview(directory / "round-visits-cheer.png");
+    save_panel(directory / "visits-cheer.png");
     tap(82,155);
     expect(visits_care_state().guest,"Touching the left cat selects the visitor");
     tap(40,210);
@@ -3676,14 +3619,14 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect(visits_care_state().action[1]==CAT_NAP && visits_care_state().action[0]==CAT_FEED,
            "The resident sleeps while the visitor eats");
     cat_ticks(3);
-    save_round_preview(directory / "round-visits-care.png");
+    save_panel(directory / "visits-care.png");
     tap(82,155);
     for(int action: {CAT_PLAY,CAT_PET,CAT_BRUSH,CAT_NAP}) {
         tap(40+60*action,210);
         cat_ticks(2);
         expect(visits_care_state().action[0]==action && visits_care_state().action[1]==CAT_NAP,
                "Only the selected cat changes activity");
-        save_round_preview(directory / ("round-visits-action-"+std::to_string(action)+".png"));
+        save_panel(directory / ("visits-action-"+std::to_string(action)+".png"));
     }
     cat_ticks(26);
     tap(280,210);
@@ -3691,7 +3634,7 @@ void test_scenic_home(const std::filesystem::path &directory)
            "Wake only the visitor");
     visits_simulate(true,true);
     cat_ticks(3);
-    save_round_preview(directory / "round-visits-bell.png");
+    save_panel(directory / "visits-bell.png");
     tap(160,154);
     expect(!visits_active(),"Bell returns the visiting cat immediately");
     cat_ticks(6);
@@ -3702,7 +3645,6 @@ void test_scenic_home(const std::filesystem::path &directory)
     cat_rest(0);
     visits_simulate(false,false);
     cat_ticks(2);
-#endif
     home_launcher_cards_only(true);
     ui_check_launch(2);
     ui_check_launch(1);
@@ -4076,6 +4018,9 @@ void interact()
     if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
 #ifdef CONFIG_DAYLIGHT_EMODOT
     auto panel_touch = round_touch;
+#else
+    auto panel_touch = touch;
+#endif
     SDL_AudioSpec format{};
     format.freq=22050;
     format.format=AUDIO_S16SYS;
@@ -4090,9 +4035,6 @@ void interact()
     };
     auto audio=SDL_InitSubSystem(SDL_INIT_AUDIO)==0 ? SDL_OpenAudioDevice(nullptr,0,&format,nullptr,0) : 0;
     if (audio) SDL_PauseAudioDevice(audio,0);
-#else
-    auto panel_touch = touch;
-#endif
     auto *window = SDL_CreateWindow(window_title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                     panel_width * scale, panel_height * scale, 0);
     if (!window) throw std::runtime_error(SDL_GetError());
@@ -4135,9 +4077,7 @@ void interact()
         }
         SDL_Delay(12);
     }
-#ifdef CONFIG_DAYLIGHT_EMODOT
     if (audio) SDL_CloseAudioDevice(audio);
-#endif
     SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

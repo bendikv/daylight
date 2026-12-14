@@ -1039,7 +1039,6 @@ bool wf_check_claim(void)
     portEXIT_CRITICAL(&lock);
     return free;
 }
-#ifdef CONFIG_DAYLIGHT_EMODOT
 // A game may borrow a joined station, or start an empty one in RAM. Keep
 // station credentials, reconnect policy and any ongoing association untouched.
 bool wf_game_claim(bool *started)
@@ -1064,7 +1063,6 @@ void wf_game_release(bool started)
     if(started) submit(&(wf_request_t){.type=WF_DISABLE},true);
     wf_check_release();
 }
-#endif
 
 bool wf_check_radio(bool enable)
 {

@@ -15,7 +15,7 @@ void g_rect(int x,int y,int w,int h,int c)
     for (int row=y;row<y+h;++row) if ((unsigned)row<360)
         for (int col=x;col<x+w;++col) if ((unsigned)col<360) screen[row][col]=c;
 }
-#include "../boards/emodot/fidget_wrap.c"
+#include "../main/fidget_wrap.c"
 
 static void advance(game_t *g,int ms)
 {

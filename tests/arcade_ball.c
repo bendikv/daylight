@@ -5,7 +5,7 @@
 #undef g_chime
 static int hits;
 void g_chime(int n) { assert(n>=30 && n<=34); ++hits; }
-#include "../boards/emodot/fidget_ball.c"
+#include "../main/fidget_ball.c"
 
 static orb_t *state(game_t *g) { return (orb_t *)g->state.data; }
 static void tick(game_t *g,int ms)

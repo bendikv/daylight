@@ -9,6 +9,7 @@
 #include "esp_heap_caps.h"
 #include "settings.h"
 #include "board.h"
+#include "paw_steps.h"
 #include "sd_card.h"
 
 #include <stdatomic.h>
@@ -25,7 +26,6 @@
 #include "sdkconfig.h"
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "emodot.h"
-#include "paw_steps.h"
 // VIEWESMART ESP32S3-EMO-Dot / emo-dot-1.8/config.h. Standard EchoEar
 // audio pins would drive this board's display, touch and SD card lines.
 #define BSP_I2S_MCLK GPIO_NUM_11
@@ -387,11 +387,9 @@ static bool request_short_audio(unsigned command)
     chime_over_prompt = command == CHIME && prompt_block != NULL;
 #endif
     bool busy = short_audio_busy;
-#ifdef CONFIG_DAYLIGHT_EMODOT
     // A continuous strum can own the speaker for several seconds. Let an
     // expiring timer interrupt an effect at the next audio block.
     if (command == CHIME && short_block) busy = false;
-#endif
     bool accepted = shutdown_state == OPEN && (state == MEMO_IDLE || chime_over_prompt) &&
                     !delete_target && !busy && !memo_alarm_busy(&daily_alarm);
     if (accepted) {
@@ -451,14 +449,12 @@ static bool alarm_stopped_recording(void)
 }
 
 static int short_request;
-#ifdef CONFIG_DAYLIGHT_EMODOT
 static size_t (*after_paw)(int16_t *,size_t,bool,int);
 static int after_request;
 bool memos_paw_step(int request)
 {
     return memos_short_sound(paw_block,request);
 }
-#endif
 static atomic_uint short_played;
 unsigned memos_short_sounds(void) { return atomic_load(&short_played); }
 bool memos_short_sound(size_t (*block)(int16_t *, size_t, bool, int), int request)
@@ -466,7 +462,6 @@ bool memos_short_sound(size_t (*block)(int16_t *, size_t, bool, int), int reques
     if (!worker || !block) return false;
     portENTER_CRITICAL(&guard);
     bool ready = shutdown_state == OPEN && state == MEMO_IDLE && !delete_target && !memo_alarm_busy(&daily_alarm);
-#ifdef CONFIG_DAYLIGHT_EMODOT
     // Keep at most one reply while the last samples of a step drain.
     // Footsteps themselves never queue, and alarms always take priority.
     if(ready && short_audio_busy && short_block==paw_block && block!=paw_block && !after_paw) {
@@ -475,7 +470,6 @@ bool memos_short_sound(size_t (*block)(int16_t *, size_t, bool, int), int reques
         portEXIT_CRITICAL(&guard);
         return true;
     }
-#endif
     bool accepted = ready && !short_audio_busy;
     if (accepted) {
         short_audio_busy = true;
@@ -939,9 +933,7 @@ static bool chime_permitted(void)
 {
     portENTER_CRITICAL(&guard);
     bool permitted = !memo_alarm_busy(&daily_alarm);
-#ifdef CONFIG_DAYLIGHT_EMODOT
     if (pending_commands & CHIME) permitted = false;
-#endif
     portEXIT_CRITICAL(&guard);
     return permitted;
 }
@@ -1832,8 +1824,6 @@ static void audio_task(void *arg)
             else if (!played_alarm && (commands & CHIME)) completion_chime();
             else if (!played_alarm && short_sound()) atomic_fetch_add(&short_played, 1);
             portENTER_CRITICAL(&guard);
-            short_audio_busy = false;
-#ifdef CONFIG_DAYLIGHT_EMODOT
             short_audio_busy=(pending_commands & CHIME)!=0;
             bool follow=after_paw && !short_audio_busy && !played_alarm && shutdown_state==OPEN && !memo_alarm_busy(&daily_alarm);
             short_block=NULL;
@@ -1844,11 +1834,8 @@ static void audio_task(void *arg)
                 pending_commands|=SHORT;
             }
             after_paw=NULL;
-#endif
             portEXIT_CRITICAL(&guard);
-#ifdef CONFIG_DAYLIGHT_EMODOT
             if(follow)xTaskNotify(worker,SHORT,eSetBits);
-#endif
         }
         if (commands & FLUSH) {
             // All writable streams belong to this worker. Normal completion

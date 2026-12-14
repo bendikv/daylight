@@ -42,18 +42,19 @@ target_include_directories(daylight-sim PRIVATE ../main)
 target_link_libraries(daylight-sim PRIVATE lvgl::lvgl SDL2::SDL2 PNG::PNG PkgConfig::WEBP)
 
 option(DAYLIGHT_EMODOT "Exercise EMO-Dot controls and render round previews" OFF)
+target_sources(daylight-sim PRIVATE
+        ../main/fidget_strings.c ../main/fidget_planet.c
+        ../main/fidget_zip.c ../main/fidget_ball.c
+        ../main/fidget_wrap.c ../main/fidget_maze.c
+        ../main/fidget_sound.c ../main/fidget_motion.c
+        ../main/arcade.c ../main/arcade_draw.c
+        ../main/visit_scene.c ../main/visit_link.c ../main/visits.c
+        ../main/versus.c ../main/versus_net.c ../main/cat_look.c
+        ../main/arcade_bubbles.c ../main/arcade_face.c
+        ../main/arcade_bounce.c ../main/arcade_magnet.c
+        ../main/arcade_cats.c ../main/arcade_logic.c ../main/arcade_smart.c)
 if(DAYLIGHT_EMODOT)
-    target_sources(daylight-sim PRIVATE ../boards/emodot/round.c
-        ../boards/emodot/fidget_strings.c ../boards/emodot/fidget_planet.c
-        ../boards/emodot/fidget_zip.c ../boards/emodot/fidget_ball.c
-        ../boards/emodot/fidget_wrap.c ../boards/emodot/fidget_maze.c
-        ../boards/emodot/fidget_sound.c ../boards/emodot/fidget_motion.c
-        ../boards/emodot/arcade.c ../boards/emodot/arcade_draw.c
-        ../boards/emodot/visit_scene.c ../boards/emodot/visit_link.c ../boards/emodot/visits.c
-        ../boards/emodot/versus.c ../boards/emodot/versus_net.c ../main/cat_look.c
-        ../boards/emodot/arcade_bubbles.c ../boards/emodot/arcade_face.c
-        ../boards/emodot/arcade_bounce.c ../boards/emodot/arcade_magnet.c
-        ../boards/emodot/arcade_cats.c ../boards/emodot/arcade_logic.c ../boards/emodot/arcade_smart.c)
     target_include_directories(daylight-sim PRIVATE ../boards/emodot)
+    target_sources(daylight-sim PRIVATE ../boards/emodot/round.c)
     target_compile_definitions(daylight-sim PRIVATE CONFIG_DAYLIGHT_EMODOT=1)
 endif()

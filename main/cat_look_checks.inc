@@ -17,7 +17,7 @@
         tap(209,105);
         tap(285,66);
         save_png(directory / "cat-outfits.png");
-        save_round_preview(directory / "round-cat-outfits.png");
+        save_panel(directory / "cat-outfits.png");
         done();
         tap(52,156);
         tap(215,158);
@@ -43,7 +43,7 @@
         choose(1,2,90);  // bow tie
         choose(2,2,210); // royal
         save_png(directory / "cat-studio.png");
-        save_round_preview(directory / "round-cat-studio.png");
+        save_panel(directory / "cat-studio.png");
         done();
         cat_look_t stored{};
         expect(settings_read("dl_cat","look_v1",&stored,sizeof(stored)) && stored.fur==6 &&
@@ -72,7 +72,7 @@
         gear();
         tap(70,216);
         save_png(directory / "cat-no-gear.png");
-        save_round_preview(directory / "round-cat-no-gear.png");
+        save_panel(directory / "cat-no-gear.png");
         tap(38,18);
         expect_saved(stored,"Cancel after Clear gear keeps both accessories");
         gear();

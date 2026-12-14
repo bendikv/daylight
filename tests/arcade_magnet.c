@@ -2,7 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "arcade_draw_stub.h"
-#include "../boards/emodot/arcade_magnet.c"
+#include "../main/arcade_magnet.c"
 
 static magnet_t *state(game_t *g) { return (magnet_t *)g->state.data; }
 

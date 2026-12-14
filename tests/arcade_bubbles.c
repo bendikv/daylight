@@ -2,7 +2,7 @@
 // touches crossing over multiple bubbles between samples.
 #include <assert.h>
 #include <stdio.h>
-#include "../boards/emodot/arcade_game.h"
+#include "../main/arcade_game.h"
 
 static int face[360][360], sounds;
 void g_chime(int tone) { assert(tone>=0 && tone<=7); ++sounds; }
@@ -26,7 +26,7 @@ void g_disc(int x,int y,int r,int c)
         for (int j=-r;j<=r;++j)
             if (i*i+j*j<=r*r) g_rect(x+i,y+j,1,1,c);
 }
-#include "../boards/emodot/arcade_bubbles.c"
+#include "../main/arcade_bubbles.c"
 
 static void advance(game_t *g,int amount)
 {

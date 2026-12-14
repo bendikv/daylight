@@ -9,7 +9,7 @@ static void capture_chime(int tone)
     tones[tone_count++] = tone;
 }
 #define g_chime capture_chime
-#include "../boards/emodot/arcade_smart.c"
+#include "../main/arcade_smart.c"
 #undef g_chime
 
 static void tick(game_t *g, const game_def_t *d, int dt)

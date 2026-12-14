@@ -25,7 +25,9 @@ def prepare(stage, wamr):
         shutil.copy2(BOARD / name, stage)
     defaults = (ROOT / "sdkconfig.defaults").read_text().splitlines()
     skip = ("CONFIG_SPIRAM_MODE_", "CONFIG_SPIRAM_SPEED_", "CONFIG_SPIRAM_IGNORE_NOTFOUND",
-            "CONFIG_BSP_", "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE")
+            "CONFIG_BSP_", "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE",
+            "CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT", "CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT",
+            "CONFIG_LOG_DEFAULT_LEVEL_ERROR", "CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT", "CONFIG_MBEDTLS_TLS_CLIENT_ONLY")
     defaults = [s for s in defaults if not s.startswith(skip)]
     defaults += ["CONFIG_PARTITION_TABLE_CUSTOM=y", 'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"',
                  "CONFIG_SPIRAM_MODE_OCT=y", "CONFIG_SPIRAM_SPEED_80M=y",

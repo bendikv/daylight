@@ -1,5 +1,5 @@
 #include "cat.h"
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 #include "cat_look.h"
 #include "visits.h"
 #ifdef ESP_PLATFORM
@@ -47,19 +47,19 @@ static const char *const need_names[NEEDS] = {"food", "play", "company"};
 
 typedef enum {
     A_IDLE, A_SWISH, A_WASH, A_TUMMY, A_EAT, A_POOP, A_CLAWS, A_PEEK, A_SNEEZE, A_RUB, A_SLEEP, A_YARN, A_DOWN,
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     A_BUTTERFLY, A_STAR, A_KNEAD, A_BOX, A_LEAF, A_BRUSH,
 #endif
     A_SKY, A_ASK, A_PETTED, A_ANNOYED, A_WOKEN, A_HOME, A_SULK, A_STRETCH, ACTS
 } act_t;
 static const char *const act_names[ACTS] = {"idle", "swish", "wash", "tummy", "eat", "poop", "claws", "peek", "sneeze", "rub", "sleep",
                                             "yarn", "down",
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
                                             "butterfly", "star", "knead", "box", "leaf", "brush",
 #endif
                                             "sky", "ask", "petted", "annoyed", "woken", "home", "sulk", "stretch"};
 
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 typedef enum { PET_TAP, PET_POUNCE, PET_ROLL, PET_WAVE, PET_STRETCH, PET_STROKE, PET_CHIN } pet_t;
 static const char *const pet_names[] = {"petted", "pounce", "roll", "wave", "stretch", "stroke", "chin"};
 #endif
@@ -81,7 +81,7 @@ static struct cat_state {
     /* the owner's choices */
     bool loaded, on, needs_on;
     uint8_t sounds, coat;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     cat_look_t look;
 #endif
     char name[CAT_NAME_MOST + 1];
@@ -110,7 +110,7 @@ static struct cat_state {
     float to, v, x0, x1, turn;
     uint32_t ticks, taps[4], seed;
     uint8_t tap_count;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     pet_t pet;
     uint8_t next_game;
     bool replied;
@@ -196,7 +196,7 @@ static void load(void)
     int32_t sounds = settings_int("dl_cat", "sounds_v1", CAT_QUIET), coat = settings_int("dl_cat", "coat_v1", CAT_WHITE);
     cat.sounds = (uint8_t)(sounds < 0 || sounds > CAT_NORMAL ? CAT_QUIET : sounds);
     cat.coat = (uint8_t)(coat < 0 || coat >= CAT_COATS ? CAT_WHITE : coat);
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if (!settings_read("dl_cat", "look_v1", &cat.look, sizeof(cat.look)) || !cat_look_valid(&cat.look))
         cat.look = (cat_look_t){.fur = cat.coat, .ink = 5};
     cat.coat = cat.look.fur < CAT_COATS ? cat.look.fur : CAT_WHITE;
@@ -224,7 +224,7 @@ static void speak(cat_says_t sound, bool reply)
 {
     if (cat.sounds == CAT_QUIET_OFF || cat.world.audio || cat.rest) return;
     if (!reply && (cat.world.focus || night())) return;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if (cat.world.alarm) return;
     /* Give the tap one clear reply, even when the next animation frame
        would otherwise make a sound. Quick taps still change the pose. */
@@ -240,7 +240,7 @@ static void speak(cat_says_t sound, bool reply)
     if (!cat.testing && cat.voice) cat.voice(sound, (cat_volume_t)cat.sounds);
 }
 static void say(cat_says_t sound) { speak(sound, false); }
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 static uint32_t paw_time, paw_count;
 static void paw_step(void)
 {
@@ -498,7 +498,7 @@ static bool act_rub(void)
 static bool act_sleep(void)
 {
     BEGIN;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     WALK(HOME_X, U(6));
 #else
     WALK(HOME_X, U(2)); /* in its place, clear of the time */
@@ -743,7 +743,7 @@ static bool act_ask(void)
     if (cat.wants >= 0) unanswered();
     END;
 }
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 /* Each interaction gets its first pose immediately, then one frame every
    125 ms. The feet land in the same spot so another tap can interrupt it. */
 static bool act_petted(void)
@@ -839,7 +839,7 @@ static bool act_sulk(void)
 static bool act_woken(void)
 {
     BEGIN;
-#ifndef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE < 4
     say(CAT_SAYS_TRILL);
 #endif
     HOLD(CAT_SIT_WIDE, 6);
@@ -854,7 +854,7 @@ static bool act_stretch(void)
     HOLD(CAT_BOW, 8);
     END;
 }
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 /* The plaything is drawn in front of the cat, so it can hide behind a
    carton or press each paw into a cushion. Like yarn, it goes away on
    interruption. All five games are silent. */
@@ -1015,7 +1015,7 @@ static bool act_leaf(void)
 #endif
 static bool (*const acts[ACTS])(void) = {act_idle, act_swish, act_wash, act_tummy, act_eat, act_poop, act_claws, act_peek, act_sneeze, act_rub,
                                          act_sleep, act_yarn, act_down,
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
                                          act_butterfly, act_star, act_knead, act_box, act_leaf, act_brush,
 #endif
                                          act_sky, act_ask, act_petted, act_annoyed, act_woken, act_home, act_sulk,
@@ -1081,7 +1081,7 @@ static void choose(void)
     }
     static const uint8_t often[] = {A_SWISH, A_SWISH, A_SWISH, A_SWISH, A_SWISH, A_WASH, A_WASH, A_WASH, A_TUMMY, A_TUMMY, A_TUMMY,
                                     A_SNEEZE, A_RUB, A_RUB, A_CLAWS, A_CLAWS, A_PEEK, A_SLEEP, A_SLEEP, A_DOWN,
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
                                     A_BUTTERFLY, A_STAR, A_KNEAD, A_BOX, A_LEAF,
 #endif
     };
@@ -1127,14 +1127,14 @@ static bool on_cat(int x, int y)
     /* The frame it is drawn in, and no wider on the clock card, where the time beside it stays the clock's.
        On open ground a finger is wider than the cat, and what is near it counts. */
     int tall = cat.act == A_ASK && cat.mark >= 0 ? U(48) : CAT_ART_H * CELL; /* the "!" over its head is the cat too */
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     x -= cat.dx * cat.dir;
     y -= cat.dy;
 #endif
     return !cat.hidden && fabsf(x - cat.x) <= CAT_ART_W * CELL / 2 + place.around && y <= cat.y + 4 + place.around &&
            y >= cat.y - tall - place.around;
 }
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 static bool finish_activity(void)
 {
     return cat.act == A_EAT || cat.act == A_YARN || cat.act == A_SNEEZE || cat.act == A_SKY ||
@@ -1176,7 +1176,7 @@ static bool touched(int x, int y)
         return true;
     }
     if (!on_cat(x, y)) return false;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if (cat.asleep) {
         start(A_WOKEN);
         speak(cat.world.focus ? CAT_SAYS_MEOW : CAT_SAYS_TRILL, true);
@@ -1252,7 +1252,7 @@ static lv_area_t cat_box(void)
 {
     return box_of(cat.x + cat.dx * cat.dir, (float)(cat.y + cat.dy), CAT_ART_W, CAT_ART_H);
 }
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 /* Small foreground sprites use the same pixel grid as the cat.
    The paws follow its chosen coat. */
 typedef struct { uint8_t w, h; const char *rows; } toy_art_t;
@@ -1361,7 +1361,7 @@ static void draw_toy(lv_layer_t *layer, const lv_area_t *page, const thing_t *t)
 #endif
 static lv_area_t thing_box(const thing_t *thing)
 {
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if (thing->kind == T_TOY) return box_of(thing->x, thing->y, toys[thing->prop].w, toys[thing->prop].h);
 #endif
     if (thing->kind == T_SCRATCH) return (lv_area_t){(int)thing->x, (int)thing->y, (int)thing->x + 3 * CELL - 1, (int)thing->y + 4 * CELL - 1};
@@ -1373,7 +1373,7 @@ static lv_area_t thing_box(const thing_t *thing)
     }
     return box;
 }
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 static void draw_pet(lv_layer_t *layer, const lv_area_t *page)
 {
     lv_area_t at = cat_box();
@@ -1397,7 +1397,7 @@ static void draw(lv_event_t *event)
     lv_layer_t *layer = lv_event_get_layer(event);
     lv_area_t page;
     lv_obj_get_coords(lv_event_get_target(event), &page);
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if(!cat.testing && visits_active()) {
         visit_care_t care=visits_care_state();
         visit_scene_draw(layer,&page,FLOOR,visits_away(),visits_peer(),visits_elapsed(),visits_cheer_age(),&care);
@@ -1428,7 +1428,7 @@ static void draw(lv_event_t *event)
         }
         draw_cells(layer, &page, art->cells, art->w, art->h, box_of(thing->x, thing->y, art->w, art->h), false);
     }
-#ifndef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE < 4
     if (!cat.hidden) draw_cells(layer, &page, cat_poses[cat.pose], CAT_ART_W, CAT_ART_H, cat_box(), cat.dir < 0);
 #else
     if (!cat.hidden) draw_pet(layer, &page);
@@ -1467,7 +1467,7 @@ static bool showing(void)
 {
     return cat.stage && !cat.rest && !lock_locked() && lv_obj_is_visible(cat.stage);
 }
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 static lv_obj_t *visit_progress, *answer_bar;
 static enum { PLAIN, SEARCH, ASK, WAIT, CARE } visit_panel;
 static bool on_home;
@@ -1615,7 +1615,7 @@ static void beat(lv_timer_t *timer)
 {
     (void)timer;
     if (cat.testing) return;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if(!showing()) { end_visit(); return; }
     if(visit_frame())return;
     float last_x=cat.x;
@@ -1624,7 +1624,7 @@ static void beat(lv_timer_t *timer)
     if(!showing())return;
 #endif
     tick();
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if(cat.y==FLOOR && cat.x!=last_x && last_pose!=cat.pose &&
        (cat.pose==CAT_WALK_A || cat.pose==CAT_WALK_B))paw_step();
 #endif
@@ -1636,7 +1636,7 @@ static void hit_test(lv_event_t *event)
     lv_area_t page;
     lv_obj_get_coords(cat.stage, &page);
     int x = info->point->x - page.x1, y = info->point->y - page.y1;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if(visits_active()) { info->res=!cat.rest && visit_hit(x,y); return; }
 #endif
     info->res = !cat.rest && (on_pile(x, y) || on_cat(x, y));
@@ -1649,7 +1649,7 @@ static void tapped(lv_event_t *event)
     lv_area_t page;
     lv_indev_get_point(pointer, &at);
     lv_obj_get_coords(cat.stage, &page);
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if(visits_active()) {
         if(visit_hit(at.x-page.x1,at.y-page.y1))visit_tap(at.x-page.x1);
         return;
@@ -1657,14 +1657,14 @@ static void tapped(lv_event_t *event)
 #endif
     if (touched(at.x - page.x1, at.y - page.y1)) show();
 }
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 static bool can_pet(void)
 {
     return !visits_active() && cat.on && showing() && !cat.hidden && cat.wants < 0 && !cat.world.alarm;
 }
 bool cat_sky_target(int screen_x, int screen_y)
 {
-    // The round scenic page is at the origin when the launcher is at rest.
+    // The scenic page is at the origin when the launcher is at rest.
     if (!cat.on || !cat.sky_r || !showing() || visits_active() ||
         visits_finding() || visits_asking() || visits_waiting()) return false;
     int dx = screen_x - cat.sky_x, dy = screen_y - cat.sky_y;
@@ -1692,7 +1692,7 @@ void cat_pet_gesture(bool rub)
 bool cat_held(int x, int y)
 {
     if (!cat.on || !cat.stage || cat.rest) return false;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if (cat_pet_target(x, y)) {
         cat_pet_gesture(true);
         return true;
@@ -1702,7 +1702,7 @@ bool cat_held(int x, int y)
     lv_obj_get_coords(cat.stage, &page);
     x -= page.x1;
     y -= page.y1;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if(visits_active()) {
         if(!visit_hit(x,y))return false;
         visit_tap(x);
@@ -1717,7 +1717,7 @@ static void gone(lv_event_t *event)
 {
     if (lv_event_get_target(event) != cat.stage) return;
     cat.stage=NULL;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     visit_progress=NULL; // child of the deleted stage
     end_visit();
 #endif
@@ -1756,7 +1756,7 @@ void cat_sky(int x, int y, int radius, bool (*lit)(int x, int y))
 static void attach(lv_obj_t *page)
 {
     if (cat.stage) { /* the page it was on is going */
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
         end_visit();
 #endif
         lv_obj_t *old = cat.stage;
@@ -1796,7 +1796,7 @@ static void settle(void)
     cat.line = 0;
     cat.pose = CAT_SIT_A;
 }
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 void cat_arcade_reward(void)
 {
     if (!cat.on || !cat.needs_on) return;
@@ -1868,7 +1868,7 @@ void cat_rest(int level)
     bool was_lit = !cat.rest;
     cat.rest = level;
     if (!cat.on) return;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if(level && was_lit && !cat.testing) {
         end_visit();
         ui_invite_dock(false);
@@ -1970,7 +1970,7 @@ cat_coat_t cat_coat(void)
 void cat_set_coat(cat_coat_t coat)
 {
     load();
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     cat_look_t look = cat.look;
     look.fur = (uint8_t)(coat % CAT_COATS);
     cat_look_commit(&look);
@@ -1980,7 +1980,7 @@ void cat_set_coat(cat_coat_t coat)
     show();
 #endif
 }
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 cat_look_t cat_look_current(void)
 {
     load();
@@ -2024,7 +2024,7 @@ void cat_set_name(const char *name)
 /* ---- the console ---- */
 bool cat_to_the_sky(void)
 {
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if(visits_active())return false;
 #endif
     load();
@@ -2070,7 +2070,7 @@ void cat_report(char *out, size_t capacity)
     load();
     const char *doing = cat.dozing ? "doze" : act_names[cat.act];
     const char *coat=coats[cat.coat];
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if (cat.act == A_PETTED) doing = pet_names[cat.pet];
     if (cat.look.fur>=CAT_COATS) coat="custom";
 #endif
@@ -2078,7 +2078,7 @@ void cat_report(char *out, size_t capacity)
              cat.on, showing(), doing, (int)lroundf(cat.x), cat.y, (int)lroundf(cat.need[NEED_FOOD] * 100),
              (int)lroundf(cat.need[NEED_PLAY] * 100), (int)lroundf(cat.need[NEED_COMPANY] * 100), cat.wants >= 0 ? need_names[cat.wants] : "-",
              cat.pile >= 0, cat.needs_on, volumes[cat.sounds], coat, cat.rest);
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if (capacity) {
         size_t n=strlen(out);
         const cat_look_t *p=&cat.look;
@@ -2126,7 +2126,7 @@ static void test_world(int hour, uint32_t uptime_s)
     world.uptime_s = uptime_s;
     cat_world(&world);
 }
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 static bool test_playthings(void)
 {
     for (unsigned i = 0; i < sizeof(toys)/sizeof(*toys); ++i)
@@ -2223,7 +2223,7 @@ static bool rules(void)
     for (int act = A_SWISH; act <= A_SKY; ++act) {
         cat.queued = -1;
         start((act_t)act);
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
         if (act == A_EAT) {
             tick();
             pet(PET_STROKE);
@@ -2259,11 +2259,11 @@ static bool rules(void)
     if (touched(60, 40) || touched(HOME_X + CAT_ART_W * CELL / 2 + 6, FLOOR - 10) || touched(HOME_X, FLOOR - CAT_ART_H * CELL - 6)) return fail("A touch beside the cat was taken");
     /* A tap pets it. A sleeping cat wakes up. */
     cat.need[NEED_COMPANY] = 0.5f;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     unsigned replies = cat.said_count;
 #endif
     if (!touched(HOME_X, FLOOR - 12) || cat.act != A_PETTED || !run_out("petting") || cat.need[NEED_COMPANY] != 1) return fail("Petting");
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if (cat.said != CAT_SAYS_PURR || cat.said_count != replies + 1) return fail("Expected one purr");
     start(A_IDLE);
     for (int n = PET_POUNCE; n <= PET_STROKE; ++n) {
@@ -2286,11 +2286,11 @@ static bool rules(void)
     cat.x = HOME_X;
     start(A_SLEEP);
     for (int n = 0; n < 40; ++n) tick();
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     replies = cat.said_count;
 #endif
     if (!cat.asleep || !touched(HOME_X, FLOOR - 8) || cat.act != A_WOKEN || !run_out("waking")) return fail("Waking");
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if (cat.said != CAT_SAYS_TRILL || cat.said_count != replies + 1) return fail("Expected one waking trill");
 #endif
     /* Needs run down with the hours; a low one makes it ask, once, with a meow. */
@@ -2421,7 +2421,7 @@ static bool on_the_card_test(char *message, size_t capacity)
     cat.rest = 0;
     cat.seed = 20261207;
     cat.said_count = 0;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     cat.replied = false;
 #endif
     cat.overflow = false;
@@ -2430,7 +2430,7 @@ static bool on_the_card_test(char *message, size_t capacity)
     at_home();
     test_world(12, 1000);
     bool ok = rules();
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if (ok) ok = test_playthings();
     if (ok) ok = test_replies();
     if (ok && !cat_look_selftest()) ok=fail("Cat studio artwork or preset invalid");
@@ -2467,7 +2467,7 @@ bool cat_devicecheck(char *message, size_t capacity)
     cat.x = HOME_X;
     cat.tap_count = 0;
     memset(&cat.world, 0, sizeof(cat.world));
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     cat.world.focus = true;
     cat.sounds = CAT_QUIET; /* Count the simulated reply even if the owner muted the cat. */
     cat.replied = false;
@@ -2479,7 +2479,7 @@ bool cat_devicecheck(char *message, size_t capacity)
     lv_point_t on = {page.x1 + HOME_X - 6, page.y1 + FLOOR - 14}, beside = {page.x1 + 80, page.y1 + 40};
     bool hit = lv_indev_search_obj(lv_screen_active(), &on) == cat.stage, miss = lv_indev_search_obj(lv_screen_active(), &beside) != cat.stage;
     bool petted = pointer && ui_check_pointer_idle(pointer) && ui_check_pointer_stroke(pointer, on, on) && cat.act == A_PETTED;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     petted = petted && cat.said_count == 1 && cat.said == CAT_SAYS_MEOW;
 #endif
     /* The busiest activity, drawn frame by frame. */

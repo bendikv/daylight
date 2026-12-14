@@ -29,12 +29,12 @@
 #include "home_scene.h"
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "round.h"
+#endif
 #include "cat_dock_icons.h"
 #include "arcade.h"
 #include "cat_look.h"
 #include "visits.h"
 #define V(en,ru) (lang()==LANG_RUSSIAN?(ru):(en))
-#endif
 #include "programs.h"
 #include "voice_shortcut_app.h"
 #endif
@@ -51,7 +51,7 @@ static const lv_font_t *const title_font = &day_pixel_title;
 static const lv_font_t *const value_font = &day_pixel_clock;
 
 typedef enum { HOME, FOCUS, NOTES, CLOCK, ALARM, SETTINGS, LIBRARY, PROGRAM
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     , ARCADE
 #endif
 } page_t;
@@ -68,7 +68,7 @@ enum {
     NAV_RECENT, NAV_RECENT_FIRST, NAV_RECENT_LAST = NAV_RECENT_FIRST + 3, NAV_DIGIT_0, NAV_CLOCK_SYNC = NAV_DIGIT_0 + 10, NAV_BRIGHT_LEVELS, NAV_BRIGHT_CANCEL, NAV_BRIGHT_20,
     NAV_BRIGHT_100 = NAV_BRIGHT_20 + 4, NAV_RADIO, NAV_PIN, NAV_LOCK,
     NAV_LANGUAGE, NAV_CAT, NAV_CAT_ON, NAV_CAT_NEEDS, NAV_CAT_SOUNDS, NAV_CAT_COAT, NAV_CAT_NAME,
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     NAV_VISITS, NAV_VISIT_NOW, NAV_INVITE, NAV_VISIT_SWITCH, NAV_UNLINK, NAV_UNLINK_YES,
 #endif
     NAV_UPDATE, NAV_UPDATE_CHECK, NAV_UPDATE_INSTALL, NAV_UPDATE_CANCEL, NAV_UPDATE_LATER, NAV_UPDATE_NOW,
@@ -97,7 +97,7 @@ static struct {
     uint8_t recent[4];
 
     unsigned active_id, mounted_id;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     int game;
     bool visits, unlink, invite_visible;
     lv_obj_t *care_tile[6], *care_icon[6], *care_label[6];
@@ -333,7 +333,7 @@ static void activate(int id)
             return;
         case NAV_PIN: ask_pin(); return;
         case NAV_CAT:
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
             ui.visits=ui.unlink=false;
 #endif
             ui.cat_page=true;
@@ -386,7 +386,7 @@ static void activate(int id)
         case NAV_CAT_ON: cat_set_enabled(!cat_enabled()); break;
         case NAV_CAT_NEEDS: cat_set_needs_attention(!cat_needs_attention()); break;
         case NAV_CAT_SOUNDS: cat_set_volume((cat_volume_t)((cat_volume() + 1) % (CAT_NORMAL + 1))); break;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
         case NAV_VISITS:
             if(!cat_enabled()) { toast_show(TOAST_WARN,V("Turn the cat on first","Сначала включи кота")); return; }
             ui.visits=true;
@@ -461,7 +461,7 @@ static void activate(int id)
 #if DAYLIGHT_STAGE >= 4
             if(ui.page == HOME && home_launcher_back()) return;
 #endif
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
             if(cat_look_back()) return;
             if(ui.page==SETTINGS && ui.cat_page && ui.visits) {
                 if(ui.unlink) ui.unlink=false;
@@ -890,22 +890,17 @@ static void horizon_home(lv_obj_t *page)
     ui.tag = label(page, 16, 66, "", body_font, KIT_PAPER);
     ui.caption = label(page, 16, 90, "", small_font, KIT_PAPER);
     static const char *const dock_names[] = {N_("Focus"), N_("Notes"), N_("Tasks"), N_("Alarm"), N_("Files")};
-#ifdef CONFIG_DAYLIGHT_EMODOT
     const char *const care[] = {tr("Feed"), tr_at("cat", "Play"), tr("Pet"), tr("Brush"), tr("Nap")};
     _Static_assert(sizeof(care)/sizeof(*care) == CAT_ACTIONS, "One label per cat action");
     bool pet_dock = cat_enabled();
     ui.invite_visible=false;
     ui.care_tile[5]=NULL;
     int count = pet_dock ? 6 : 5;
-#else
-    int count = 5;
-#endif
     int pitch = 60;
     for(int n = 0; n < count; ++n) {
         lv_obj_t *tile = box(page, 12 + n * pitch, HOME_SCENE_TALL, pitch-4, 44, KIT_PANEL, 0);
         const char *caption;
         int nav=NAV_DOCK_FIRST+n;
-#ifdef CONFIG_DAYLIGHT_EMODOT
         if (pet_dock) {
             ui.care_tile[n]=tile;
             ui.care_icon[n]=cat_dock_icon(tile, n, pitch-4);
@@ -914,20 +909,16 @@ static void horizon_home(lv_obj_t *page)
                 caption=V("Invite","Позвать");
                 nav=NAV_INVITE;
             } else caption=care[n];
-        } else
-#endif
-        {
+        } else {
             app_icon_create(tile, dock_apps[n], 12, 1, 2);
             caption=tr(dock_names[n]);
         }
         clickable(tile,nav);
         lv_obj_t *name = kit_fitted(tile, 1, 32, count==6?44:54, caption, small_font, KIT_PAPER);
-#ifdef CONFIG_DAYLIGHT_EMODOT
         if(pet_dock) {
             ui.care_label[n]=name;
             lv_obj_set_width(name,54);
         }
-#endif
         lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
     }
     horizon_values();
@@ -975,12 +966,10 @@ static void horizon_values(void)
 }
 static void open_docked(int place)
 {
-#ifdef CONFIG_DAYLIGHT_EMODOT
     if (cat_enabled()) {
         cat_care((cat_action_t)place);
         return;
     }
-#endif
     resume_or_open(dock_apps[place]);
 }
 #ifdef CONFIG_DAYLIGHT_EMODOT
@@ -1038,7 +1027,6 @@ void ui_pin_sd_app(const char *id, const char *title, const char *hash)
 
 static void open_home_tile(uint8_t id)
 {
-#ifdef CONFIG_DAYLIGHT_EMODOT
     if (id>=ARCADE_FIRST && id<FIDGET_END) {
         ui.game=id-ARCADE_FIRST;
         ui.from_finder=false;
@@ -1047,7 +1035,6 @@ static void open_home_tile(uint8_t id)
         paint_page();
         return;
     }
-#endif
     if (id==0) ui_system_controls();
     else if (id==1) activate(NAV_HOME);
     else resume_or_open(id);
@@ -1383,7 +1370,7 @@ static void cat_named(const char *text, void *context)
 static void ask_cat_name(void)
 {
     keyboard_open(ui.screen, &(keyboard_t){.title = tr("The cat's name"), .value = cat_name(),
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
                   .hint = V("Shown in Versus. Blank hides it.","Имя видно в игре. Можно стереть."),
 #else
                   .hint = tr("Shown when it asks for you"),
@@ -1400,7 +1387,7 @@ static void cat_row(int n, const char *name, const char *value, int nav, bool li
     lv_obj_set_style_text_align(shown, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(shown, LV_ALIGN_RIGHT_MID, -12, 0);
 }
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 lv_obj_t *ui_classic_care(lv_obj_t *stage)
 {
     lv_obj_t *bar=kit_box(stage,0,87,320,85,KIT_INK);
@@ -1481,11 +1468,11 @@ static void visit_settings(void)
 static void cat_settings(void)
 {
     static const char *const volumes[] = {N_("Off"), N_("Quiet"), N_("Normal")};
-#ifndef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE < 4
     static const char *const coats[] = {N_("White"), N_("Ginger"), N_("Blue")};
 #endif
     bool on = cat_enabled();
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     if(ui.visits) { visit_settings(); return; }
     page_header(ui.screen,(header_t){.title=tr("Cat"),.action={
         ACTION(V("Visits","В гости"),KIT_ROYAL,KIT_PAPER,NAV_VISITS)}});
@@ -1495,7 +1482,7 @@ static void cat_settings(void)
     cat_row(0, tr("Cat"), on ? tr("On") : tr("Off"), NAV_CAT_ON, true);
     cat_row(1, tr("Needs attention"), cat_needs_attention() ? tr("On") : tr("Off"), NAV_CAT_NEEDS, on);
     cat_row(2, tr("Sounds"), tr(volumes[cat_volume()]), NAV_CAT_SOUNDS, on);
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     cat_row(3, lang()==LANG_RUSSIAN ? "Внешность" : "Appearance", cat_look_label(), NAV_CAT_COAT, true);
 #else
     cat_row(3, tr("Coat"), tr(coats[cat_coat()]), NAV_CAT_COAT, on);
@@ -1608,7 +1595,7 @@ static void offer_update(void)
     if(ui.alarm_overlay || ui.view.alarm_ringing || ui.power_overlay || ui.discard_overlay || ui.delete_overlay) return;
     if(keyboard_is_open() || lock_locked()) return;
 #if DAYLIGHT_STAGE >= 4
-    if(home_launcher_editing()) return;
+    if(home_launcher_editing() || visits_active() || visits_finding() || visits_asking() || visits_waiting()) return;
 #endif
     nu_view_t v;
     netupdate_view(&v);
@@ -1797,10 +1784,8 @@ static void controls_values(void)
 
 static void open_controls(void)
 {
-#ifdef CONFIG_DAYLIGHT_EMODOT
-    arcade_pause();
-#endif
 #if DAYLIGHT_STAGE >= 4
+    arcade_pause();
     voice_shortcut_interrupt();
 #endif
     ui_cancel_touch();
@@ -1920,10 +1905,8 @@ static void draw_drawer(void)
 
 static void open_drawer(void)
 {
-#ifdef CONFIG_DAYLIGHT_EMODOT
-    arcade_pause();
-#endif
 #if DAYLIGHT_STAGE >= 4
+    arcade_pause();
     voice_shortcut_interrupt();
 #endif
     ui_cancel_touch();
@@ -1972,7 +1955,7 @@ unsigned ui_kept_app(void) { return ui.kept.content ? ui.kept.id : 0; }
 unsigned ui_showing_app(void) { return current_program(); }
 void ui_release_kept(void) { drop_kept(); }
 
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 static void leave_game(void) { activate(NAV_BACK); }
 #endif
 static void paint_page(void)
@@ -2007,7 +1990,7 @@ static void paint_page(void)
     ui.artwork_state = -1;
     ui.clock = NULL;
     switch(ui.page) {
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
         case ARCADE: arcade_open(ui.screen, ui.game, leave_game); break;
 #endif
         case HOME: home_page(); break;
@@ -2287,7 +2270,7 @@ static void render_values(void)
             text_if_changed(ui.desk_value, v->desk_standby ? tr("On") : tr("Off"));
 #endif
             break;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
         case ARCADE: break;
 #endif
         case LIBRARY: case PROGRAM: break;
@@ -2350,7 +2333,7 @@ static void confirm_power(action_t action)
 void ui_lock(void)
 {
     if(!lock_enabled() || lock_locked()) return;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     arcade_pause();
 #endif
     ui_cancel_touch();
@@ -2488,6 +2471,8 @@ static void bezel_action_taken(bezel_action_t action)
     }
 #if DAYLIGHT_STAGE >= 4
     if(action == BEZEL_VOICE) {
+        // Leave the touch surface and speaker free for the hold-to-talk overlay.
+        if(ui.page==ARCADE) arcade_pause();
         if(!ui.time_edited) voice_shortcut_bezel_begin(open_from_bezel_voice);
         return;
     }
@@ -2509,7 +2494,7 @@ static void alarm_alert(void)
         return;
     }
     if(ui.alarm_overlay) return;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     arcade_pause();
 #endif
     ui_cancel_touch();
@@ -2582,8 +2567,10 @@ static void battery_news(int percent, bool charging)
     for(unsigned i = 0; i < 2 && !charging; ++i)
         if(before > marks[i] && percent <= marks[i]) {
             char line[96];
+#if DAYLIGHT_STAGE >= 4
+            if (ui.page==ARCADE) arcade_pause();
+#endif
 #ifdef CONFIG_DAYLIGHT_EMODOT
-            if (arcade_round_frame()) arcade_pause();
             if (percent < 5) snprintf(line, sizeof(line), "%s", tr("Low battery. Connect power"));
             else
 #endif
@@ -2600,7 +2587,7 @@ static bool edge_begin(void)
 {
     if(ui.alarm_overlay || ui.view.alarm_ringing || ui.power_overlay || ui.discard_overlay || ui.delete_overlay || ui.offer_overlay) return false;
     if(keyboard_is_open() || lock_locked()) return false;
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
     // A throw, wire or gem swipe can start at the very edge of the game.
     if(ui.page == ARCADE && !ui.controls && !ui.drawer) return false;
 #endif
@@ -2683,7 +2670,7 @@ void ui_render(const view_t *view)
     cat_world(&(cat_world_t){.uptime_s = view->uptime_seconds, .clock_valid = view->clock_valid, .hour = view->hour, .minute = view->minute,
                              .focus = view->focus_state == FOCUS_RUNNING, .alarm = view->alarm_ringing,
                              .audio = view->memo_state != MEMO_IDLE
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
                                       // Leave the speaker free for the Focus completion chime.
                                       || (view->focus_state == FOCUS_RUNNING && view->focus_seconds <= 3)
 #endif
@@ -2721,7 +2708,7 @@ bool ui_check_launch(unsigned id)
     return current_program() == id;
 }
 
-#if defined(CONFIG_DAYLIGHT_EMODOT) && defined(ESP_PLATFORM)
+#if DAYLIGHT_STAGE >= 4 && defined(ESP_PLATFORM)
 // Visit diagnostics are limited to the same foreground controls available
 // on an unlocked screen. Neither pairing data nor device IDs are exported.
 bool ui_check_visit(const char *cmd,char *reply,size_t size)

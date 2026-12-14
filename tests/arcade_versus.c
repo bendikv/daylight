@@ -2,8 +2,8 @@
 // simulated keyboard input or ESP libraries are required for this test.
 #include <assert.h>
 #include <stdio.h>
-#include "../boards/emodot/versus.c"
-#include "../boards/emodot/versus_net.c"
+#include "../main/versus.c"
+#include "../main/versus_net.c"
 
 static bool send_frame(vs_link_t *from,vs_link_t *to,uint32_t now)
 {

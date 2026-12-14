@@ -211,7 +211,12 @@ static void icon(int x,int y)
 
 const game_def_t fidget_maze={
     "Ring Maze","Лабиринт",
+#ifdef CONFIG_DAYLIGHT_EMODOT
     "Tilt or hold to guide the ball\nthrough the gaps to the center.",
     "Наклоняй или веди пальцем\nшарик сквозь щели к центру.",
+#else
+    "Hold ahead of the marble.\nGuide it through each opening\nto reach the center.",
+    "Веди пальцем перед шариком.\nПройди через все проёмы\nк центру.",
+#endif
     0x74d8ff,icon,begin,event,draw
 };

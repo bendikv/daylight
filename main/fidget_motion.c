@@ -2,7 +2,7 @@
 // toys borrow the accelerometer. The touch controller shares this I2C bus.
 #include "fidget_motion.h"
 
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && defined(CONFIG_DAYLIGHT_EMODOT)
 #include "emodot.h"
 
 static i2c_master_dev_handle_t imu;
@@ -31,7 +31,7 @@ static bool write_imu(uint8_t reg,uint8_t value)
 }
 #endif
 
-#if defined(ESP_PLATFORM) || defined(FIDGET_MOTION_TEST)
+#if (defined(ESP_PLATFORM) && defined(CONFIG_DAYLIGHT_EMODOT)) || defined(FIDGET_MOTION_TEST)
 enum { WHO_AM_I=0, CTRL1=2, CTRL2=3, CTRL7=8, AX_L=0x35 };
 static uint8_t ctrl1, ctrl2, ctrl7;
 static bool active,missed;

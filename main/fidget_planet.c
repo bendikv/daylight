@@ -46,7 +46,10 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
     planet_t *p=(planet_t *)g->state.data;
     if (e==G_CANCEL || e==G_UP) { p->down=false; return; }
     if (e==G_DOWN && !p->down) {
-        if ((unsigned)x>=360 || (unsigned)y>=360 || (x-CX)*(x-CX)+(y-CX)*(y-CX)>180*180) return;
+        if ((unsigned)x>=360 || (unsigned)y>=360) return;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        if ((x-CX)*(x-CX)+(y-CX)*(y-CX)>180*180) return;
+#endif
         p->down=true;
         if (p->stumble>0 || p->jump<JUMP_MS) return;
         if (!p->running) {

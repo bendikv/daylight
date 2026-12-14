@@ -7,7 +7,7 @@
   </a>
 </h1>
 
-**Daylight 0.9.0** is standalone ESP32-S3 firmware for the **M5Stack CoreS3 SE** and the round **EMO-Dot 1.8**. A pixel cat lives on your clock. Both devices have **32 built-in apps**, from Focus Timer and Voice Notes to a web reader and an SD file manager. On EMO-Dot, swipe left once for **[10 games](#games-on-emo-dot)** and twice for **[six Anti-stress toys](#anti-stress-on-emo-dot)**. Eight games support [two nearby cats](#play-together).
+**Daylight 0.9.0** is standalone ESP32-S3 firmware for the **M5Stack CoreS3 SE** and the round **EMO-Dot 1.8**. A pixel cat lives on your clock. Both devices have **32 built-in apps**, from Focus Timer and Voice Notes to a web reader and an SD file manager. Swipe left from Home once for **[10 games](#games)** or twice for **[six Anti-stress toys](#anti-stress)**. Eight games support [two nearby cats](#play-together).
 
 [*Still Awake?*](docs/media/daylight.mp4) (MP4, 32 s, 1080p) · [App gallery](docs/media/apps.png) · [Hardware](#choose-your-device) · [Build](#build-and-update) · [Try the simulator](#try-the-simulator)
 
@@ -20,7 +20,7 @@
 ## Choose your device
 
 **CoreS3 SE · 320 × 240**<br>
-The default K128-SE build supports USB and signed Wi-Fi updates with rollback. For another CoreS3 variant, add `CONFIG_DAYLIGHT_CORES3_SE=n` to [sdkconfig.defaults](sdkconfig.defaults) before building. [Partition layout](partitions.csv)
+The default K128-SE build supports USB and signed Wi-Fi updates with rollback. The [landscape preview](https://github.com/bendikv/daylight/releases/tag/cores3-se-0.9.0-439d216b) is available over USB for existing dual-slot installations. The new controls and wireless play have been tested in the simulator only. For another CoreS3 variant, add `CONFIG_DAYLIGHT_CORES3_SE=n` to [sdkconfig.defaults](sdkconfig.defaults) before building. [Partition layout](partitions.csv)
 
 **EMO-Dot 1.8 · 360 × 360**<br>
 The USB preview targets the ST77916 display and single-touch CST816S controller. The release file requires a cat already set up with Daylight’s flash layout. Other boards sold as EchoEar can use different wiring. [Partition layout](boards/emodot/partitions.csv)
@@ -29,19 +29,34 @@ The USB preview targets the ST77916 display and single-touch CST816S controller.
 
 ## What to try first
 
-- **Pet the cat.** Hold the sun or moon to send the cat climbing. On EMO-Dot, stroke the cat, hold for a chin rub, or tap **Play**. With two EMO-Dots, [let the cats visit](#cat-visits). During Focus and from 22:00 to 07:00, the EMO-Dot cat only makes sounds when you interact with it.
+- **Pet the cat.** Hold the sun or moon to send the cat climbing. Stroke the cat, hold for a chin rub or tap **Play**. Try [Cat studio](#cat-studio) or [invite another cat](#cat-visits). During Focus and from 22:00 to 07:00, the cat only makes sounds when you interact with it.
 - **Make Home yours.** Hold an empty patch of sky and choose **Cards**. Arrange ten widgets and app shortcuts, four per page.
 - **Work offline.** Set a timer, record a voice note or teach Voice Shortcuts a phrase with three examples. The interface and keyboard support English and Russian.
 - **Read and share.** Save a page with its images for offline reading. Transfer a file to a phone over a local hotspot or read a Bluetooth LE sensor.
 - **Run a WebAssembly app.** Copy the [Pocket Counter folder](examples/sd-counter/DAYLIGHT/APPS/org.example.counter) into `/DAYLIGHT/APPS/` on your card. Mount it in **SD Manager**. In **SD App Library**, choose **Pocket Counter → Run once**. Tap **Count** to increment the number. The runtime supports one number and a button.
 
-## Games on EMO-Dot
+## CoreS3 SE in landscape
+
+On Scenic Home, the five buttons care for your cat. Swipe past Games and Anti-stress for apps. Turning the cat off in Settings restores the five app shortcuts. Cards keeps your saved widgets and page order.
+
+<p align="center">
+  <img src="docs/media/cores3-visits-care.png" width="32%" alt="Two cats sharing Scenic Home with the five care buttons">
+  <img src="docs/media/cores3-game-page.png" width="32%" alt="Ten game covers in two rows">
+  <img src="docs/media/cores3-fidget-page.png" width="32%" alt="Six Anti-stress toys in two rows">
+  <img src="docs/media/cores3-game-play-6.png" width="32%" alt="Fish Flight uses the full width">
+  <img src="docs/media/cores3-game-play-3.png" width="32%" alt="Bounce keeps its round playfield with score and lives on either side">
+  <img src="docs/media/cores3-fidget-1.png" width="32%" alt="Five playable strings with side controls">
+</p>
+
+[Watch the landscape simulator](docs/media/cores3.mp4?raw=true) · 35 seconds, with Bounce, all six toys and a gold touch marker.
+
+## Games
 
 Swipe left once from **Scenic** or **Cards** Home. Choose a cover to see the controls. The first four games offer **Free play** and a scored **Challenge**. All ten work offline.
 
 [![Ten games running in the round simulator, in launcher order](docs/media/games.png)](docs/media/games.mp4?raw=true)
 
-[Watch the 32-second simulator preview](docs/media/games.mp4?raw=true) · [See the Games page](docs/media/games-home.png)
+[Watch the 32-second EMO-Dot preview](docs/media/games.mp4?raw=true) · [See the Games page](docs/media/games-home.png)
 
 | Game | First move |
 | --- | --- |
@@ -60,7 +75,7 @@ Tap **Ⅱ** to pause, then **Back** to return to Games. A small pause mark on a 
 
 ### Play together
 
-On **both EMO-Dots**, open the same game and tap **Versus 2P**. The cats find each other over ESP-NOW. Tap **Ready** on each screen for a three-second countdown. No account, router or pairing code is needed. Your score is mint and your rival’s is pink.
+On **both devices**, open the same game and tap **Versus 2P**. The cats find each other over ESP-NOW. Tap **Ready** on each screen for a three-second countdown. No account, router or pairing code is needed. Your score is mint and your rival’s is pink.
 
 <p align="center">
   <img src="docs/media/versus.png" width="30%" alt="Bounce lobby showing the two cats and where to place this device">
@@ -75,15 +90,18 @@ On **both EMO-Dots**, open the same game and tap **Versus 2P**. The cats find ea
 
 **Pause** stops both games. **Leave** ends the match and preserves your solo round. **Rematch** starts another search. Star Wink and Magnet are solo games.
 
-Use the same build on both cats. If discovery stalls, close Bluetooth or a hotspot. Two cats joined to Wi-Fi on different channels can meet by turning Wi-Fi off on one. Versus temporarily starts the radio when needed. Game packets include the outfit and game state. A matched lobby shares your optional cat nickname before you tap **Ready**. Clear **Settings → Cat → Name** to hide it. Discovery broadcasts do not include the nickname. Nearby game traffic is unencrypted.
+Use compatible versions of Daylight and the correct firmware for each board. If discovery stalls, close Bluetooth or a hotspot. Two cats joined to Wi-Fi on different channels can meet by turning Wi-Fi off on one. Versus temporarily starts the radio when needed. Game packets include the outfit and game state. A matched lobby shares your optional cat nickname before you tap **Ready**. Clear **Settings → Cat → Name** to hide it. Discovery broadcasts do not include the nickname. Nearby game traffic is unencrypted.
 
-### Anti-stress on EMO-Dot
+### Anti-stress
 
-From **Scenic** or **Cards** Home, swipe left past **Games** to **Anti-stress**. Tap a tile to start. Tap the small blue bar at the bottom to return, or swipe along it to switch toys. A swipe that starts anywhere else stays with the toy.
+From **Scenic** or **Cards** Home, swipe left past **Games** to **Anti-stress**. Tap a tile to start. A drag that starts in the play area stays with the toy.
+
+- **CoreS3 SE** · Use the lower arrows to switch toys. Tap **?** for help or the upper-left arrow to return.
+- **EMO-Dot** · Tap the small blue bar at the bottom to return, or swipe along it to switch toys.
 
 [![Strings, Dino Orbit, Zipper, Glow Ball, Bubbles and Ring Maze in the round simulator](docs/media/anti-stress.png)](docs/media/anti-stress.mp4?raw=true)
 
-[Watch all six with sound](docs/media/anti-stress.mp4?raw=true) (28 s, simulator, gold touch marker) · [See the Anti-stress page](docs/media/anti-stress-home.png)
+[Watch all six with sound](docs/media/anti-stress.mp4?raw=true) (28 s, EMO-Dot simulator, gold touch marker) · [See the Anti-stress page](docs/media/anti-stress-home.png)
 
 | Tile | What to try |
 | --- | --- |
@@ -94,9 +112,9 @@ From **Scenic** or **Cards** Home, swipe left past **Games** to **Anti-stress**.
 | Bubbles | Sweep through the bubble wrap. Each pocket fills again after about three seconds. |
 | Ring Maze | Hold a finger ahead of the marble and guide it through the gaps to the center. |
 
-All six run offline. Sounds follow **Settings → Cat**. Glow Ball and Ring Maze also use tilt if the motion sensor is detected. Touch works without it. This preview has been tested in the simulator. Tilt direction and speaker response still need checking on the physical device.
+All six run offline. Sounds follow **Settings → Cat**. On CoreS3 SE, control Glow Ball and Ring Maze by touch. EMO-Dot also supports tilt when a motion sensor is detected. Tilt direction and speaker response still need checking on hardware.
 
-### Cat studio on EMO-Dot
+### Cat studio
 
 Open **Settings → Cat → Appearance**. Choose one of nine outfits in **Sets**, or use **Surprise me**. Under **Fur**, **Face** and **Gear**, mix colors, patterns, markings, eyes, nose and ears, cheek details, hats, collars and accent colors.
 
@@ -113,7 +131,7 @@ Tap **Pose** to preview sitting, walking, sleeping or hanging. **Done** returns 
 
 ### Cat visits
 
-On both EMO-Dots, open **Settings → Cat → Visits → Link cats**. This introduces one nearby friend, starts a visit and turns on occasional visits. Leave both screens awake on the first Home page with the cats visible.
+On both devices, open **Settings → Cat → Visits → Link cats**. This introduces one nearby friend, starts a visit and turns on occasional visits. Leave both screens awake on the first Home page with the cats visible.
 
 <p align="center">
   <img src="docs/media/visits-invite.png" width="24%" alt="Sixth Home button with a heart envelope beside Nap">
@@ -159,7 +177,7 @@ cmake --build build/sim --parallel
 build/sim/daylight-sim
 ```
 
-Run `build/sim/daylight-sim --screenshots build/screens` to exercise touch navigation and export the screens. For EMO-Dot, configure a separate build with `-DDAYLIGHT_EMODOT=ON`. The round simulator accepts mouse drags across the glass and clicks on the rim controls. The same screenshot command exercises all ten games and six Anti-stress toys. It exports `games.png` and `fidgets.png`. Run `python3 -m unittest discover -s tests` for the game rules and host tests.
+Run `build/sim/daylight-sim --screenshots build/screens` to exercise touch navigation and export the screens. For EMO-Dot, configure a separate build with `-DDAYLIGHT_EMODOT=ON`. The round simulator accepts mouse drags across the glass and clicks on the rim controls. On either target, the screenshot command exercises all ten games, eight simulated matches and six Anti-stress toys. Look for `game-page.png` and `fidget-page.png` on CoreS3 SE, or `games.png` and `fidgets.png` on EMO-Dot. Run `python3 -m unittest discover -s tests` for the game rules and host tests.
 
 [USB companion](tools/daylightctl.py) · [Sample app](examples/sd-counter/) · [Cat sound credits](LICENSES/cat-sounds.md)
 

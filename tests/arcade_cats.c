@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "arcade_draw_stub.h"
-#include "../boards/emodot/arcade_cats.c"
+#include "../main/arcade_cats.c"
 
 static game_t start(const game_def_t *def, unsigned seed)
 {

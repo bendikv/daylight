@@ -8,8 +8,8 @@ extern "C" {
 
 /* The landscape on the first page of the scenic Home: a sky in bands, the
    sun by day and the moon by night, three ranges of mountains. The sun
-   rises at the left edge at six, stands highest at noon and sets at the
-   right edge at eighteen; the moon takes the same road through the night.
+   follows an arc beside the clock from six to eighteen, reaching its
+   highest point at noon. The moon follows the same arc at night.
    The colours go with the hour: night, dawn, day, dusk, and the mixtures
    between them.
 

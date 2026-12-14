@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "arcade_draw_stub.h"
-#include "../boards/emodot/arcade_face.c"
+#include "../main/arcade_face.c"
 
 static game_t new_face(unsigned seed,bool freeplay)
 {

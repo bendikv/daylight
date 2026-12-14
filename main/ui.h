@@ -4,6 +4,7 @@
 #include "sdkconfig.h"
 #endif
 #include "model.h"
+#include "os_stage.h"
 #include <stddef.h>
 
 /* Call while holding the display lock (or on the simulator's LVGL thread). */
@@ -13,11 +14,13 @@ void ui_render(const view_t *view);
 void ui_system_button(void);
 /* Quick controls: opens them, or from them goes Home. */
 void ui_system_controls(void);
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 bool ui_visits_ready(void);
 void ui_invite_dock(bool visible);
 struct _lv_obj_t;
 struct _lv_obj_t *ui_classic_care(struct _lv_obj_t *stage);
+#endif
+#ifdef CONFIG_DAYLIGHT_EMODOT
 struct round_wallpaper;
 struct round_wallpaper ui_round_wallpaper(void);
 #endif
@@ -37,7 +40,7 @@ void ui_home_for_checks(bool cards);
 void ui_lock(void);
 
 bool ui_check_launch(unsigned id);
-#if defined(CONFIG_DAYLIGHT_EMODOT) && defined(ESP_PLATFORM)
+#if DAYLIGHT_STAGE >= 4 && defined(ESP_PLATFORM)
 bool ui_check_visit(const char *cmd, char *reply, size_t size);
 bool ui_check_duel(const char *cmd, char *reply, size_t size);
 #endif

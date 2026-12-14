@@ -9,7 +9,7 @@ void g_chime(int tone)
     assert(tone==20 || tone==21);
     if (tone==21) ++stops; else ++clicks;
 }
-#include "../boards/emodot/fidget_zip.c"
+#include "../main/fidget_zip.c"
 
 static void touch(game_t *g,g_event_t e,int x,int y)
 {

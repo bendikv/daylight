@@ -1,5 +1,5 @@
 #include "cat_look.h"
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 #include "arcade_draw.h"
 #include "lang.h"
 #include "lock.h"

@@ -4,10 +4,8 @@
 #include "settings.h"
 #include "worker.h"
 #include "kit.h"
-#ifdef CONFIG_DAYLIGHT_EMODOT
 #include "cat.h"
 #include "arcade.h"
-#endif
 #include "app_icons.h"
 #include "file_tools_ui.h"
 #include "files_app.h"
@@ -74,9 +72,7 @@ static struct {
     slide_t cur, peek;
     int offset, grab, side;
     bool armed, dragging, animating;
-#ifdef CONFIG_DAYLIGHT_EMODOT
     bool pet, stroked, sky;
-#endif
     struct { int x; uint32_t tick; } trail[4];
     void (*classic)(lv_obj_t *);
     bool (*held)(lv_point_t); /* the first page's own use of a held finger */
@@ -171,11 +167,7 @@ static void tile_icon(lv_obj_t *o,unsigned id,int x,int y,int scale)
 // The qualification-only layout is fixed across both boards.
 static unsigned extra_slides(void)
 {
-#ifdef CONFIG_DAYLIGHT_EMODOT
     return home.cards_only ? 0 : 2;
-#else
-    return 0;
-#endif
 }
 static bool play_page(unsigned page) { return page && page<=extra_slides(); }
 static unsigned card_page(unsigned page) { return page>extra_slides() ? page-extra_slides() : 0; }
@@ -500,7 +492,6 @@ static void styles(lv_obj_t *p)
 static void make_slide(slide_t *s,uint8_t page)
 {
     memset(s,0,sizeof(*s));s->page=page;
-#ifdef CONFIG_DAYLIGHT_EMODOT
     if (extra_slides() && page==2) {
         int y=scenic()?30:0, pitch=scenic()?81:75;
         s->obj=box(home.track,0,0,SLIDE_W,scenic()?240:PAGE_H,KIT_INK);
@@ -520,7 +511,12 @@ static void make_slide(slide_t *s,uint8_t page)
             fidget_tile(tile,i,pitch-4);
         }
         if(scenic()) {
-            lv_obj_t *hint=label(s->obj,10,214,300,ru?"Полоска внизу: выход / свайп":"Bottom bar: tap to exit / swipe to switch",&day_pixel_small,KIT_MUTED);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+            const char *tip=ru?"Полоска внизу: выход / свайп":"Bottom bar: tap to exit / swipe to switch";
+#else
+            const char *tip=ru?"Стрелки меняют игрушку":"Use the side arrows to switch toys";
+#endif
+            lv_obj_t *hint=label(s->obj,10,214,300,tip,&day_pixel_small,KIT_MUTED);
             lv_obj_set_style_text_align(hint,LV_TEXT_ALIGN_CENTER,0);
         }
         return;
@@ -548,7 +544,6 @@ static void make_slide(slide_t *s,uint8_t page)
         }
         return;
     }
-#endif
     if(scenic()) {
         s->classic=page==0;
         s->obj=box(home.track,0,0,SLIDE_W,240,KIT_INK);
@@ -799,12 +794,10 @@ bool home_launcher_pin_guest(const char *id,const char *name,const char *hash)
 }
 static void command(int code)
 {
-#ifdef CONFIG_DAYLIGHT_EMODOT
     if(code>=ARCADE_FIRST && code<FIDGET_END) {
         if(home.mode==VIEW && home.launch && home.page==(code<FIDGET_FIRST ? 1 : 2)) home.launch((uint8_t)code);
         return;
     }
-#endif
     if(code>=SHELF_BASE) {
         unsigned n=(unsigned)code-SHELF_BASE;
         if(home.mode!=VIEW || !scenic() || n>=home.shelf_count || !home.launch)return;
@@ -921,7 +914,6 @@ static void follow(lv_point_t point,ui_stroke_t event)
     }
     int dx=point.x-home.start.x,dy=point.y-home.start.y;
     uint32_t now=lv_tick_get();
-#ifdef CONFIG_DAYLIGHT_EMODOT
     // Claim only the sun or moon where the finger first landed. Let the
     // thumb settle without shifting Home. A longer swipe keeps its origin.
     bool from_sky=home.sky;
@@ -964,7 +956,6 @@ static void follow(lv_point_t point,ui_stroke_t event)
         }
     }
     home.pet=false;
-#endif
     if(pressed && !home.dragging) {
         if(abs(dx)<DRAG_START || abs(dx)<=abs(dy)) {
             /* A vertical stroke is not a page turn. Leave the tap to LVGL. */
@@ -989,12 +980,10 @@ static void follow(lv_point_t point,ui_stroke_t event)
         if(lv_indev_get_state(home.pointer)==LV_INDEV_STATE_PRESSED)lv_indev_wait_release(home.pointer);
         if(home.pressed && lv_obj_is_valid(home.pressed))lv_obj_remove_state(home.pressed,LV_STATE_PRESSED);
         memset(home.trail,0,sizeof(home.trail));
-#ifdef CONFIG_DAYLIGHT_EMODOT
         if(home.stroked || from_sky) {
             home.trail[0].x=home.start.x;
             home.trail[0].tick=home.held_from;
         }
-#endif
     }
     if(pressed) {
         if(home.trail[0].tick!=now || !now)memmove(home.trail+1,home.trail,3*sizeof(home.trail[0]));
@@ -1031,12 +1020,10 @@ static void swipe(lv_event_t *e)
         if(event!=LV_EVENT_PRESSED || home.armed || !home.cur.obj)return;
         if(home.animating){lv_anim_delete(&home,slide_exec);home.animating=false;}
         home.armed=true;home.dragging=false;home.start=point;home.grab=home.offset;home.pressed=target;
-#ifdef CONFIG_DAYLIGHT_EMODOT
         bool first=!home.checking && !home.page && !home.grab;
         home.pet=first && cat_pet_target(point.x,point.y);
         home.sky=first && !home.pet && scenic() && point.y>=26 && cat_sky_target(point.x,point.y);
         home.stroked=false;
-#endif
         home.held_from=lv_tick_get();
         return;
     }
@@ -1104,9 +1091,7 @@ void home_launcher_close(void)
     if(home.pointer){lv_indev_remove_event_cb_with_user_data(home.pointer,swipe,&home);ui_touch_watch(NULL);}
     if(home.animating)lv_anim_delete(&home,slide_exec);
     home.pointer=NULL;home.tracking=home.armed=home.dragging=home.animating=false;
-#ifdef CONFIG_DAYLIGHT_EMODOT
     home.pet=home.stroked=false;
-#endif
     home.screen=home.track=home.pressed=home.top_time=home.top_date=NULL;home.offset=home.grab=home.side=0;
     memset(&home.cur,0,sizeof(home.cur));memset(&home.peek,0,sizeof(home.peek));
     memset(home.dots,0,sizeof(home.dots));

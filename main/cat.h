@@ -2,6 +2,7 @@
 #ifdef ESP_PLATFORM
 #include "sdkconfig.h"
 #endif
+#include "os_stage.h"
 #include "lvgl.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -19,9 +20,9 @@ extern "C" {
    the edge of the screen, jumps down and walks along the foot of the page,
    plays with a ball of yarn, eats, and leaves a pile to be tapped away.
 
-   A tap on the cat pets it or wakes it. On CoreS3 four quick taps annoy
-   it. On EMO-Dot taps cycle through five playful reactions, a stroke makes
-   it bounce and a hold rubs its chin. Other touches still go to the page.
+   A tap on the cat pets it or wakes it. Taps cycle through five playful
+   reactions, a stroke makes it bounce and a hold rubs its chin. Other
+   touches still go to the page.
 
    Three needs run down while the device is on: food (six hours), play (four)
    and company (three). When one is low the cat asks once: it comes forward,
@@ -71,7 +72,7 @@ void cat_sky(int x, int y, int radius, bool (*lit)(int x, int y));
 /* A finger rested at this point on the screen. Requests and the pile
    take a hold as a tap on both devices. */
 bool cat_held(int x, int y);
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 /* Test at press time. Once the launcher commits the gesture, a stroke
    trills and a sustained chin rub purrs, unless sounds are muted. */
 bool cat_pet_target(int screen_x, int screen_y);

@@ -81,7 +81,7 @@ void wf_resume(void);
 int wf_choose(const wf_network_t *known, unsigned known_count, int previous,
               const wf_network_t *seen, unsigned seen_count);
 bool wf_check_claim(void);
-#if defined(ESP_PLATFORM) && defined(CONFIG_DAYLIGHT_EMODOT)
+#ifdef ESP_PLATFORM
 bool wf_game_claim(bool *started);
 void wf_game_release(bool started);
 #endif

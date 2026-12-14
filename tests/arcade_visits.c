@@ -2,9 +2,9 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <stdio.h>
-#include "../boards/emodot/versus.c"
-#include "../boards/emodot/visit_link.c"
-#include "../boards/emodot/paw_steps.h"
+#include "../main/versus.c"
+#include "../main/visit_link.c"
+#include "../main/paw_steps.h"
 
 static void paw_test(void)
 {

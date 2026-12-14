@@ -36,14 +36,9 @@ static const peak_t far_range[] = {{22, 20}, {58, 25}, {100, 19}, {142, 26}}, mi
                     near_range[] = {{30, 10}, {72, 7}, {112, 12}, {150, 9}};
 static const uint8_t stars[][2] = {{9, 6}, {24, 16}, {37, 4}, {52, 21}, {66, 9}, {79, 30}, {92, 5}, {104, 18}, {146, 8}, {153, 27}, {17, 34}, {60, 38}, {118, 12}, {131, 33}};
 enum { SUN_R = 9, MOON_R = 8, REACH = 50 };
-#ifdef CONFIG_DAYLIGHT_EMODOT
-/* Keep the entire arc in open sky on the round face. Including the sun's
-   radius, cells x=102..146, y=14..42 clear the clock, clouds, status icons
-   and the line above the mountains, even at sunrise and moonrise. */
+/* The entire arc is a touch target on both displays. Cells x=102..146,
+   y=14..42 keep the disc clear of the clock, status and mountains. */
 enum { EAST = 111, TRAVEL = 26, LOW = 33, HIGH = 10 };
-#else
-enum { EAST = 10, TRAVEL = 140, LOW = 64, HIGH = 46 };
-#endif
 
 /* The lines on the sky: where each starts, its letters' size and its shadow's depth. */
 enum { LINES = 3, SHADE = 0x0A1238, BRIGHT = 164 };
@@ -182,13 +177,8 @@ static void paint(const looks_t *look, int starlight)
                 if ((x - X - 5) * (x - X - 5) + (y - Y + 3) * (y - Y + 3) > 7 * 7) put(x, y, (x - X + 3) * (x - X + 3) + (y - Y - 2) * (y - Y - 2) <= 9 ? KIT_PAPER : KIT_MUTED);
             } else put(x, y, (x - X + 2) * (x - X + 2) + (y - Y + 3) * (y - Y + 3) <= 16 ? look->core : look->light);
         }
-#ifdef CONFIG_DAYLIGHT_EMODOT
     cloud(88, 37, 13, look->cloud);
     cloud(92, 14, 10, look->cloud);
-#else
-    cloud(132, 46, 16, look->cloud);
-    cloud(96, 24, 10, look->cloud);
-#endif
     range(far_range, 4, 80, 1, 1, 0, look->far, 6, look->snow, false, 0);
     range(mid_range, 5, 88, 2, 3, 0, look->mid, 0, 0, true, look->ridge);
     range(near_range, 4, 94, 1, 3, 4, look->near, 0, 0, false, 0); /* at least a strip of ground along the foot */

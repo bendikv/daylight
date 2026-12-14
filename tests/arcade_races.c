@@ -6,13 +6,13 @@
 #define wave bubble_wave
 #define glint bubble_glint
 #define GAP BUBBLE_GAP
-#include "../boards/emodot/arcade_bubbles.c"
+#include "../main/arcade_bubbles.c"
 #undef GAP
 #undef glint
 #undef wave
-#include "../boards/emodot/arcade_smart.c"
-#include "../boards/emodot/arcade_logic.c"
-#include "../boards/emodot/arcade_cats.c"
+#include "../main/arcade_smart.c"
+#include "../main/arcade_logic.c"
+#include "../main/arcade_cats.c"
 
 static game_t a, b;
 static const game_def_t *def;

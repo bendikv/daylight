@@ -128,3 +128,11 @@ CONFIG_MBEDTLS_HAVE_TIME_DATE=y
 CONFIG_LWIP_SNTP_MAX_SERVERS=3
 # Decode bounded browser PNG downloads using LVGL's bundled codec.
 CONFIG_LV_USE_LODEPNG=y
+
+# CoreS3 dual-slot build. Keep assertions active without embedding their
+# source text. Daylight joins personal Wi-Fi and uses TLS only as a client.
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
+CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT=y
+CONFIG_LOG_DEFAULT_LEVEL_ERROR=y
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y

@@ -1,9 +1,5 @@
 #pragma once
 
-#ifdef ESP_PLATFORM
-#include "sdkconfig.h"
-#endif
-#ifdef CONFIG_DAYLIGHT_EMODOT
 #include "kit.h"
 #include <stdint.h>
 
@@ -132,4 +128,3 @@ static lv_obj_t *cat_dock_icon(lv_obj_t *tile, unsigned slot, int width)
 #undef CAT_DOCK_IMAGE
 #undef CAT_DOCK_ROW
 #undef CAT_DOCK_PALETTE
-#endif

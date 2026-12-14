@@ -1,7 +1,7 @@
 // Drive the production games through the same DOWN / UP / TICK events as
 // the device. No state is written to bypass a puzzle or score a round.
 #include "arcade_draw_stub.h"
-#include "../boards/emodot/arcade_logic.c"
+#include "../main/arcade_logic.c"
 #include <assert.h>
 #include <stdio.h>
 

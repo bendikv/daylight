@@ -71,7 +71,11 @@ static const char *name(const game_def_t *d) { return g_ru() ? d->ru_title : d->
 static bool full(void) { return fidget() || a.slot < ROUND_GAMES; }
 const uint16_t *arcade_round_frame(void)
 {
+#ifdef CONFIG_DAYLIGHT_EMODOT
     return a.page==ARCADE_PLAY && full() ? a.frame : NULL;
+#else
+    return NULL; // The landscape display always uses the normal LVGL image.
+#endif
 }
 
 #ifdef ESP_PLATFORM
@@ -299,11 +303,26 @@ static void rules(int top)
     for (int i=0;i<n;++i) arcade_fit(160,top+i*gap,306,2,G_WHITE,lines[i]);
 }
 
+#ifndef CONFIG_DAYLIGHT_EMODOT
+static void back_arrow(int x,int y,int color)
+{
+    g_line(x-8,y,x,y-8,4,color);
+    g_line(x-8,y,x,y+8,4,color);
+    g_rect(x-7,y-2,17,4,color);
+}
+#endif
+
 static void guide(void)
 {
     bool paused = a.page == ARCADE_PAUSE;
     cover(a.slot,5,3,310,60);
+#ifdef CONFIG_DAYLIGHT_EMODOT
     def()->icon(39,33);
+#else
+    button(10,10,58,47,G_TILE,"");
+    bool back_down=a.down && !a.dragging && a.down_x>=10 && a.down_x<68 && a.down_y>=10 && a.down_y<57;
+    back_arrow(39,back_down ? 34 : 31,back_down ? G_INK : G_WHITE);
+#endif
     g_box(74,10,223,45,blend(themes[a.slot].sky,G_INK,11));
     arcade_fit(185,15,217,3,G_WHITE,name(def()));
     char line[64];
@@ -540,10 +559,105 @@ static void hud(void)
     g_rect(295,10,5,15,G_WHITE);
 }
 
+#ifndef CONFIG_DAYLIGHT_EMODOT
+// The CoreS3 uses the width outside a square playfield for controls. The three
+// landscape toys draw at panel coordinates, including their background.
+static bool scaled_arena(void)
+{
+    return !fidget() || def()==&fidget_ball || def()==&fidget_planet || def()==&fidget_maze;
+}
+
+typedef enum { SIDE_NONE, SIDE_BACK, SIDE_PAUSE, SIDE_NEXT, SIDE_PREV } side_t;
+static side_t side_at(int x,int y)
+{
+    if (x>=ARC_RAIL && x<320-ARC_RAIL) return SIDE_NONE;
+    if (y<54) {
+        if (x>=320-ARC_RAIL) return SIDE_PAUSE;
+        if (!duel.game) return SIDE_BACK;
+    }
+    if (y>=180 && fidget()) return x<ARC_RAIL ? SIDE_PREV : SIDE_NEXT;
+    return SIDE_NONE;
+}
+
+static void side_button(int cx,int cy,side_t action)
+{
+    bool down=a.down && a.hud && !a.dragging && side_at(a.down_x,a.down_y)==action;
+    int ink=down ? G_INK : G_WHITE;
+    int tint=down ? G_GOLD : action==SIDE_PAUSE ? G_BLUE : G_TILE;
+    int y=cy+(down ? 2 : 0);
+    g_box(cx-18,y-22,36,44,tint);
+    g_rect(cx-12,y-22,24,2,down ? G_WHITE : G_SKY);
+    if (action==SIDE_PAUSE) {
+        if (fidget()) g_text(cx,y-10,3,ink,"?");
+        else {
+            g_rect(cx-7,y-9,5,18,ink);
+            g_rect(cx+2,y-9,5,18,ink);
+        }
+    } else if (action==SIDE_BACK) back_arrow(cx,y,ink);
+    else {
+        int dir=action==SIDE_NEXT ? 1 : -1;
+        int x=cx+dir*4;
+        g_line(x,y,x-dir*8,y-8,4,ink);
+        g_line(x,y,x-dir*8,y+8,4,ink);
+    }
+}
+
+static void side_number(int x,int y,int color,unsigned value)
+{
+    char line[16];
+    snprintf(line,sizeof(line),"%u",value);
+    arcade_fit(x,y,36,2,color,line);
+}
+
+static void landscape(void)
+{
+    game_t *g=run();
+    if (fidget()) memset(a.frame,0,320*240*sizeof(uint16_t));
+    if (scaled_arena()) arcade_target(a.frame,ARC_ARENA,ARC_ARENA);
+    else arcade_target(a.frame,320,240);
+    def()->draw(g);
+    g->dirty=false;
+    arcade_target(a.frame,320,240);
+    g_rect(0,0,ARC_RAIL,240,G_INK);
+    g_rect(320-ARC_RAIL,0,ARC_RAIL,240,G_INK);
+    if (!g->versus) side_button(20,26,SIDE_BACK);
+    side_button(300,26,SIDE_PAUSE);
+    if (fidget()) {
+        side_button(20,210,SIDE_PREV);
+        side_button(300,210,SIDE_NEXT);
+        for (int i=0;i<FIDGET_COUNT;i++) {
+            bool active=i==a.slot-GAMES;
+            g_rect(active?12:18,88+i*12,active?16:4,4,active?G_GOLD:G_TILE);
+        }
+    } else if (!g->freeplay) {
+        if (g->versus) {
+            g_text(20,100,2,G_MINT,L("YOU","ТЫ"));
+            g_text(300,100,2,G_PINK,"2P");
+            side_number(20,125,G_MINT,g->score);
+            side_number(300,125,G_PINK,g->peer_score);
+            if (a.slot==0) {
+                side_number(20,17,G_GOLD,remaining(g));
+                g_rect(5,37,remaining(g),3,G_GOLD);
+            }
+        } else {
+            spark(20,106,G_GOLD);
+            side_number(20,125,G_WHITE,g->score);
+            g_text(300,100,2,G_SKY,L("LV","УР"));
+            side_number(300,125,G_WHITE,g->level);
+            if (g->lives>0) {
+                heart(300,180);
+                side_number(300,199,G_PINK,g->lives);
+            }
+        }
+    }
+}
+#endif
+
 static void draw(bool all)
 {
     if (!a.image) return;
     a.moving=false;
+#ifdef CONFIG_DAYLIGHT_EMODOT
     if (arcade_round_frame()) {
         arcade_target(a.frame,360,360);
         if (fidget()) memset(a.frame,0,360*360*sizeof(*a.frame));
@@ -586,6 +700,16 @@ static void draw(bool all)
         lv_obj_invalidate_area(a.image,&marker);
         return;
     }
+#else
+    if (a.page==ARCADE_PLAY && full()) {
+        landscape();
+        // Most animation frames only need the playfield. Scores, press states
+        // and mode changes also refresh the two side columns.
+        lv_area_t area={all ? 0 : ARC_RAIL,0,all ? 319 : 319-ARC_RAIL,239};
+        lv_obj_invalidate_area(a.image,&area);
+        return;
+    }
+#endif
     arcade_target(a.frame,320,240);
     if (a.page == ARCADE_PLAY) {
         if (all) hud();
@@ -858,9 +982,12 @@ static void start(bool freeplay)
 
 void arcade_cancel(void)
 {
-    if (a.page==ARCADE_PLAY && a.down && !a.hud)
-        def()->event(run(),G_CANCEL,0,0,0);
+    if (!a.down) return;
+    bool control=a.page!=ARCADE_PLAY || a.hud;
+    if (!control) def()->event(run(),G_CANCEL,0,0,0);
     a.down=false;
+    // An interrupted guide or side button won't receive a release redraw.
+    if (control) draw(true);
 }
 
 void arcade_pause(void)
@@ -904,6 +1031,9 @@ static void choose(int x,int y)
         return;
     }
     if (duel.game) { match_button(x,y); return; }
+#ifndef CONFIG_DAYLIGHT_EMODOT
+    if (a.page!=ARCADE_RESULT && x<74 && y<64) { a.leave(); return; }
+#endif
     if (vs_supported(a.slot) && (a.page==ARCADE_GUIDE || a.page==ARCADE_PAUSE)
         && y>=134 && y<174) { open_match(); return; }
     if (y >= 173) {
@@ -917,6 +1047,33 @@ static void choose(int x,int y)
         else start(false);
     } else draw(true);
 }
+
+static void switch_fidget(int step)
+{
+    stop_fidget();
+    a.slot=GAMES+(a.slot-GAMES+FIDGET_COUNT+step)%FIDGET_COUNT;
+    start(true);
+}
+
+#ifndef CONFIG_DAYLIGHT_EMODOT
+static void side_release(bool cancel,int x,int y)
+{
+    side_t action=side_at(a.down_x,a.down_y);
+    if (!cancel && !a.dragging && side_at(x,y)==action) {
+        switch (action) {
+            case SIDE_BACK:
+                if (!fidget()) arcade_pause();
+                a.leave();
+                return;
+            case SIDE_PAUSE: arcade_pause(); return;
+            case SIDE_PREV: switch_fidget(-1); return;
+            case SIDE_NEXT: switch_fidget(1); return;
+            case SIDE_NONE: break;
+        }
+    }
+    draw(true);
+}
+#endif
 
 static void input(lv_event_t *event)
 {
@@ -944,15 +1101,26 @@ static void input(lv_event_t *event)
     lv_point_t where;
     lv_indev_get_point(dev,&where);
     int x=where.x, y=where.y;
-    bool native=arcade_round_frame()!=NULL;
-    int top = native ? 0 : HUD;
-    if (native) { x=(x*359+159)/319; y=(y*359+119)/239; }
+    bool arena=a.page==ARCADE_PLAY && full();
+    int top=arena ? 0 : HUD;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (arena) { x=(x*359+159)/319; y=(y*359+119)/239; }
+    bool control=arena ? (fidget() ? y>=332 && abs(x-180)<=48 : y<44 && abs(x-180)<=30) : y<HUD;
+#else
+    // Decide ownership on press, never when crossing a control during a
+    // throw. A captured drag can keep going over either side of the arena.
+    bool control=arena ? x<ARC_RAIL || x>=320-ARC_RAIL : y<HUD;
+    bool over_side=code==LV_EVENT_PRESSED ? control : a.hud;
+    if (arena && !over_side && scaled_arena()) {
+        x=x<ARC_RAIL ? 0 : x>=320-ARC_RAIL ? ARC_ARENA-1 : ((x-ARC_RAIL)*3+1)/2;
+        y=(y*3+1)/2;
+    }
+#endif
     if (code == LV_EVENT_PRESSED) {
         if (a.page == ARCADE_RESULT && lv_tick_elaps(a.result_ms)<350) return;
         a.down_x=x; a.down_y=y; a.down=true; a.dragging=false;
-        // Only a gesture starting on the bottom bar can exit or change toys.
-        a.hud=native ? (fidget() ? y>=332 && abs(x-180)<=48 : y<44 && abs(x-180)<=30) : y<HUD;
-        if (a.page!=ARCADE_PLAY || (fidget() && a.hud)) draw(true);
+        a.hud=control;
+        if (a.page!=ARCADE_PLAY || (arena && a.hud)) draw(true);
         else if (!a.hud) send(G_DOWN,x,y-top,0);
         return;
     }
@@ -970,14 +1138,16 @@ static void input(lv_event_t *event)
     bool cancel=code==LV_EVENT_PRESS_LOST;
     if (a.page==ARCADE_PLAY) {
         if (!a.hud) send(cancel ? G_CANCEL : G_UP,x,y<top ? 0 : y-top,0);
+#ifdef CONFIG_DAYLIGHT_EMODOT
         else if (fidget()) {
             if (!cancel && !a.dragging) a.leave();
-            else if (!cancel && abs(dx)>=34 && abs(dx)>abs(dy)) {
-                stop_fidget();
-                a.slot=GAMES+(a.slot-GAMES+FIDGET_COUNT+(dx<0 ? 1 : -1))%FIDGET_COUNT;
-                start(true);
-            } else draw(true);
-        } else if (!cancel && !a.dragging && (native || a.down_x>=260)) arcade_pause();
+            else if (!cancel && abs(dx)>=34 && abs(dx)>abs(dy)) switch_fidget(dx<0 ? 1 : -1);
+            else draw(true);
+        } else if (!cancel && !a.dragging && (arena || a.down_x>=260)) arcade_pause();
+#else
+        else if (arena) side_release(cancel,x,y);
+        else if (!cancel && !a.dragging && a.down_x>=260) arcade_pause();
+#endif
     } else if (!cancel && !a.dragging) choose(a.down_x,a.down_y);
     else draw(true);
 }
@@ -989,7 +1159,10 @@ void arcade_open(lv_obj_t *parent, int slot, void (*leave)(void))
     a.leave=leave;
     // One temporary state after the native framebuffer, shared across the six
     // toys. It never enters the persistent run/record arrays of the ten games.
-    size_t bytes=(full()?360*360:320*240)*sizeof(uint16_t);
+    size_t bytes=320*240*sizeof(uint16_t);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (full()) bytes=ARC_ARENA*ARC_ARENA*sizeof(uint16_t);
+#endif
     a.frame=reserve(bytes+(fidget()?sizeof(game_t):0));
     a.timer=lv_timer_create(tick,fidget()?30:FPS_MS,NULL);
     if (!a.frame || !a.timer) {
@@ -1042,11 +1215,20 @@ bool arcade_check(const char *cmd, char *reply, size_t size)
         from=to=(lv_point_t){216,203};
     } else if(!strcmp(cmd,"pause")) {
         if(a.page!=ARCADE_PLAY)return false;
+#ifdef CONFIG_DAYLIGHT_EMODOT
         from=to=full()?(lv_point_t){160,15}:(lv_point_t){291,19};
+#else
+        from=to=(lv_point_t){290,19};
+#endif
     } else if(!status) {
         unsigned x,y,u,w;
         if(a.page!=ARCADE_PLAY || sscanf(cmd,"stroke %u %u %u %u",&x,&y,&u,&w)!=4 ||
-           x>=320 || y>=240 || u>=320 || w>=240 || y<(full()?30:HUD))return false;
+           x>=320 || y>=240 || u>=320 || w>=240)return false;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        if (y<(full()?30:HUD)) return false;
+#else
+        if (full() ? (x<ARC_RAIL || x>=320-ARC_RAIL) : y<HUD) return false;
+#endif
         from=(lv_point_t){x,y}; to=(lv_point_t){u,w};
     }
     if(!status) {

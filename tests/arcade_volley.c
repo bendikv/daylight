@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "arcade_draw_stub.h"
-#include "../boards/emodot/arcade_bounce.c"
+#include "../main/arcade_bounce.c"
 
 static const bounce_t *state(const game_t *g) { return (const bounce_t *)g->state.data; }
 static game_t player(bool left)

@@ -20,7 +20,7 @@ void g_text(int x,int y,int scale,int color,const char *s)
     assert(strlen(s)==2);
     memcpy(counter,s,3);
 }
-#include "../boards/emodot/fidget_planet.c"
+#include "../main/fidget_planet.c"
 
 static void advance(game_t *g,int ms,int frame)
 {

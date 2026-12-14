@@ -2,7 +2,7 @@
 #include "cat.h"
 #include "cat_art.h"
 
-#ifdef CONFIG_DAYLIGHT_EMODOT
+#if DAYLIGHT_STAGE >= 4
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -2,7 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "arcade_draw_stub.h"
-#include "../boards/emodot/arcade_bounce.c"
+#include "../main/arcade_bounce.c"
 
 static bounce_t *state(game_t *g) { return (bounce_t *)g->state.data; }
 static void tick(game_t *g,int dt)

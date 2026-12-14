@@ -1,10 +1,15 @@
 // The housing follows a finger continuously while the teeth click one
 // position at a time. The opened ends flare apart above the slider.
 #include "arcade_game.h"
-#include "fidget_rim.h"
 #include <stdlib.h>
 
-enum { TOP=60, PITCH=10, LAST=24, BOTTOM=TOP+PITCH*LAST, SETTLE=84, FLASH=130 };
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "fidget_rim.h"
+enum { CX=180, TOP=60, PITCH=10, FLARE=32, OPEN=104 };
+#else
+enum { CX=160, TOP=24, PITCH=8, FLARE=60, OPEN=126 };
+#endif
+enum { LAST=24, BOTTOM=TOP+PITCH*LAST, SETTLE=84, FLASH=130 };
 typedef struct {
     int y, tooth, offset;
     int settle, from, flash;
@@ -51,7 +56,7 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
         return;
     }
     if (e==G_DOWN) {
-        if (abs(x-180)>80 || y<TOP-34 || y>BOTTOM+34) return;
+        if (abs(x-CX)>80 || y<TOP-34 || y>BOTTOM+34) return;
         z->held=true;
         z->settle=0;
         z->offset=abs(y-z->y)<30 ? y-z->y : 0;
@@ -69,48 +74,63 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
 static int gap(int above)
 {
     if (above<=0) return 10;
-    if (above>=104) return 42;
-    return 10+(above*32+52)/104;
+    if (above>=OPEN) return 10+FLARE;
+    return 10+(above*FLARE+OPEN/2)/OPEN;
 }
 
 static void tooth(int x,int y,bool lit)
 {
-    g_rect(x-7,y-4,14,9,0x174269);
-    g_rect(x-6,y-4,12,8,0x5eade7);
-    g_rect(x-7,y-3,14,6,0x7ccfff);
-    g_rect(x-6,y-3,12,5,lit ? G_WHITE : 0xc8f0ff);
-    g_rect(x-4,y-3,7,2,G_WHITE);
+    int top=y-PITCH/2+1;
+    g_rect(x-7,top,14,PITCH-1,0x174269);
+    g_rect(x-6,top,12,PITCH-2,0x5eade7);
+    g_rect(x-7,top+1,14,PITCH-4,0x7ccfff);
+    g_rect(x-6,top+1,12,PITCH-5,lit ? G_WHITE : 0xc8f0ff);
+    g_rect(x-4,top+1,7,2,G_WHITE);
 }
 
 static void draw(const game_t *g)
 {
     const zip_t *z=(const zip_t *)g->state.data;
-    fidget_rim();
     int y=z->y;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    fidget_rim();
+#else
+    // The two stitched tapes fan out above the pull. Follow its position
+    // one scanline at a time so the fabric never separates from the teeth.
+    for (int row=0;row<240;++row) {
+        int d=gap(y-row);
+        for (int side=-1;side<=1;side+=2) {
+            int edge=CX+side*(d+20);
+            g_rect(edge-16,row,32,1,0x0a1e38);
+            g_rect(edge+side*14,row,2,1,0x244866);
+            if ((row&7)<5) g_rect(edge+side*7,row,2,1,0x4285ae);
+        }
+    }
+#endif
     for (int i=0;i<=LAST;++i) {
         int row=TOP+PITCH*i, d=gap(y-row);
         bool bright=(z->held || z->flash) && abs(y-row)<=38;
-        g_rect(180-d,row,2*d,1,bright ? 0x80d6ff : 0x456696);
-        tooth(180-d,row,bright);
-        tooth(180+d,row,bright);
+        g_rect(CX-d,row,2*d,1,bright ? 0x80d6ff : 0x456696);
+        tooth(CX-d,row,bright);
+        tooth(CX+d,row,bright);
     }
     // Enamel pull, with a recessed eye and an edge that lights at a stop.
     int a=z->flash;
     if (a) {
         int expand=4*(FLASH-a)/FLASH;
         int halo=0x061122+0x061122*(a*5/FLASH);
-        g_box(152-expand,y-21-expand,56+2*expand,42+2*expand,halo);
+        g_box(CX-28-expand,y-21-expand,56+2*expand,42+2*expand,halo);
     }
-    g_box(152,y-21,56,43,0x123454);
-    g_box(153,y-20,54,41,0x509cd9);
-    g_box(154,y-20,52,38,0x94d8ff);
-    g_box(155,y-19,50,35,z->held || a ? G_WHITE : 0xd9f6ff);
-    g_box(157,y-18,46,22,G_WHITE);
-    g_rect(161,y+14,38,2,0xb7e7ff);
-    g_disc(180,y+1,9,G_WHITE);
-    g_disc(180,y-1,9,0x67b6ed);
-    g_disc(180,y-1,7,z->held ? 0x1c649c : 0x14365d);
-    g_rect(177,y+3,6,2,0x3971a0);
+    g_box(CX-28,y-21,56,43,0x123454);
+    g_box(CX-27,y-20,54,41,0x509cd9);
+    g_box(CX-26,y-20,52,38,0x94d8ff);
+    g_box(CX-25,y-19,50,35,z->held || a ? G_WHITE : 0xd9f6ff);
+    g_box(CX-23,y-18,46,22,G_WHITE);
+    g_rect(CX-19,y+14,38,2,0xb7e7ff);
+    g_disc(CX,y+1,9,G_WHITE);
+    g_disc(CX,y-1,9,0x67b6ed);
+    g_disc(CX,y-1,7,z->held ? 0x1c649c : 0x14365d);
+    g_rect(CX-3,y+3,6,2,0x3971a0);
 }
 
 static void icon(int cx,int cy)

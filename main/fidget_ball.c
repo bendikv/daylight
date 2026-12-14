@@ -245,7 +245,12 @@ static void icon(int x,int y)
 
 const game_def_t fidget_ball={
     "Glow Ball", "Шарик",
+#ifdef CONFIG_DAYLIGHT_EMODOT
     "Flick or tap to throw.\nTilt to roll the ball.",
     "Смахни или коснись для броска.\nНаклони, чтобы катить.",
+#else
+    "Tap to aim or flick to throw.\nHold the ball to catch it.",
+    "Коснись цели или брось свайпом.\nУдерживай шарик, чтобы поймать.",
+#endif
     0x72dcff,icon,begin,event,draw
 };

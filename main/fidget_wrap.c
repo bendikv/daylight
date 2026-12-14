@@ -1,15 +1,27 @@
-// A sheet that continues past the round glass. Each burst leaves a folded
+// Staggered rows of air pockets. Each burst leaves a folded
 // translucent film until its pocket fills with air again.
 #include "arcade_game.h"
 
 typedef struct { int x,y; } point_t;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+enum { WIDTH=360, HEIGHT=360, R=59 };
 static const point_t cells[]={
     {26,33},{160,33},{294,33},
     {-41,149},{93,149},{227,149},{361,149},
     {26,265},{160,265},{294,265},
     {93,381},{227,381}
 };
-enum { COUNT=sizeof(cells)/sizeof(*cells), R=59, DENT_MS=72,
+#else
+// All twelve centers are on the glass, outside the two control strips.
+enum { WIDTH=320, HEIGHT=240, R=29 };
+static const point_t cells[]={
+    {75,33},{143,33},{211,33},
+    {109,91},{177,91},{245,91},
+    {75,149},{143,149},{211,149},
+    {109,207},{177,207},{245,207}
+};
+#endif
+enum { COUNT=sizeof(cells)/sizeof(*cells), DENT_MS=72,
        SPARK_MS=245, FILL_MS=2700, RISE_MS=220 };
 typedef struct {
     uint16_t age[COUNT], pressed;
@@ -22,7 +34,9 @@ static void start(game_t *g) { g->dirty=true; }
 
 static void burst(game_t *g,int x,int y)
 {
+#ifdef CONFIG_DAYLIGHT_EMODOT
     if ((x-180)*(x-180)+(y-180)*(y-180)>180*180) return;
+#endif
     wrap_t *w=(wrap_t *)g->state.data;
     for (int n=0; n<(int)COUNT; ++n) {
         int dx=x-cells[n].x,dy=y-cells[n].y;
@@ -51,7 +65,7 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
         }
         return;
     }
-    if (e==G_CANCEL || (unsigned)x>=360 || (unsigned)y>=360) {
+    if (e==G_CANCEL || (unsigned)x>=WIDTH || (unsigned)y>=HEIGHT) {
         w->down=false;
         return;
     }
@@ -130,7 +144,7 @@ static void facet(point_t a,point_t b,point_t c,int color)
     if (a.y>b.y) { t=a; a=b; b=t; }
     if (b.y>c.y) { t=b; b=c; c=t; }
     if (a.y>b.y) { t=a; a=b; b=t; }
-    if (c.y==a.y || a.y>=360 || c.y<0) return;
+    if (c.y==a.y || a.y>=HEIGHT || c.y<0) return;
     int far=a.x*256+128, step=(c.x-a.x)*256/(c.y-a.y);
     for (int i=0; i<2; ++i) {
         point_t p=i ? b : a, q=i ? c : b;
@@ -161,7 +175,7 @@ static void film(int cx,int cy,int id)
     g_disc(cx,cy,R,0x235793);
     for (int layer=0; layer<4; ++layer) {
         for (int i=0; i<24; ++i) {
-            int radius=layer==3 ? R-1 : 10+layer*15+(int)(noise(&seed)%13);
+            int radius=layer==3 ? R-1 : (10+layer*15+(int)(noise(&seed)%13))*R/59;
             int bend=layer==3 ? 0 : (int)(noise(&seed)%9)-4;
             point_t dir=rays[i];
             edge[i]=(point_t){cx+(dir.x*radius-dir.y*bend)/64,
@@ -190,7 +204,7 @@ static void sparks(int cx,int cy,int id,int elapsed)
     int t=elapsed*256/SPARK_MS;
     for (int i=0; i<6; ++i) {
         point_t dir=rays[(4*i+id)%24];
-        int span=16+(95-i%3*10)*t*(512-t)/65536;
+        int span=(16+(95-i%3*10)*t*(512-t)/65536)*R/59;
         int x=cx+dir.x*span/64,y=cy+dir.y*span/64+t*t/4096;
         int r=5-t/52;
         g_disc(x,y,r+1,0x60acff);
