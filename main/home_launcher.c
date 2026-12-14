@@ -69,7 +69,7 @@ static struct {
     uint8_t page, origin, target, group, near; /* near: the last page of tiles shown */
     int selected;
     screen_t mode;
-    lv_obj_t *screen, *track, *pressed, *dots[MAX_PAGES+2];
+    lv_obj_t *screen, *track, *pressed, *dots[MAX_PAGES+3];
     lv_obj_t *top_time, *top_date; /* the shelves' line: it stays while they slide beneath it */
     slide_t cur, peek;
     int offset, grab, side;
@@ -167,17 +167,18 @@ static void tile_icon(lv_obj_t *o,unsigned id,int x,int y,int scale)
     if(is_guest(id))app_icon_guest(o,current()->refs[id-GUEST_BASE].id,x,y,scale);
     else app_icon_create(o,app_for(id),x,y,scale);
 }
-// Games is a virtual slide: never insert it into a saved Cards layout.
+// Games and Anti-stress are virtual slides. Saved Cards never change indices.
 // The qualification-only layout is fixed across both boards.
-static unsigned games_slide(void)
+static unsigned extra_slides(void)
 {
 #ifdef CONFIG_DAYLIGHT_EMODOT
-    return !home.cards_only;
+    return home.cards_only ? 0 : 2;
 #else
     return 0;
 #endif
 }
-static unsigned card_page(unsigned page) { return page ? page-games_slide() : 0; }
+static bool play_page(unsigned page) { return page && page<=extra_slides(); }
+static unsigned card_page(unsigned page) { return page>extra_slides() ? page-extra_slides() : 0; }
 static bool scenic(void) { return home.style==HOME_SCENIC && !home.cards_only; }
 bool home_launcher_classic(void) { initialize(); return home.mode==VIEW && home.page==0 && home.saved.classic && !scenic(); }
 bool home_launcher_scenic(void) { initialize(); return scenic() && home.mode==VIEW && !home.browsing_sd; }
@@ -317,7 +318,7 @@ static void widget_read(unsigned id,const view_t *v,char *value,size_t n,char *d
 static void slide_values(slide_t *s,const view_t *view)
 {
     if(!s->obj || s->classic)return;
-    if(scenic() || (games_slide() && s->page==1) || card_page(s->page)>=home.saved.pages)return;
+    if(scenic() || play_page(s->page) || card_page(s->page)>=home.saved.pages)return;
     for(unsigned i=0;i<TILES;i++) {
         unsigned id=home.saved.tiles[card_page(s->page)][i];
         if(!is_widget(id) || !s->values[i])continue;
@@ -439,7 +440,7 @@ static void grid(slide_t *s)
 }
 /* The page after the last page of tiles is not part of the layout. Editing
    Home and Settings live there, so the pages themselves carry no controls. */
-static unsigned shown(void) { return 1u + games_slide() + (scenic() ? (home.shelf_count+SHELF-1u)/SHELF : home.saved.pages); }
+static unsigned shown(void) { return 1u + extra_slides() + (scenic() ? (home.shelf_count+SHELF-1u)/SHELF : home.saved.pages); }
 /* What the shelves hold: the apps there are, then the pinned SD apps, each once. */
 static void fill_shelves(void)
 {
@@ -455,7 +456,7 @@ static void fill_shelves(void)
 static void shelf(slide_t *s)
 {
     lv_obj_t *p=s->obj;
-    unsigned first=(s->page-1u-games_slide())*SHELF;
+    unsigned first=(s->page-1u-extra_slides())*SHELF;
     for(unsigned i=0;i<SHELF && first+i<home.shelf_count;i++) {
         unsigned id=home.shelf[first+i];
         int x=SHELF_LEFT+(int)(i%4)*SHELF_COL,y=SHELF_TOP+(int)(i/4)*SHELF_ROW;
@@ -500,7 +501,31 @@ static void make_slide(slide_t *s,uint8_t page)
 {
     memset(s,0,sizeof(*s));s->page=page;
 #ifdef CONFIG_DAYLIGHT_EMODOT
-    if (games_slide() && page==1) {
+    if (extra_slides() && page==2) {
+        int y=scenic()?30:0, pitch=scenic()?81:75;
+        s->obj=box(home.track,0,0,SLIDE_W,scenic()?240:PAGE_H,KIT_INK);
+        bool ru=lang()==LANG_RUSSIAN;
+        lv_obj_t *heading=label(s->obj,7,y,306,ru?"АНТИСТРЕСС":"ANTI-STRESS",&day_pixel_body,KIT_YELLOW);
+        lv_obj_set_style_text_align(heading,LV_TEXT_ALIGN_CENTER,0);
+        for(int i=0;i<2;++i) {
+            int x=i?235:85;
+            box(s->obj,i?250:14,y+7,56,2,KIT_ROYAL);
+            box(s->obj,x-6,y+7,14,2,0x65eaff);
+            box(s->obj,x,y+1,2,14,0x65eaff);
+            box(s->obj,x-1,y+6,4,4,KIT_PAPER);
+        }
+        for(int i=0;i<FIDGET_COUNT;++i) {
+            lv_obj_t *tile=box(s->obj,8+i%3*103,y+21+i/3*pitch,FIDGET_WIDTH,pitch-4,KIT_INK);
+            bind(tile,FIDGET_FIRST+i);
+            fidget_tile(tile,i,pitch-4);
+        }
+        if(scenic()) {
+            lv_obj_t *hint=label(s->obj,10,214,300,ru?"Полоска внизу: выход / свайп":"Bottom bar: tap to exit / swipe to switch",&day_pixel_small,KIT_MUTED);
+            lv_obj_set_style_text_align(hint,LV_TEXT_ALIGN_CENTER,0);
+        }
+        return;
+    }
+    if (extra_slides() && page==1) {
         int y=scenic()?33:0;
         int pitch=scenic()?84:76;
         s->obj=box(home.track,0,0,SLIDE_W,scenic()?240:PAGE_H,KIT_INK);
@@ -600,7 +625,7 @@ static void commit(void)
             lv_obj_set_style_bg_color(home.dots[i], lv_color_hex(selected ? KIT_YELLOW : KIT_LINE), 0);
         }
     home.page=home.cur.page;
-    if(card_page(home.page)<home.saved.pages && !(games_slide() && home.page==1))home.near=card_page(home.page);
+    if(card_page(home.page)<home.saved.pages && !play_page(home.page))home.near=card_page(home.page);
 }
 static void turn(int delta)
 {
@@ -703,10 +728,10 @@ void home_launcher_edit(void)
 {
     initialize();if(home.mode!=VIEW)return;
     /* From the last page, the page of tiles seen before it is the one to edit. */
-    if(card_page(home.page)>=home.saved.pages || (games_slide() && home.page==1))
+    if(card_page(home.page)>=home.saved.pages || play_page(home.page))
         home.page=home.near<home.saved.pages ? home.near : 0;
     else home.page=card_page(home.page);
-    home.draft=home.saved;home.origin=home.page+(home.page?games_slide():0);home.mode=EDIT;home.selected=-1;home.message[0]=0;repaint();
+    home.draft=home.saved;home.origin=home.page+(home.page?extra_slides():0);home.mode=EDIT;home.selected=-1;home.message[0]=0;repaint();
 }
 bool home_launcher_editing(void) { return home.mode != VIEW; }
 bool home_launcher_back(void)
@@ -775,8 +800,8 @@ bool home_launcher_pin_guest(const char *id,const char *name,const char *hash)
 static void command(int code)
 {
 #ifdef CONFIG_DAYLIGHT_EMODOT
-    if(code>=ARCADE_FIRST && code<ARCADE_FIRST+ARCADE_COUNT) {
-        if(home.mode==VIEW && home.launch && home.page==1) home.launch((uint8_t)code);
+    if(code>=ARCADE_FIRST && code<FIDGET_END) {
+        if(home.mode==VIEW && home.launch && home.page==(code<FIDGET_FIRST ? 1 : 2)) home.launch((uint8_t)code);
         return;
     }
 #endif
@@ -843,7 +868,7 @@ static void command(int code)
     case EDIT_CANCEL:home.page=home.origin;home.mode=VIEW;break;
     case EDIT_SAVE:
         if(!save()){snprintf(home.message,sizeof(home.message),"%s",tr("Couldn't save. Retry or Cancel."));break;}
-        if(home.page)home.page+=games_slide();
+        if(home.page)home.page+=extra_slides();
         home.mode=VIEW;break;
     case SHOW_PAGES:home.mode=PAGES;break;
     case ADD_PAGE:
@@ -951,7 +976,7 @@ static void follow(lv_point_t point,ui_stroke_t event)
                 if(lv_indev_get_state(home.pointer)==LV_INDEV_STATE_PRESSED)lv_indev_wait_release(home.pointer);
                 if(home.pressed && lv_obj_is_valid(home.pressed))lv_obj_remove_state(home.pressed,LV_STATE_PRESSED);
                 if(!(home.held && !home.page && home.held(home.start))) {
-                    if(games_slide() && home.page==1)return;
+                    if(play_page(home.page))return;
                     if(scenic())command(OPEN_STYLE);
                     else home_launcher_edit();
                 }
@@ -1035,7 +1060,7 @@ void home_launcher_open(lv_obj_t *screen,void (*launch)(uint8_t),void (*redraw)(
     if(home.browsing_sd){home.browsing_sd=false;home.mode=ITEM;}
     fill_shelves();
     if(home.page>=(home.mode==VIEW?shown():current()->pages))home.page=0;
-    if(home.mode==VIEW && card_page(home.page)<home.saved.pages && !(games_slide() && home.page==1))home.near=card_page(home.page);
+    if(home.mode==VIEW && card_page(home.page)<home.saved.pages && !play_page(home.page))home.near=card_page(home.page);
     switch(home.mode) {
     case VIEW:
         home.track=scenic()?box(screen,0,0,SLIDE_W,240,KIT_INK):box(screen,0,PAGE_TOP,SLIDE_W,PAGE_H,KIT_INK);

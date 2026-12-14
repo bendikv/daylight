@@ -7,7 +7,7 @@
   </a>
 </h1>
 
-**Daylight 0.9.0** is standalone ESP32-S3 firmware for the **M5Stack CoreS3 SE** and the round **EMO-Dot 1.8**. A pixel cat lives on your clock. Both devices have **32 built-in apps**, from Focus Timer and Voice Notes to a web reader and an SD file manager. On EMO-Dot, swipe left once for **[10 games](#games-on-emo-dot)** and again for the app shelves on Scenic Home. Eight games support [two nearby cats](#play-together).
+**Daylight 0.9.0** is standalone ESP32-S3 firmware for the **M5Stack CoreS3 SE** and the round **EMO-Dot 1.8**. A pixel cat lives on your clock. Both devices have **32 built-in apps**, from Focus Timer and Voice Notes to a web reader and an SD file manager. On EMO-Dot, swipe left once for **[10 games](#games-on-emo-dot)** and twice for **[six Anti-stress toys](#anti-stress-on-emo-dot)**. Eight games support [two nearby cats](#play-together).
 
 [*Still Awake?*](docs/media/daylight.mp4) (MP4, 32 s, 1080p) · [App gallery](docs/media/apps.png) · [Hardware](#choose-your-device) · [Build](#build-and-update) · [Try the simulator](#try-the-simulator)
 
@@ -77,6 +77,25 @@ On **both EMO-Dots**, open the same game and tap **Versus 2P**. The cats find ea
 
 Use the same build on both cats. If discovery stalls, close Bluetooth or a hotspot. Two cats joined to Wi-Fi on different channels can meet by turning Wi-Fi off on one. Versus temporarily starts the radio when needed. Game packets include the outfit and game state. A matched lobby shares your optional cat nickname before you tap **Ready**. Clear **Settings → Cat → Name** to hide it. Discovery broadcasts do not include the nickname. Nearby game traffic is unencrypted.
 
+### Anti-stress on EMO-Dot
+
+From **Scenic** or **Cards** Home, swipe left past **Games** to **Anti-stress**. Tap a tile to start. Tap the small blue bar at the bottom to return, or swipe along it to switch toys. A swipe that starts anywhere else stays with the toy.
+
+[![Strings, Dino Orbit, Zipper, Glow Ball, Bubbles and Ring Maze in the round simulator](docs/media/anti-stress.png)](docs/media/anti-stress.mp4?raw=true)
+
+[Watch all six with sound](docs/media/anti-stress.mp4?raw=true) (28 s, simulator, gold touch marker) · [See the Anti-stress page](docs/media/anti-stress-home.png)
+
+| Tile | What to try |
+| --- | --- |
+| Strings | Bend a string and let go, or strum across all five in either direction. |
+| Dino Orbit | Tap to jump as a spike approaches. Tap again after a stumble to restart. |
+| Zipper | Pull the slider up or down. Tap the track to jump to a tooth. |
+| Glow Ball | Catch and fling the ball, or tap the glass to send it towards your finger. |
+| Bubbles | Sweep through the bubble wrap. Each pocket fills again after about three seconds. |
+| Ring Maze | Hold a finger ahead of the marble and guide it through the gaps to the center. |
+
+All six run offline. Sounds follow **Settings → Cat**. Glow Ball and Ring Maze also use tilt if the motion sensor is detected. Touch works without it. This preview has been tested in the simulator. Tilt direction and speaker response still need checking on the physical device.
+
 ### Cat studio on EMO-Dot
 
 Open **Settings → Cat → Appearance**. Choose one of nine outfits in **Sets**, or use **Surprise me**. Under **Fur**, **Face** and **Gear**, mix colors, patterns, markings, eyes, nose and ears, cheek details, hats, collars and accent colors.
@@ -140,7 +159,7 @@ cmake --build build/sim --parallel
 build/sim/daylight-sim
 ```
 
-Run `build/sim/daylight-sim --screenshots build/screens` to exercise touch navigation and export the screens. For EMO-Dot, configure a separate build with `-DDAYLIGHT_EMODOT=ON`. The round simulator accepts mouse drags across the glass and clicks on the rim controls. The same screenshot command exercises all ten games and exports `games.png`. Run `python3 -m unittest discover -s tests` for the game rules and host tests.
+Run `build/sim/daylight-sim --screenshots build/screens` to exercise touch navigation and export the screens. For EMO-Dot, configure a separate build with `-DDAYLIGHT_EMODOT=ON`. The round simulator accepts mouse drags across the glass and clicks on the rim controls. The same screenshot command exercises all ten games and six Anti-stress toys. It exports `games.png` and `fidgets.png`. Run `python3 -m unittest discover -s tests` for the game rules and host tests.
 
 [USB companion](tools/daylightctl.py) · [Sample app](examples/sd-counter/) · [Cat sound credits](LICENSES/cat-sounds.md)
 

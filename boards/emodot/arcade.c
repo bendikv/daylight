@@ -1,6 +1,8 @@
 #include "arcade.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
 #include "arcade_draw.h"
+#include "fidget_motion.h"
+#include "fidget_sound.h"
 #include "cat.h"
 #include "cat_look.h"
 #include "pixel_font.h"
@@ -22,6 +24,10 @@ static const game_def_t *const titles[] = {
     &game_bubbles, &game_face, &game_bounce, &game_magnet, &game_echo,
     &game_glide, &game_paws, &game_circuit, &game_parcel, &game_fold
 };
+static const game_def_t *const fidgets[] = {
+    &fidget_strings, &fidget_planet, &fidget_zip, &fidget_ball, &fidget_wrap, &fidget_maze
+};
+_Static_assert(sizeof(fidgets)/sizeof(*fidgets)==FIDGET_COUNT, "Anti-stress tile count");
 enum { GAMES = sizeof(titles)/sizeof(*titles), ROUND_GAMES = 4, HUD = 36, FPS_MS = 36 };
 _Static_assert((int)GAMES == (int)ARCADE_COUNT, "Games must fit the Home shelf");
 #define L(en,ru) (g_ru() ? (ru) : (en))
@@ -32,7 +38,7 @@ static struct {
     int slot, down_x, down_y;
     bool down, dragging, hud, moving, record, error, save_failed;
     unsigned best[GAMES];
-    game_t *runs[GAMES];
+    game_t *runs[GAMES], *toy;
     lv_obj_t *image;
     lv_image_dsc_t buffer;
     uint16_t *frame;
@@ -57,11 +63,12 @@ static void *reserve(size_t bytes)
 #endif
 }
 
-static const game_def_t *def(void) { return titles[a.slot]; }
-static game_t *run(void) { return duel.game ? duel.game : a.runs[a.slot]; }
+static bool fidget(void) { return a.slot>=GAMES; }
+static const game_def_t *def(void) { return fidget() ? fidgets[a.slot-GAMES] : titles[a.slot]; }
+static game_t *run(void) { return fidget() ? a.toy : duel.game ? duel.game : a.runs[a.slot]; }
 static const char *name(const game_def_t *d) { return g_ru() ? d->ru_title : d->title; }
 
-static bool full(void) { return a.slot < ROUND_GAMES; }
+static bool full(void) { return fidget() || a.slot < ROUND_GAMES; }
 const uint16_t *arcade_round_frame(void)
 {
     return a.page==ARCADE_PLAY && full() ? a.frame : NULL;
@@ -87,8 +94,22 @@ static size_t pop_pcm(int16_t *out, size_t capacity, bool first, int request)
 }
 #endif
 
+static void audio_service(void)
+{
+#ifdef ESP_PLATFORM
+    if (fidget_pending()) memos_short_sound(fidget_pcm,0);
+#endif
+}
+
 void g_chime(int tone)
 {
+    if (fidget()) {
+        if (cat_volume()!=CAT_QUIET_OFF) {
+            fidget_note(tone,cat_volume()==CAT_QUIET);
+            audio_service();
+        }
+        return;
+    }
 #ifdef ESP_PLATFORM
     static uint32_t last;
     if (cat_volume()==CAT_QUIET_OFF || lv_tick_elaps(last)<95) return;
@@ -175,6 +196,41 @@ static void free_icon(lv_event_t *e)
     free(art);
 }
 
+static void attach_tile(lv_obj_t *tile, tile_art_t *art, int w, int height)
+{
+    art->dsc=(lv_image_dsc_t){
+        .header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RGB565,.w=w,.h=height,.stride=w*2},
+        .data_size=w*height*2,.data=(const uint8_t *)art->pixels};
+    // The icon owns the allocation. Keep it independent of kit's reusable
+    // images, whose event callbacks are reset when a page is rebuilt.
+    lv_obj_t *icon=lv_image_create(tile);
+    lv_image_set_src(icon,&art->dsc);
+    lv_obj_remove_flag(icon,LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(icon,free_icon,LV_EVENT_DELETE,art);
+}
+
+void fidget_tile(lv_obj_t *tile, int slot, int height)
+{
+    const game_def_t *d=fidgets[slot];
+    const int w=FIDGET_WIDTH, hue=d->accent;
+    tile_art_t *art=reserve(sizeof(*art)+w*height*2);
+    if (!art) {
+        kit_fitted(tile,2,height/2,w-4,name(d),&day_pixel_small,G_WHITE);
+        return;
+    }
+    arcade_target(art->pixels,w,height);
+    g_rect(0,0,w,height,G_INK);
+    g_box(0,0,w,height,blend(G_NAVY,hue,4));
+    g_box(2,2,w-4,height-4,0x030713);
+    g_rect(w/2-10,0,20,2,hue);
+    d->icon(w/2,(height-18)/2);
+    const char *label=name(d);
+    if (d==&fidget_wrap && !g_ru()) label="Bubbles";
+    if (d==&fidget_planet && g_ru()) label="Дино";
+    arcade_fit(w/2,height-20,w-6,2,G_WHITE,label);
+    attach_tile(tile,art,w,height);
+}
+
 void arcade_tile(lv_obj_t *tile, int slot, int height)
 {
     const game_def_t *d=titles[slot];
@@ -205,15 +261,7 @@ void arcade_tile(lv_obj_t *tile, int slot, int height)
         g_text(30,h+12,1,G_WHITE,line);
     } else g_text(30,h+7,1,G_WHITE,title);
     g_rect(10,height-2,40,2,blend(p.sky,p.edge,8));
-    art->dsc=(lv_image_dsc_t){
-        .header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RGB565,.w=60,.h=height,.stride=120},
-        .data_size=size,.data=(const uint8_t *)art->pixels};
-    // The icon owns the allocation. Keep it independent of kit's reusable
-    // images, whose event callbacks are reset when a page is rebuilt.
-    lv_obj_t *icon=lv_image_create(tile);
-    lv_image_set_src(icon,&art->dsc);
-    lv_obj_remove_flag(icon,LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(icon,free_icon,LV_EVENT_DELETE,art);
+    attach_tile(tile,art,60,height);
 }
 
 // Wrap at spaces before falling back to a narrow pixel font.
@@ -498,13 +546,18 @@ static void draw(bool all)
     a.moving=false;
     if (arcade_round_frame()) {
         arcade_target(a.frame,360,360);
+        if (fidget()) memset(a.frame,0,360*360*sizeof(*a.frame));
         def()->draw(run());
         run()->dirty=false;
         // The same location pauses all four toys. Leave the outer
         // edge clear for popping, flinging and pulling the spring.
-        g_box(161,8,38,31,0x2954bd);
-        g_box(163,10,34,27,G_NAVY);
-        g_rect(173,16,4,14,G_SKY); g_rect(183,16,4,14,G_SKY);
+        if (fidget()) {
+            g_box(157,344,46,5,a.down && a.hud ? G_WHITE : 0x75c9ee);
+        } else {
+            g_box(161,8,38,31,0x2954bd);
+            g_box(163,10,34,27,G_NAVY);
+            g_rect(173,16,4,14,G_SKY); g_rect(183,16,4,14,G_SKY);
+        }
         if (!run()->freeplay) {
             g_box(94,25,66,20,G_NAVY);
             char points[16];
@@ -542,7 +595,13 @@ static void draw(bool all)
         run()->dirty = false;
     } else {
         g_rect(0,0,320,240,G_INK);
-        if (duel.game) duel_panel();
+        if (fidget()) {
+            def()->icon(160,26);
+            arcade_fit(160,54,288,3,def()->accent,name(def()));
+            rules(82);
+            button(10,181,110,52,G_TILE,L("Back","Назад"));
+            button(128,181,182,52,G_BLUE,L("Resume","Дальше"));
+        } else if (duel.game) duel_panel();
         else if (a.page == ARCADE_RESULT) result();
         else guide();
     }
@@ -550,8 +609,18 @@ static void draw(bool all)
     lv_obj_invalidate_area(a.image,&area);
 }
 
+static void stop_fidget(void)
+{
+    fidget_motion_close();
+    fidget_silence();
+}
+
 static void change(arcade_page_t page)
 {
+    if (fidget()) {
+        if (page!=ARCADE_PLAY) stop_fidget();
+        else if (def()==&fidget_ball || def()==&fidget_maze) fidget_motion_open();
+    }
     a.page=page;
     a.down=a.hud=a.dragging=false;
     a.error=false;
@@ -566,7 +635,7 @@ static void change(arcade_page_t page)
 static void save_best(void)
 {
     game_t *g = run();
-    if (!g || g->versus || g->freeplay || g->score <= a.best[a.slot]) return;
+    if (fidget() || !g || g->versus || g->freeplay || g->score <= a.best[a.slot]) return;
     a.best[a.slot]=g->score;
     a.save_failed = !settings_write("dl_arcade","records_v1",a.best,sizeof(a.best));
 }
@@ -738,7 +807,7 @@ static void send(g_event_t e,int x,int y,int dt)
     def()->event(g,e,x,y,dt);
     if (!full() && g->score > score) g_chime((int)(g->level%8));
     if (g->versus) publish_move();
-    else if (g->finish) {
+    else if (g->finish && !fidget()) {
         a.record = g->score > a.best[a.slot];
         save_best();
         if (g->score) cat_arcade_reward();
@@ -761,13 +830,17 @@ static void tick(lv_timer_t *timer)
     uint32_t now = lv_tick_get(), elapsed = now-a.last;
     a.last = now;
     if (elapsed > 50) elapsed = 50;
+    if (fidget()) {
+        if (fidget_motion_sample(run())) lv_display_trigger_activity(NULL);
+        audio_service();
+    }
     run()->ms += elapsed;
     send(G_TICK,0,0,(int)elapsed);
 }
 
 static void start(bool freeplay)
 {
-    if (!run()) a.runs[a.slot]=reserve(sizeof(game_t));
+    if (!fidget() && !run()) a.runs[a.slot]=reserve(sizeof(game_t));
     if (!run()) { a.error=true; draw(true); return; }
     game_t *g=run();
     memset(g,0,sizeof(*g));
@@ -804,13 +877,14 @@ void arcade_pause(void)
 
 static void leave_result(void)
 {
-    if (!run() || !run()->finish) return;
+    if (fidget() || !run() || !run()->finish) return;
     free(a.runs[a.slot]);
     a.runs[a.slot]=NULL;
 }
 
 bool arcade_back(void)
 {
+    if (fidget()) return false;
     if(duel.game && a.page!=ARCADE_PLAY) {
         close_match();
         change(run() ? ARCADE_PAUSE : ARCADE_GUIDE);
@@ -823,6 +897,12 @@ bool arcade_back(void)
 
 static void choose(int x,int y)
 {
+    if (fidget()) {
+        if (y<176) draw(true);
+        else if (x<124) a.leave();
+        else change(ARCADE_PLAY);
+        return;
+    }
     if (duel.game) { match_button(x,y); return; }
     if (vs_supported(a.slot) && (a.page==ARCADE_GUIDE || a.page==ARCADE_PAUSE)
         && y>=134 && y<174) { open_match(); return; }
@@ -849,7 +929,9 @@ static void input(lv_event_t *event)
         leave_result();
         lv_timer_delete(a.timer);
         lv_image_cache_drop(&a.buffer);
+        if (fidget()) stop_fidget();
         free(a.frame);
+        a.toy=NULL;
         a.image=NULL; a.frame=NULL; a.timer=NULL;
         a.down=false;
         a.page=ARCADE_OFF;
@@ -867,8 +949,10 @@ static void input(lv_event_t *event)
     if (native) { x=(x*359+159)/319; y=(y*359+119)/239; }
     if (code == LV_EVENT_PRESSED) {
         if (a.page == ARCADE_RESULT && lv_tick_elaps(a.result_ms)<350) return;
-        a.down_x=x; a.down_y=y; a.down=true; a.dragging=false; a.hud=native ? y<44 && abs(x-180)<=30 : y<HUD;
-        if (a.page!=ARCADE_PLAY) draw(true);
+        a.down_x=x; a.down_y=y; a.down=true; a.dragging=false;
+        // Only a gesture starting on the bottom bar can exit or change toys.
+        a.hud=native ? (fidget() ? y>=332 && abs(x-180)<=48 : y<44 && abs(x-180)<=30) : y<HUD;
+        if (a.page!=ARCADE_PLAY || (fidget() && a.hud)) draw(true);
         else if (!a.hud) send(G_DOWN,x,y-top,0);
         return;
     }
@@ -886,17 +970,28 @@ static void input(lv_event_t *event)
     bool cancel=code==LV_EVENT_PRESS_LOST;
     if (a.page==ARCADE_PLAY) {
         if (!a.hud) send(cancel ? G_CANCEL : G_UP,x,y<top ? 0 : y-top,0);
-        else if (!cancel && !a.dragging && (native || a.down_x>=260)) arcade_pause();
+        else if (fidget()) {
+            if (!cancel && !a.dragging) a.leave();
+            else if (!cancel && abs(dx)>=34 && abs(dx)>abs(dy)) {
+                stop_fidget();
+                a.slot=GAMES+(a.slot-GAMES+FIDGET_COUNT+(dx<0 ? 1 : -1))%FIDGET_COUNT;
+                start(true);
+            } else draw(true);
+        } else if (!cancel && !a.dragging && (native || a.down_x>=260)) arcade_pause();
     } else if (!cancel && !a.dragging) choose(a.down_x,a.down_y);
     else draw(true);
 }
 
 void arcade_open(lv_obj_t *parent, int slot, void (*leave)(void))
 {
+    if (slot<0 || slot>=GAMES+FIDGET_COUNT) return;
     a.slot=slot;
     a.leave=leave;
-    a.frame=reserve((full()?360*360:320*240)*sizeof(uint16_t));
-    a.timer=lv_timer_create(tick,FPS_MS,NULL);
+    // One temporary state after the native framebuffer, shared across the six
+    // toys. It never enters the persistent run/record arrays of the ten games.
+    size_t bytes=(full()?360*360:320*240)*sizeof(uint16_t);
+    a.frame=reserve(bytes+(fidget()?sizeof(game_t):0));
+    a.timer=lv_timer_create(tick,fidget()?30:FPS_MS,NULL);
     if (!a.frame || !a.timer) {
         free(a.frame);
         if (a.timer) lv_timer_delete(a.timer);
@@ -904,7 +999,8 @@ void arcade_open(lv_obj_t *parent, int slot, void (*leave)(void))
         kit_label(parent,20,95,L("Low memory. Go back.","Мало памяти. Назад."),KIT_BODY,G_WHITE);
         return;
     }
-    if (!a.save_failed) settings_read("dl_arcade","records_v1",a.best,sizeof(a.best));
+    if (fidget()) a.toy=(game_t *)((uint8_t *)a.frame+bytes);
+    if (!fidget() && !a.save_failed) settings_read("dl_arcade","records_v1",a.best,sizeof(a.best));
     a.buffer=(lv_image_dsc_t){
         .header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RGB565,.w=320,.h=240,.stride=640},
         .data_size=320*240*2, .data=(const uint8_t *)a.frame};
@@ -913,7 +1009,8 @@ void arcade_open(lv_obj_t *parent, int slot, void (*leave)(void))
     lv_obj_add_flag(a.image,LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_remove_flag(a.image,LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_ADV_HITTEST);
     lv_obj_add_event_cb(a.image,input,LV_EVENT_ALL,NULL);
-    change(run() ? ARCADE_PAUSE : ARCADE_GUIDE);
+    if (fidget()) start(true);
+    else change(run() ? ARCADE_PAUSE : ARCADE_GUIDE);
 }
 
 #ifdef ESP_PLATFORM
@@ -924,7 +1021,7 @@ void arcade_open(lv_obj_t *parent, int slot, void (*leave)(void))
 bool arcade_check(const char *cmd, char *reply, size_t size)
 {
     bool open=!strncmp(cmd,"open ",5);
-    if (!a.image || !a.timer || (!open && !duel.game)) return false;
+    if (fidget() || !a.image || !a.timer || (!open && !duel.game)) return false;
     lv_indev_t *pointer=lv_indev_get_next(NULL);
     while(pointer && lv_indev_get_type(pointer)!=LV_INDEV_TYPE_POINTER)
         pointer=lv_indev_get_next(pointer);

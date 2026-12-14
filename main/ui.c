@@ -1039,7 +1039,7 @@ void ui_pin_sd_app(const char *id, const char *title, const char *hash)
 static void open_home_tile(uint8_t id)
 {
 #ifdef CONFIG_DAYLIGHT_EMODOT
-    if (id>=ARCADE_FIRST && id<ARCADE_FIRST+ARCADE_COUNT) {
+    if (id>=ARCADE_FIRST && id<FIDGET_END) {
         ui.game=id-ARCADE_FIRST;
         ui.from_finder=false;
         ui.page=ARCADE;

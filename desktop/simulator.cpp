@@ -14,6 +14,7 @@ extern "C" {
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "../boards/emodot/round.h"
 #include "../boards/emodot/arcade.h"
+#include "../boards/emodot/fidget_sound.h"
 #include "../boards/emodot/versus.h"
 #include "cat_look.h"
 #include "visits.h"
@@ -385,7 +386,7 @@ bool on_glass(int x, int y)
 }
 
 // SDL and PNGs share the same mask, physical frame and filtering. The
-// four native games already fill the glass and bypass page resampling.
+// native games and fidgets fill the glass and bypass page resampling.
 const uint16_t *panel_pixels()
 {
     static_assert(width == PAGE_W && height == PAGE_H);
@@ -3195,6 +3196,7 @@ void scenic_home_again()
 }
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "arcade_checks.inc"
+#include "fidget_checks.inc"
 #endif
 
 void test_scenic_home(const std::filesystem::path &directory)
@@ -3387,10 +3389,13 @@ void test_scenic_home(const std::filesystem::path &directory)
 #endif
     drag(260, 60, 120);
 #ifdef CONFIG_DAYLIGHT_EMODOT
-    constexpr int first_shelf = 2;
+    constexpr int first_shelf = 3;
     expect(home_launcher_page() == 1, "A stroke to the left opens Games");
     test_arcade(directory);
     expect(home_launcher_page() == 1, "Games returns to its Home page");
+    drag(260, 60, 120);
+    expect(home_launcher_page() == 2, "Anti-stress follows Games");
+    test_fidgets(directory);
     drag(260, 60, 120);
 #else
     constexpr int first_shelf = 1;
@@ -3593,10 +3598,19 @@ void test_scenic_home(const std::filesystem::path &directory)
     round_touch(120,316,true); step(60); round_touch(120,316,false); step(80);
     expect(home_launcher_page()==1 && arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_OFF,"Back to Games on Cards");
     drag(260,60,120);
-    expect(home_launcher_page()==2,"Original second Cards page follows Games");
+    expect(home_launcher_page()==2,"Anti-stress follows Games on Cards");
+    lv_refr_now(nullptr);
+    save_round_preview(directory/"fidget-cards.png");
+    tap(55,100);
+    expect(arcade_round_frame()!=nullptr,"Strings opens from Cards");
+    round_touch(180,345,true); step(50); round_touch(180,345,false); step(80);
+    expect(home_launcher_page()==2 && arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_OFF,"Back to Anti-stress on Cards");
+    drag(260,60,120);
+    expect(home_launcher_page()==3,"Original second Cards page follows Anti-stress");
     hold_finger(160,120,800);
     expect(home_launcher_editing() && home_launcher_page()==1,"Edit the saved second page");
-    expect(home_launcher_back() && home_launcher_page()==2,"Cancel restores the visual position");
+    expect(home_launcher_back() && home_launcher_page()==3,"Cancel restores the visual position");
+    drag(60,260,120);
     drag(60,260,120);
     drag(60,260,120);
     expect(home_launcher_page()==0,"Back on Cards Home");
@@ -4062,6 +4076,20 @@ void interact()
     if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
 #ifdef CONFIG_DAYLIGHT_EMODOT
     auto panel_touch = round_touch;
+    SDL_AudioSpec format{};
+    format.freq=22050;
+    format.format=AUDIO_S16SYS;
+    format.channels=1;
+    format.samples=512;
+    format.callback=[](void *, Uint8 *data, int bytes) {
+        static bool playing=false;
+        std::memset(data,0,bytes);
+        if (!playing && !fidget_pending()) return;
+        size_t count=bytes/sizeof(int16_t);
+        playing=fidget_pcm(reinterpret_cast<int16_t *>(data),count,!playing,0)==count;
+    };
+    auto audio=SDL_InitSubSystem(SDL_INIT_AUDIO)==0 ? SDL_OpenAudioDevice(nullptr,0,&format,nullptr,0) : 0;
+    if (audio) SDL_PauseAudioDevice(audio,0);
 #else
     auto panel_touch = touch;
 #endif
@@ -4107,6 +4135,9 @@ void interact()
         }
         SDL_Delay(12);
     }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (audio) SDL_CloseAudioDevice(audio);
+#endif
     SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

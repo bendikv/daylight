@@ -39,6 +39,7 @@ endif()
 if(CONFIG_COMPILER_OPTIMIZATION_SIZE)
     # Keep the display pipeline and time-sensitive per-frame/sample work at -O2.
     set_source_files_properties(board.c round.c arcade.c arcade_draw.c arcade_bubbles.c arcade_bounce.c arcade_face.c arcade_magnet.c cat.c cat_voice.c core_touch.c
+        fidget_strings.c fidget_planet.c fidget_zip.c fidget_ball.c fidget_wrap.c fidget_maze.c fidget_sound.c
         home_scene.c memos.c pixel_font.c sd_card.c touch_input.c voice_shortcut.c
         PROPERTIES COMPILE_OPTIONS "-O2")
     foreach(component lvgl__lvgl esp_lcd esp_driver_spi esp_driver_i2s)

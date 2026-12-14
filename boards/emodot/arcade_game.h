@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include "cat_art.h"
 
-// The four round games use 360x360. The remaining games use 320x204.
+// The six fidgets and four round games use 360x360. The remaining games use 320x204.
 // The shell handles clock, HUD (score, stage, lives), pause, end screens,
 // replay and record persistence. All input, animation and drawing are local.
 typedef enum { G_DOWN, G_MOVE, G_UP, G_CANCEL, G_TICK } g_event_t;
@@ -16,6 +16,8 @@ typedef struct {
     uint32_t rng;        // nonzero, via g_rand
     bool freeplay;       // full round games also support an endless sandbox
     bool dirty;          // set on visible state changes during G_TICK
+    bool tilt; // Live EMO-Dot gravity projected onto the glass, in milli-g.
+    int16_t tilt_x, tilt_y; // positive right and down
     bool versus, left;
     uint32_t out[8], peer[8]; // latest local and remote game snapshots
     unsigned peer_score, peer_ms;
@@ -50,5 +52,7 @@ static inline int g_rand(game_t *g,int n) {
     uint32_t x=g->rng; x^=x<<13; x^=x>>17; x^=x<<5; g->rng=x;
     return (int)(((uint64_t)x*(unsigned)n)>>32);
 }
+extern const game_def_t fidget_strings, fidget_planet, fidget_zip,
+                        fidget_ball, fidget_wrap, fidget_maze;
 extern const game_def_t game_circuit, game_parcel, game_glide, game_paws,
                         game_echo, game_fold, game_bubbles, game_face, game_bounce, game_magnet;

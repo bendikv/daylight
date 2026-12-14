@@ -375,6 +375,7 @@ bool memos_internal_ready(void)
     return ready;
 }
 
+static size_t (*short_block)(int16_t *, size_t, bool, int);
 static bool request_short_audio(unsigned command)
 {
     if (!worker) return false;
@@ -385,8 +386,14 @@ static bool request_short_audio(unsigned command)
        worker close the microphone before opening the speaker. */
     chime_over_prompt = command == CHIME && prompt_block != NULL;
 #endif
+    bool busy = short_audio_busy;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    // A continuous strum can own the speaker for several seconds. Let an
+    // expiring timer interrupt an effect at the next audio block.
+    if (command == CHIME && short_block) busy = false;
+#endif
     bool accepted = shutdown_state == OPEN && (state == MEMO_IDLE || chime_over_prompt) &&
-                    !delete_target && !short_audio_busy && !memo_alarm_busy(&daily_alarm);
+                    !delete_target && !busy && !memo_alarm_busy(&daily_alarm);
     if (accepted) {
         if (chime_over_prompt) stop_requested = true;
         short_audio_busy = true;
@@ -443,7 +450,6 @@ static bool alarm_stopped_recording(void)
     return stopped_for_alarm;
 }
 
-static size_t (*short_block)(int16_t *, size_t, bool, int);
 static int short_request;
 #ifdef CONFIG_DAYLIGHT_EMODOT
 static size_t (*after_paw)(int16_t *,size_t,bool,int);
@@ -933,6 +939,9 @@ static bool chime_permitted(void)
 {
     portENTER_CRITICAL(&guard);
     bool permitted = !memo_alarm_busy(&daily_alarm);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (pending_commands & CHIME) permitted = false;
+#endif
     portEXIT_CRITICAL(&guard);
     return permitted;
 }
@@ -1825,7 +1834,8 @@ static void audio_task(void *arg)
             portENTER_CRITICAL(&guard);
             short_audio_busy = false;
 #ifdef CONFIG_DAYLIGHT_EMODOT
-            bool follow=after_paw && !played_alarm && shutdown_state==OPEN && !memo_alarm_busy(&daily_alarm);
+            short_audio_busy=(pending_commands & CHIME)!=0;
+            bool follow=after_paw && !short_audio_busy && !played_alarm && shutdown_state==OPEN && !memo_alarm_busy(&daily_alarm);
             short_block=NULL;
             if(follow) {
                 short_audio_busy=true;

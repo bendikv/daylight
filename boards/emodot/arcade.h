@@ -4,7 +4,9 @@
 extern "C" {
 #endif
 typedef enum { ARCADE_OFF, ARCADE_GUIDE, ARCADE_PLAY, ARCADE_PAUSE, ARCADE_RESULT, ARCADE_PAIR, ARCADE_OVER, ARCADE_LOST } arcade_page_t;
-enum { ARCADE_FIRST = 224, ARCADE_COUNT = 10 };
+enum { ARCADE_FIRST = 224, ARCADE_COUNT = 10, FIDGET_FIRST = ARCADE_FIRST+ARCADE_COUNT,
+       FIDGET_COUNT = 6, FIDGET_END = FIDGET_FIRST+FIDGET_COUNT, FIDGET_WIDTH = 98 };
+void fidget_tile(lv_obj_t *tile, int slot, int height);
 void arcade_tile(lv_obj_t *tile, int slot, int height);
 void arcade_open(lv_obj_t *parent, int slot, void (*leave)(void));
 const uint16_t *arcade_round_frame(void);
