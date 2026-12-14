@@ -22,7 +22,10 @@ static void test_fidgets(const std::filesystem::path &directory)
     unsigned before[ARCADE_COUNT]{},after[ARCADE_COUNT]{};
     settings_read("dl_arcade","records_v1",before,sizeof(before));
     shot("page");
+    const auto original=cat_look_current();
+    const cat_look_t custom={3,2,0,7,16,2,1,1};
     for (int i=0;i<FIDGET_COUNT;++i) {
+        if (i==1) expect(cat_look_commit(&custom),"Save a custom orbit cat");
         hit(VIEW_X+(57+i%3*103)*9/10,VIEW_Y+(87+i/3*81)*9/10);
         expect(playing(i),"Each Anti-stress tile opens the right native frame directly");
         const auto *pixels=arcade_round_frame();
@@ -62,6 +65,10 @@ static void test_fidgets(const std::filesystem::path &directory)
         }
         expect(!std::equal(initial.begin(),initial.end(),arcade_round_frame()),"Fidget reacts to input");
         shot(std::to_string(i+1));
+        if (i==1) {
+            check_orbit_frame();
+            expect(cat_look_commit(&original),"Restore the simulator cat");
+        }
         const auto *panel=panel_pixels();
         for (int y=0;y<FACE;++y)
             std::copy_n(panel+y*FACE,FACE,gallery.data()+(gap+i/3*pitch+y)*w+gap+i%3*pitch);

@@ -8,6 +8,8 @@ extern "C" {
 // Index 0 is the guest on the left, 1 the host on the right.
 typedef struct {
     bool guest;       // selected cat
+    bool pile[2];     // reserve each outside corner independently
+    bool squat[2];
     int action[2];    // cat_action_t, or -1 while idle
     uint32_t age[2];  // milliseconds since each action started
 } visit_care_t;

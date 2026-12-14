@@ -11,12 +11,15 @@ ROOT = Path(__file__).resolve().parents[1]
 class GameRules(unittest.TestCase):
     def test_arcade(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for suite in ("bounce", "bubbles", "cats", "face", "logic", "magnet", "smart", "races", "volley", "versus", "visits",
-                          "strings", "planet", "zip", "ball", "wrap", "maze", "sound", "motion",
-                          "rect_strings", "rect_zip", "rect_wrap"):
-                with self.subTest(suite=suite):
+            suites = ("bounce", "bubbles", "cats", "face", "logic", "magnet", "smart", "races", "volley", "versus", "visits",
+                      "strings", "planet", "zip", "ball", "wrap", "maze", "sound", "motion",
+                      "rect_strings", "rect_zip", "rect_wrap")
+            cases = [(name, not name.startswith("rect_")) for name in suites]
+            cases.append(("planet", False))  # Shared world, different playfield corners.
+            for suite, emodot in cases:
+                with self.subTest(suite=suite, emodot=emodot):
                     exe = Path(tmp) / suite
-                    board = [] if suite.startswith("rect_") else ["-DCONFIG_DAYLIGHT_EMODOT=1"]
+                    board = ["-DCONFIG_DAYLIGHT_EMODOT=1"] if emodot else []
                     subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-O2", "-Wall",
                                     "-Wextra", "-Werror", *board, "-Imain",
                                     f"tests/arcade_{suite}.c", "-o", exe, "-lm"],

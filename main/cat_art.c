@@ -52,7 +52,7 @@ static const uint8_t prop_yarn_d[] = {16,17,1,65,68,20,65,17,20,65,65,20,65,68,2
 static const uint8_t prop_bowl_full[] = {0,68,68,0,64,68,68,4,17,17,17,17,81,85,85,21,16,85,85,1,0,17,17,0};
 static const uint8_t prop_bowl_half[] = {0,0,0,0,0,68,64,0,17,17,17,17,81,85,85,21,16,85,85,1,0,17,17,0};
 static const uint8_t prop_bowl_empty[] = {0,0,0,0,0,0,0,0,17,17,17,17,81,85,85,21,16,85,85,1,0,17,17,0};
-static const uint8_t prop_pile[] = {0,1,0,81,1,81,85,17,17,17};
+static const uint8_t prop_pile[] = {0,48,2,0,0,0,48,2,0,0,64,35,1,0,48,34,18,0,0,17,49,18,0,52,34,34,1,35,34,18,34,1,17,17,17,1};
 static const uint8_t prop_heart[] = {16,16,16,20,20,65,68,1,65,1,0,1,0};
 static const uint8_t prop_zed[] = {17,1,1,17,1};
 static const uint8_t prop_bang[] = {17,17,20,65,17,17,65,17,17};
@@ -65,9 +65,10 @@ const cat_prop_art_t cat_props[CAT_PROPS] = {
     {8, 6, prop_bowl_full},
     {8, 6, prop_bowl_half},
     {8, 6, prop_bowl_empty},
-    {5, 4, prop_pile},
+    {9, 8, prop_pile},
     {5, 5, prop_heart},
     {3, 3, prop_zed},
     {3, 6, prop_bang},
     {5, 5, prop_burst},
 };
+const int cat_pile_ink[5] = {0x0, 0x723324, 0xbf6131, 0xf79d4f, 0xffda82};

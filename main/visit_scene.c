@@ -185,7 +185,7 @@ static void zed(canvas_t c, int x, int y, int s)
 
 // Each cat and its props stay on its own half of the clock, even when both
 // play at once. Side is -1 for the guest, +1 for the host.
-static void individual(canvas_t c, int x, int floor, int s, int side,
+static void individual(canvas_t c, int x, int floor, int s, int side, int room,
                        const cat_look_t *look, int action, uint32_t age)
 {
     int t = age % 1000;
@@ -195,14 +195,18 @@ static void individual(canvas_t c, int x, int floor, int s, int side,
         cat_prop_t bowl = age < 1000 ? CAT_BOWL_FULL : age < 2250 ? CAT_BOWL_HALF : CAT_BOWL_EMPTY;
         cat_pose_t bite = (age / 250) % 2 ? CAT_EAT_B : CAT_EAT_A;
         pet(c, x, floor, s, look, age < 2500 ? bite : CAT_SIT_HAPPY, age < 2500 ? side > 0 : side < 0);
-        charm(c, x + 11 * inward, floor - 3*s, s, bowl, KIT_YELLOW);
+        int reach=room-4*s-1;
+        if (reach>11*s) reach=11*s;
+        charm(c, x - side*reach, floor - 3*s, s, bowl, KIT_YELLOW);
         break;
     }
     case CAT_PLAY: {
         cat_pose_t pose = t < 250 ? CAT_PAT_B : t > 750 ? CAT_PAT_A : CAT_STAND;
         pet(c, x, floor, s, look, pose, side > 0);
         int reach = t < 500 ? t : 1000 - t;
-        int bx = x - side * (13*s + reach * 4*s / 500);
+        int travel=13*s+reach*4*s/500;
+        if (travel>room-3*s-1) travel=room-3*s-1;
+        int bx = x - side * travel;
         int by = floor - 4*s - lift(t, 10*s);
         charm(c, bx, by, s, (cat_prop_t)(CAT_YARN_A + (age / 125) % 4), KIT_YELLOW);
         break;
@@ -234,12 +238,16 @@ static void play(canvas_t c, int floor, const cat_look_t *peer, uint32_t elapsed
 {
     bool small = compact(floor);
     int center = small ? 242 : 160, half = small ? 41 : 78;
+    if (small && care) {
+        if (care->pile[0]) { center+=8; half-=8; }
+        if (care->pile[1]) { center-=8; half-=8; }
+    }
     int scale = small ? 2 : 3;
     int t = elapsed % 1000;
     int direction = (elapsed / 1000) % 2 ? -1 : 1;
     bool happy = cheer < 2000;
     int action[2] = {action_at(care, 0), action_at(care, 1)};
-    bool paired = action[0] < 0 && action[1] < 0;
+    bool paired = action[0] < 0 && action[1] < 0 && !(care && (care->squat[0] || care->squat[1]));
     cat_look_t local = cat_look_current();
     for (int side = -1; side <= 1; side += 2) {
         int x = center + side * half;
@@ -248,8 +256,11 @@ static void play(canvas_t c, int floor, const cat_look_t *peer, uint32_t elapsed
         rect(c, x - 9 * scale, floor - 3, 18 * scale, 3, KIT_INK);
         if (care && care->guest == (side < 0))
             marker(c, x, floor - 16 * scale - 16 + (int)(elapsed / 375 % 2));
-        if (!paired) {
-            individual(c, x, floor, scale, side, look, action[i],
+        if (care && care->squat[i] && action[i]<0) {
+            pet(c, x+side*scale*2, floor, scale, look,
+                (elapsed/250)%2 ? CAT_SQUAT : CAT_SQUAT_B, side>0);
+        } else if (!paired) {
+            individual(c, x, floor, scale, side, half, look, action[i],
                        action[i] < 0 ? elapsed : care->age[i]);
         } else if (happy) {
             int beat = (cheer + (side < 0 ? 0 : 250)) % 1000;
@@ -270,6 +281,7 @@ static void play(canvas_t c, int floor, const cat_look_t *peer, uint32_t elapsed
                 lang() == LANG_RUSSIAN ? "Выбери кота" : "Tap a cat");
     }
     int span = half - 12 * scale;
+    if (span<9) span=9;
     int height = (small ? 22 : 28) + (happy ? 8 : 0);
     int base = floor - 4 * scale;
     for (int k = 2; k >= 1; --k) {

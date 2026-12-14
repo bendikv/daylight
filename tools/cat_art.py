@@ -347,7 +347,8 @@ PROPS = {
  'bowl_full': ["..yyyy..", ".yyyyyy.", "########", "#ssssss#", ".#ssss#.", "..####.."],
  'bowl_half': ["........", "..yy.y..", "########", "#ssssss#", ".#ssss#.", "..####.."],
  'bowl_empty': ["........", "........", "########", "#ssssss#", ".#ssss#.", "..####.."],
- 'pile': ["..#..", ".#s#.", "#sss#", "#####"],
+ 'pile': ["...-o....", "....-o...", "...y-o#..", "..-ooo#..",
+          "..###-o#.", ".y-oooo#.", "-oooo#oo#", ".#######."],
  'heart': [".#.#.", "#y#y#", "#yyy#", ".#y#.", "..#.."],
  'zed': ["###", ".#.", "###"],
  'bang': ["###", "#y#", "#y#", "###", "#y#", "###"],
@@ -355,6 +356,8 @@ PROPS = {
 }
 
 
+# Home and Cat Orbit use identical chocolate tones, independent of fur.
+PILE_INK = [0, 0x723324, 0xbf6131, 0xf79d4f, 0xffda82]
 SYMBOLS = ".#o-ysdnte"
 ORDER = ['sit', 'sit_a', 'sit_b', 'sit_c', 'sit_d', 'sit_blink', 'sit_happy', 'sit_shut', 'sit_wide', 'sit_meow',
          'stand', 'walk_a', 'walk_b', 'rub_a', 'rub_b', 'eat_a', 'eat_b', 'squat', 'squat_b', 'claws_a', 'claws_b',
@@ -378,7 +381,8 @@ def write(folder):
          "typedef enum { %s, CAT_PROPS } cat_prop_t;" % names("CAT_", PROPS),
          "typedef struct { uint8_t w, h; const uint8_t *cells; } cat_prop_art_t;",
          "extern const uint8_t cat_poses[CAT_POSES][CAT_ART_W * CAT_ART_H / 2];",
-         "extern const cat_prop_art_t cat_props[CAT_PROPS];", ""]
+         "extern const cat_prop_art_t cat_props[CAT_PROPS];",
+         "extern const int cat_pile_ink[5];", ""]
     c = ["/* Written by tools/cat_art.py from the drawings kept there. Do not edit. */", '#include "cat_art.h"', "",
          "const uint8_t cat_poses[CAT_POSES][CAT_ART_W * CAT_ART_H / 2] = {"]
     for name in ORDER:
@@ -391,6 +395,7 @@ def write(folder):
     for name, rows in PROPS.items():
         c.append("    {%d, %d, prop_%s}," % (len(rows[0]), len(rows), name))
     c.append("};")
+    c.append("const int cat_pile_ink[5] = {%s};" % ", ".join(hex(c) for c in PILE_INK))
     open(folder + "/cat_art.h", "w").write("\n".join(h))
     open(folder + "/cat_art.c", "w").write("\n".join(c) + "\n")
     print("%d poses, %d things" % (len(ORDER), len(PROPS)))
@@ -403,12 +408,13 @@ def sheet(path):
     items = [(k, F[k]) for k in ORDER] + list(PROPS.items())
     scale, per_row = 4, 8
     picture = Image.new("RGB", (per_row * (W * scale + 8), ((len(items) + per_row - 1) // per_row) * (H * scale + 8)), (40, 72, 245))
+    pile = {SYMBOLS[i]: tuple(color.to_bytes(3, 'big')) for i, color in enumerate(PILE_INK)}
     for n, (name, rows) in enumerate(items):
         ox, oy = (n % per_row) * (W * scale + 8) + 4, (n // per_row) * (H * scale + 8) + 4 + (H - len(rows)) * scale
         for r, row in enumerate(rows):
             for col, ch in enumerate(row):
                 if ch != '.':
-                    picture.paste(ink[ch], (ox + col * scale, oy + r * scale, ox + (col + 1) * scale, oy + (r + 1) * scale))
+                    picture.paste((pile if name == "pile" else ink)[ch], (ox + col * scale, oy + r * scale, ox + (col + 1) * scale, oy + (r + 1) * scale))
     picture.save(path)
 
 

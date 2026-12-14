@@ -144,7 +144,10 @@ static void test_fidgets(const std::filesystem::path &directory)
     unsigned before[ARCADE_COUNT]{},after[ARCADE_COUNT]{};
     settings_read("dl_arcade","records_v1",before,sizeof(before));
     save_png(directory/"fidget-page.png");
+    const auto original=cat_look_current();
+    const cat_look_t custom={6,1,5,2,8,1,1,11};
     for (int i=0;i<FIDGET_COUNT;++i) {
+        if (i==1) expect(cat_look_commit(&custom),"Save a custom orbit cat");
         hit(57+i%3*103,87+i/3*81);
         game_state(ARCADE_PLAY,ARCADE_COUNT+i,"Start Anti-stress with one touch");
         lv_refr_now(nullptr);
@@ -178,6 +181,10 @@ static void test_fidgets(const std::filesystem::path &directory)
         lv_refr_now(nullptr);
         expect(pixels!=initial,"Playfield changes in response to touch");
         save_png(directory/("fidget-"+std::to_string(i+1)+".png"));
+        if (i==1) {
+            check_orbit_frame();
+            expect(cat_look_commit(&original),"Restore the simulator cat");
+        }
         if (pressed) { move(300,210); end(300,210); }
         game_state(ARCADE_PLAY,ARCADE_COUNT+i,"Drag from play never switches toys");
         if (!i) {

@@ -29,10 +29,13 @@ void visits_select(bool guest);
 void visits_care(cat_action_t action);
 visit_care_t visits_care_state(void);
 unsigned visits_received_care(void);
+bool visits_leave_pile(void);
+bool visits_take_pile(void);
 void visits_recall(void);
 void visits_report(char *out, size_t capacity);
 #ifndef ESP_PLATFORM
 void visits_simulate(bool on, bool away);
+void visits_simulate_pile(void);
 void visits_simulate_prompt(bool outgoing);
 void visits_simulate_ready(void);
 bool visits_schedule_check(void);

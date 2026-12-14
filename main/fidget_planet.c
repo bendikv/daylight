@@ -1,11 +1,11 @@
 // A little runner at the north pole. The surface and both obstacles share a
-// clock, so the pebbles rotate exactly as fast as the approaching spikes.
+// clock, so the pebbles rotate exactly as fast as the approaching piles.
 #include "arcade_game.h"
 #include <math.h>
 
-enum { CX=180, CY=205, RADIUS=90, GROUND=CY-RADIUS,
+enum { CX=180, CY=193, RADIUS=90, GROUND=CY-RADIUS,
        PASS_MS=1440, LAP_MS=2*PASS_MS, JUMP_MS=510, HEIGHT=39,
-       CONTACT_MS=62, CLEARANCE=10, STARS=30, FLECKS=24 };
+       CONTACT_MS=143, STARS=30, FLECKS=24 };
 typedef struct { int16_t x,y; } point_t;
 typedef struct {
     point_t stars[STARS], pebbles[FLECKS];
@@ -80,7 +80,11 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
         if (p->jump>JUMP_MS) p->jump=JUMP_MS;
         p->orbit=(p->orbit+step)%LAP_MS;
         p->to_peak-=step;
-        if (p->to_peak<=CONTACT_MS && p->to_peak>=-CONTACT_MS && lift(p)<CLEARANCE) {
+        // Compare the paws against the three narrowing tiers as they pass.
+        // Use the inner edges of the art so a grazing tail never costs a run.
+        int distance=p->to_peak<0 ? -p->to_peak : p->to_peak;
+        int clearance=distance<=85 ? 21 : distance<=115 ? 13 : 5;
+        if (distance<=CONTACT_MS && lift(p)<clearance) {
             // No game-over sheet. The last count stays until the next tap.
             p->running=false;
             p->stumble=280;
@@ -97,35 +101,22 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
     }
 }
 
-// A two-tone, 15-cell silhouette, with separate feet, eye, and tail poses.
-static void dino(int x,int foot,int s,unsigned frame,bool airborne,bool blink)
+static void pet(const planet_t *p,unsigned ms)
 {
-    const int white=0xf7ffff, blue=0x9be9ff;
-    int rear=(frame%4==1), front=(frame%4==3);
-    int bob=!airborne && (rear||front);
-    int y=foot-(12+bob)*s;
-    int wag=airborne ? -1 : (int)(frame/2%2);
-    x-=7*s;
-    g_rect(x,y+(5+wag)*s,s,3*s,white);
-    g_rect(x+s,y+7*s,3*s,2*s,white);
-    g_rect(x+2*s,y+8*s,7*s,2*s,blue);
-    g_rect(x+3*s,y+6*s,7*s,3*s,white);
-    g_rect(x+5*s,y+5*s,6*s,3*s,white);
-    g_rect(x+7*s,y+s,8*s,3*s,white);
-    g_rect(x+8*s,y,6*s,s,white);
-    g_rect(x+7*s,y+4*s,3*s,2*s,white);
-    g_rect(x+10*s,y+5*s,4*s,s,blue);
-    g_rect(x+9*s,y+2*s,blink ? 2*s : s,s,0x052a5b);
-    g_rect(x+10*s,y+7*s,2*s,s,blue);
-    if (airborne) {
-        g_rect(x+3*s,y+10*s,2*s,s,white);
-        g_rect(x+8*s,y+10*s,2*s,s,white);
-    } else {
-        g_rect(x+(4-rear)*s,y+10*s,s,(2+bob-rear)*s,white);
-        g_rect(x+(4-rear)*s,foot-(1+rear)*s,2*s,s,white);
-        g_rect(x+(7+front)*s,y+10*s,s,(2+bob-front)*s,white);
-        g_rect(x+(7+front)*s,foot-(1+front)*s,2*s,s,white);
-    }
+    int kick=p->stumble*(280-p->stumble)/1500;
+    int up=lift(p)+kick;
+    cat_pose_t pose;
+    if (p->stumble) pose=CAT_FLAT;
+    else if (!p->running) {
+        pose=ms%2880<120 ? CAT_SIT_BLINK : (cat_pose_t)(CAT_SIT_A+ms/240%4);
+    } else if (p->jump<JUMP_MS) pose=CAT_LEAP;
+    else pose=(ms/105)%2 ? CAT_WALK_A : CAT_WALK_B;
+    // The stretched-out jump drawing ends two rows above the walking paws.
+    int feet=pose==CAT_LEAP ? 6 : 8;
+    int shadow=20-up/3;
+    g_rect(CX-shadow,GROUND+2,2*shadow,3,0x397bde);
+    g_cat(CX-kick/3,GROUND-up-feet*3,3,pose,false);
+    if (p->stumble) g_prop(CX+21,GROUND-49-kick,3,CAT_BANG);
 }
 
 static void globe(int x,int y,int r,int edge)
@@ -143,19 +134,63 @@ static void globe(int x,int y,int r,int edge)
     }
 }
 
-static void spike(int cx,int cy,float vx,float vy)
+// Each pile has a curled tip, three chocolate swirls and a warm highlight.
+// Sample in local coordinates so the base sits flush against the rotating
+// surface, without holes or a precomputed sprite for every angle.
+static void pile(float vx,float vy)
 {
-    for (int i=0; i<=11; ++i) {
-        float r=RADIUS+i-1;
-        int x=cx+(int)lroundf(vx*r), y=cy+(int)lroundf(vy*r);
-        int dx=(int)lroundf(vy*(11-i)*0.62f), dy=(int)lroundf(vx*(11-i)*0.62f);
-        g_line(x-dx,y+dy,x+dx,y-dy,2,0xe4ffff);
+    const cat_prop_art_t *art=&cat_props[CAT_PILE];
+    int nx=(int)lroundf(vx*256), ny=(int)lroundf(vy*256);
+    int cx=CX+(int)lroundf(vx*(RADIUS+11)), cy=CY+(int)lroundf(vy*(RADIUS+11));
+    for (int y=-18;y<=18;++y) {
+        int u=13*256+18*ny+y*nx, v=12*256+18*nx-y*ny;
+        int last=0,begin=0;
+        for (int x=-18;x<=19;++x,u-=ny,v-=nx) {
+            int color=0;
+            if ((unsigned)u<27*256 && (unsigned)v<24*256) {
+                unsigned cell=v/(3*256)*art->w+u/(3*256);
+                color=cat_pile_ink[(art->cells[cell/2]>>((cell%2)*4))&15];
+            }
+            if (last!=color) {
+                if (last) g_rect(cx+begin,cy+y,x-begin,1,last);
+                last=color;
+                begin=x;
+            }
+        }
+    }
+}
+
+// Blue backlight for dark coats. Draw just the two ends of each ring
+// instead of filling and overwriting the inner pixels on every frame.
+static void glow(void)
+{
+    int half[14];
+    for (int i=0;i<14;++i) half[i]=81-i*4;
+    for (int dy=0;dy<=81;++dy) {
+        int inner=0;
+        for (int i=13;i>=0;--i) {
+            int r=81-i*4;
+            if (dy>r) continue;
+            while (half[i]*half[i]+dy*dy>r*r) --half[i];
+            int c=((i+1)*4<<8)|((i+1)*10);
+            for (int sign=-1;sign<=1;sign+=2) {
+                int y=GROUND-26+dy*sign;
+                if (y<0 || (sign>0 && (!dy || dy>54))) continue;
+                if (!inner) g_rect(CX-half[i],y,2*half[i]+1,1,c);
+                else {
+                    g_rect(CX-half[i],y,half[i]+1-inner,1,c);
+                    g_rect(CX+inner,y,half[i]+1-inner,1,c);
+                }
+            }
+            inner=half[i]+1;
+        }
     }
 }
 
 static void draw(const game_t *g)
 {
     const planet_t *p=(const planet_t *)g->state.data;
+    glow();
     for (int i=0; i<STARS; ++i) {
         point_t s=p->stars[i];
         int t=(int)((g->ms/120+7*i)%28);
@@ -173,28 +208,27 @@ static void draw(const game_t *g)
     if (p->running) {
         float a=p->to_peak*(6.2831853f/LAP_MS);
         float vx=sinf(a), vy=-cosf(a);
-        spike(CX,CY,vx,vy);
-        if (p->passed || p->to_peak<PASS_MS/4) spike(CX,CY,-vx,-vy);
+        pile(vx,vy);
+        if (p->passed || p->to_peak<PASS_MS/4) pile(-vx,-vy);
     }
-    int kick=p->stumble*(280-p->stumble)/1500;
-    dino(CX-kick/3,GROUND-lift(p)-kick,3,g->ms/(p->running ? 90 : 240),
-         p->jump<JUMP_MS || kick>0, p->stumble>0 || g->ms%2880<95);
+    pet(p,g->ms);
     char count[3]={(char)('0'+g->score/10%10),(char)('0'+g->score%10),0};
-    g_text(CX,311,3,0xeaffff,count);
+    g_text(CX,317,3,0xeaffff,count);
 }
 
 static void icon(int x,int y)
 {
+    g_disc(x,y-9,13,0x123896);
     globe(x,y+6,12,1);
-    dino(x,y-7,1,1,false,false);
+    g_cat(x,y-13,1,CAT_LEAP,false);
     g_rect(x-17,y-10,3,3,0x76c6ff);
     g_rect(x+15,y-4,2,2,0xdeffff);
     g_rect(x+11,y-16,2,2,0x76c6ff);
 }
 
 const game_def_t fidget_planet={
-    "Dino Orbit","Дино на орбите",
-    "Tap to jump over the spikes.\nTap again after a stumble.",
-    "Касайся, чтобы перепрыгнуть шип.\nЗадел шип? Коснись ещё раз.",
+    "Cat Orbit","Кот на орбите",
+    "Tap to jump over the poop.\nTap again after a stumble.",
+    "Коснись, чтобы прыгнуть\nчерез какашку. Упал?\nКоснись ещё раз.",
     0x53baff,icon,start,event,draw
 };

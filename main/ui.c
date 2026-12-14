@@ -860,7 +860,7 @@ static void classic_home(lv_obj_t *page)
 /* The five apps along the foot of the page, by Library number. */
 static const uint8_t dock_apps[] = {13, 51, 31, 12, 21};
 static const cat_place_t on_the_ground = {.floor = HOME_SCENE_TALL - 3, .ground = HOME_SCENE_TALL - 3, .left = 14, .right = 306, .home_x = 262, .rub_x = 70,
-                                          .pile_x = 296, .bowl_x = 190, .tall = HOME_SCENE_TALL, .around = 16};
+                                          .pile_x = 301, .bowl_x = 190, .tall = HOME_SCENE_TALL, .around = 16};
 static void horizon_values(void);
 static void duration(char *out, size_t size, int seconds);
 static lv_obj_t *touch_zone(lv_obj_t *parent, int x, int y, int w, int h, int id)

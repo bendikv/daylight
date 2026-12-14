@@ -9,3 +9,4 @@ typedef enum { CAT_YARN_A, CAT_YARN_B, CAT_YARN_C, CAT_YARN_D, CAT_BOWL_FULL, CA
 typedef struct { uint8_t w, h; const uint8_t *cells; } cat_prop_art_t;
 extern const uint8_t cat_poses[CAT_POSES][CAT_ART_W * CAT_ART_H / 2];
 extern const cat_prop_art_t cat_props[CAT_PROPS];
+extern const int cat_pile_ink[5];

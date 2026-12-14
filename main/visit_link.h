@@ -6,7 +6,7 @@ enum { VISIT_MEET=64, VISIT_BUDDY=65 };
 typedef struct {
     vs_link_t link;
     uint32_t key, started, cheer;
-    bool active, away, closing, done;
+    bool active, away, closing, done, pile_taken;
     bool asking, waiting, declined;
     uint32_t prompt;
     uint32_t last_ack, progress, peer_cheer, ending;
@@ -32,6 +32,11 @@ void visit_link_cheer(visit_link_t *v, uint32_t now);
 // visit. Action 5 wakes the cat. Only a new serial restarts the animation.
 enum { VISIT_WAKE=5 };
 void visit_link_care(visit_link_t *v, unsigned action, uint32_t now);
+// Two visit-only bits above VS_FIXED. Older hosts never advertise support,
+// so their guests keep the pending meal for the trip home.
+enum { VISIT_ACCEPTS_PILE=8, VISIT_LEFT_PILE=16 };
+bool visit_link_leave_pile(visit_link_t *v);
+bool visit_link_take_pile(visit_link_t *v);
 void visit_link_return(visit_link_t *v, uint32_t now);
 
 // Visit snapshots occupy eight words in the existing Versus packet. Filter

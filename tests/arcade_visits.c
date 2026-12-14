@@ -191,6 +191,53 @@ static void care(void)
     assert(ta-a.care_at==period);
 }
 
+static void piles(void)
+{
+    setup(97,1,5,VISIT_PASSIVE,VISIT_REQUEST);
+    assert(!visit_link_leave_pile(&b) && !visit_link_take_pile(&a));
+    join(false);
+    assert(!visit_link_leave_pile(&a)); // host cannot send
+    assert(!visit_link_take_pile(&a) && !visit_link_take_pile(&b));
+    // A guest on newer firmware must keep its timer with an older host.
+    a.link.me.flags&=~VISIT_ACCEPTS_PILE;
+    exchange(true,true);
+    assert(!visit_link_leave_pile(&b));
+    a.link.me.flags|=VISIT_ACCEPTS_PILE;
+    visit_link_care(&a,0,ta);
+    exchange(true,true);
+    assert(b.care_mask==1 && visit_link_leave_pile(&b));
+    assert(!visit_link_leave_pile(&b));
+    exchange(true,false); // lose the first pile report
+    assert(!visit_link_take_pile(&a));
+    exchange(true,true);
+    assert(visit_link_take_pile(&a));
+    assert(!visit_link_take_pile(&a)); // already cleaned
+    vs_frame_t old=b.link.me;
+    old.seq++;
+    visit_link_cheer(&a,ta);
+    visit_link_care(&a,3,ta);
+    exchange(true,true);
+    assert(b.care_mask==9 && b.cheer==tb);
+    assert(!visit_link_take_pile(&a) && !visit_link_take_pile(&b));
+
+    // The next session starts clean, with roles reversed.
+    setup(97,7,12,VISIT_REQUEST,VISIT_PASSIVE);
+    join(true);
+    reject(&a.link,&old);
+    assert(!visit_link_take_pile(&b));
+    b.link.me.flags|=VISIT_LEFT_PILE; // wrongly echoed by the host
+    exchange(true,true);
+    assert(!visit_link_take_pile(&a));
+    b.link.me.flags&=~VISIT_LEFT_PILE;
+    assert(visit_link_leave_pile(&a));
+    visit_link_return(&a,ta); // recall before the next radio poll
+    exchange(true,true);
+    assert(b.closing && visit_link_take_pile(&b));
+    exchange(true,true);
+    assert(!visit_link_take_pile(&b));
+    assert(!visit_link_leave_pile(&a));
+}
+
 static void recall(void)
 {
     setup(97,1,5,VISIT_REQUEST,VISIT_PASSIVE);
@@ -334,9 +381,10 @@ int main(void)
     filter();
     roles();
     care();
+    piles();
     recall();
     disconnected();
     invitations();
-    puts("Visits: buddy selection, turn taking, invitations, two-way arrival, care, cheer, bell and timeout passed.");
+    puts("Visits: buddy selection, turn taking, invitations, two-way arrival, care, piles, cheer, bell and timeout passed.");
     return 0;
 }

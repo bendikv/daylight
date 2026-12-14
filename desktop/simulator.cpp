@@ -2358,6 +2358,21 @@ void test_cat(const std::filesystem::path &directory)
     cat_ticks(3);
     expect(visits_care_state().guest && visits_care_state().action[0]==CAT_BRUSH,"Care on the clock card");
     save_panel(directory / "visits-classic.png");
+    visits_simulate_pile();
+    cat_ticks(3);
+    expect(cat_number("guest_pile"),"The visitor left a pile on Cards");
+    save_panel(directory/"visits-classic-pile.png");
+    tap(218,112); tap(40,187);
+    tap(268,112); tap(40,187);
+    cat_ticks(3);
+    expect(visits_care_state().action[0]==CAT_FEED && visits_care_state().action[1]==CAT_FEED,
+           "Cards can feed both cats beside the two separate piles");
+    save_panel(directory/"visits-classic-bowls.png");
+    tap(187,116);
+    cat_ticks(3);
+    expect(visits_active() && !cat_number("guest_pile"),"Clean on Cards without ending the visit");
+    visits_simulate_pile(); cat_ticks(3);
+    expect(!cat_number("guest_pile"),"Repeated frames cannot restore a cleaned guest pile");
     visits_simulate(false,false);
     cat_ticks(3);
     open_settings();
@@ -3182,6 +3197,39 @@ void scenic_home_again()
     ui_check_launch(1);
     while (home_launcher_page()) drag(60, 260, 120);
 }
+
+// Verify actual pixels in the jump, including saved gear, on both panels.
+// The apex moves a few rows depending on when the display timer ran.
+static void check_orbit_frame()
+{
+    lv_refr_now(nullptr);
+    const auto *screen=panel_pixels();
+    auto look=cat_look_current();
+    cat_sprite_t cat;
+    cat_look_sprite(&cat,CAT_LEAP,&look);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    constexpr int pitch=360,scale=3;
+#else
+    constexpr int pitch=320,scale=2;
+#endif
+    bool found=false,obstacle=false;
+    for (int top=0;top<18*scale && !found;++top) {
+        found=true;
+        for (int r=0;r<CAT_ART_H && found;++r) for (int c=0;c<CAT_ART_W;++c) {
+            int index=cat.cells[r][c];
+            int x=pitch/2+(c-CAT_ART_W/2)*scale+1;
+            if (index && screen[(top+r*scale+1)*pitch+x]!=ink565(cat.palette[index])) {
+                found=false;
+                break;
+            }
+        }
+    }
+    for (int y=25*scale;y<35*scale;++y)
+        for (int x=pitch/2-12*scale;x<pitch/2+12*scale;++x)
+            if (screen[y*pitch+x]==ink565(0xbf6131)) obstacle=true;
+    expect(found && obstacle,"Saved Cat Studio sprite clears the pile at the top of the planet");
+}
+
 #ifdef CONFIG_DAYLIGHT_EMODOT
 #include "arcade_checks.inc"
 #include "fidget_checks.inc"
@@ -3277,12 +3325,30 @@ void test_scenic_home(const std::filesystem::path &directory)
     cat_rest(1);
     cat_rest(0);
     expect(cat_do("hungry"), "Create a hungry cat for the Feed button");
+    auto served=now_ms;
     tap(40, 213);
     expect(cat_field("doing")=="eat", "Feed serves a meal");
     cat_ticks(18);
     tap(160, 213);
     expect(cat_number("food")==100 && cat_field("doing")!="eat", "Pet responds while the served meal still counts");
     cat_until_idle(directory,"meal",0);
+    while (now_ms-served<120000 && !cat_number("pile")) cat_ticks(1);
+    expect(cat_number("pile") && now_ms-served>=89000 && now_ms-served<=120000,
+           "Served meal produces a pile within two minutes");
+    cat_until_idle(directory,"after-meal",0);
+    save_panel(directory/"scenic-pile.png");
+    auto old_frame=pixels;
+    cat_ticks(2);
+    lv_refr_now(nullptr);
+    int changed=0;
+    for (int r=137;r<161;++r) for (int c=291;c<313;++c)
+        changed+=old_frame[320*r+c]!=pixels[320*r+c];
+    expect(changed>0,"The wisps move above a stationary pile");
+    tap(cat_number("x"),cat_number("y")-18);
+    expect(cat_number("pile") && cat_field("doing")!="idle","Tap the cat beside a pile without cleaning it");
+    tap(301,175);
+    expect(!cat_number("pile"),"Tap the pile separately from the cat");
+    cat_until_idle(directory,"clean",0);
     for (const char *game : {"butterfly","star","knead","box","leaf","yarn"}) {
         tap(100,213);
         expect(cat_field("doing")==game && home_launcher_page()==0, game);
@@ -3632,12 +3698,33 @@ void test_scenic_home(const std::filesystem::path &directory)
     tap(280,210);
     expect(visits_care_state().action[0]==-1 && visits_care_state().action[1]==CAT_NAP,
            "Wake only the visitor");
+    visits_simulate_pile(); cat_ticks(4);
+    expect(cat_number("guest_pile"),"Receive a visitor's pile");
+    save_panel(directory/"visits-guest-pile.png");
+    visits_simulate(false,false);
+    cat_ticks(4);
+    expect(cat_number("guest_pile"),"Guest pile stays with the host after departure");
+    expect(cat_do("poop"),"The host can still leave a pile");
+    cat_until_idle(directory,"host-pile",0);
+    expect(cat_number("guest_pile") && cat_number("pile"),"Both piles coexist");
+    save_panel(directory/"scenic-two-piles.png");
+    tap(24,174); cat_ticks(3);
+    expect(!cat_number("guest_pile") && cat_number("pile"),"Clean only the guest pile");
+    tap(301,173); cat_ticks(2);
+    expect(!cat_number("pile"),"Clean the host pile");
+    tap(40,213);
+    cat_ticks(8);
+    step(80000);
     visits_simulate(true,true);
+    cat_ticks(84);
+    expect(visits_active() && visits_away() && !cat_number("pile"),"The guest does not leave a pile at home");
     cat_ticks(3);
     save_panel(directory / "visits-bell.png");
     tap(160,154);
     expect(!visits_active(),"Bell returns the visiting cat immediately");
     cat_ticks(6);
+    step(28000);
+    expect(!cat_number("pile"),"Returning home does not repeat a delivered pile");
     visits_simulate(true,false);
     cat_ticks(3);
     cat_rest(1);

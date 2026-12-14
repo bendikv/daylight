@@ -37,10 +37,11 @@ static cat_place_t place = {.floor = 84, .ground = 172, .left = 14, .right = 306
 #define HOME_X (place.home_x)
 #define RUB_X (place.rub_x)
 #define PILE_X (place.pile_x)
-#define BOWL_X (place.bowl_x)
+#define GUEST_PILE_X (FLOOR < 100 ? 263 : 24)
+#define BOWL_X ((FLOOR < 100 && cat.guest_pile >= 0) ? GUEST_PILE_X-26 : place.bowl_x)
 #define U(n) ((n) * CELL / 2)
 enum { PINK = 0xFF8FA8 }; /* nose, tongue, inner ear: the one colour outside the kit */
-enum { ASK_EVERY_S = 20 * 60, ASK_FOR_TICKS = 400, MEAL_TO_PILE_S = 3600, PILE_LASTS_S = 12 * 3600, NIGHT_FROM = 22, NIGHT_TO = 7 };
+enum { ASK_EVERY_S = 20 * 60, ASK_FOR_TICKS = 400, MEAL_TO_PILE_S = 90, PILE_GRACE_S = 25, PILE_LASTS_S = 12 * 3600, NIGHT_FROM = 22, NIGHT_TO = 7 };
 typedef enum { NEED_FOOD, NEED_PLAY, NEED_COMPANY, NEEDS } need_t;
 static const float need_lasts_s[NEEDS] = {6 * 3600.0f, 4 * 3600.0f, 3 * 3600.0f};
 static const char *const need_names[NEEDS] = {"food", "play", "company"};
@@ -75,7 +76,7 @@ typedef struct {
     uint32_t sig;
 } thing_t;
 
-typedef struct { uint8_t version, level[NEEDS], pile, reserved[3]; } kept_t;
+typedef struct { uint8_t version, level[NEEDS], pile, guest_pile, reserved[2]; } kept_t;
 
 static struct cat_state {
     /* the owner's choices */
@@ -117,7 +118,8 @@ static struct cat_state {
     uint32_t replied_at_ms;
 #endif
     thing_t things[THINGS + 1]; /* the last one takes what does not fit and is never drawn */
-    int bowl, ball, pile, mark;
+    int bowl, ball, pile, guest_pile, mark;
+    uint32_t guest_since_s;
     /* the screen */
     lv_obj_t *stage;
     lv_timer_t *timer;
@@ -145,7 +147,7 @@ static bool night(void)
 static void keep(void)
 {
     if (cat.testing) return;
-    kept_t now = {.version = 1, .pile = cat.pile >= 0};
+    kept_t now = {.version = 1, .pile = cat.pile >= 0, .guest_pile = cat.guest_pile >= 0};
     for (int n = 0; n < NEEDS; ++n) now.level[n] = (uint8_t)lroundf(cat.need[n] * 16);
     if (!memcmp(&now, &cat.kept, sizeof(now))) return;
     cat.kept = now;
@@ -176,7 +178,7 @@ static void thing_drop(int *slot)
 static void at_home(void)
 {
     for (int n = 0; n <= THINGS; ++n) cat.things[n].kind = T_NONE;
-    cat.bowl = cat.ball = cat.pile = cat.mark = cat.queued = cat.wants = -1;
+    cat.bowl = cat.ball = cat.pile = cat.guest_pile = cat.mark = cat.queued = cat.wants = -1;
     cat.x = HOME_X;
     cat.y = FLOOR;
     cat.dir = 1;
@@ -215,6 +217,7 @@ static void load(void)
         cat.kept = kept;
         for (int n = 0; n < NEEDS; ++n) cat.need[n] = (kept.level[n] > 16 ? 16 : kept.level[n]) / 16.0f;
         if (kept.pile) cat.pile = thing_new(CAT_PILE, PILE_X, FLOOR);
+        if (kept.guest_pile) cat.guest_pile = thing_new(CAT_PILE, GUEST_PILE_X, FLOOR);
     }
     cat.seed = lv_tick_get() * 2654435761u + 12345u;
 }
@@ -266,6 +269,9 @@ static void announce(void)
 }
 static void given(need_t need)
 {
+    /* Extra servings never postpone the first meal. Visits use this path too. */
+    if (need == NEED_FOOD && !cat.owes_at_s)
+        cat.owes_at_s = cat.world.uptime_s + MEAL_TO_PILE_S;
     cat.need[need] = 1;
     cat.ignored[need] = 0;
     keep();
@@ -361,6 +367,8 @@ static bool act_tummy(void)
 static bool act_eat(void)
 {
     BEGIN;
+    /* Serve once, even if a dock action or a page change cuts the meal short. */
+    given(NEED_FOOD);
     cat.bowl = thing_new(CAT_BOWL_FULL, BOWL_X, FLOOR);
     say(CAT_SAYS_TRILL);
     WALK(BOWL_X - U(26), U(2));
@@ -372,7 +380,6 @@ static bool act_eat(void)
         if (cat.i == 30 && cat.bowl >= 0) cat.things[cat.bowl].prop = CAT_BOWL_EMPTY;
         YIELD;
     }
-    given(NEED_FOOD);
     HOLD(CAT_STAND, 3);
     for (cat.i = 0; cat.i < 8; ++cat.i) { /* and licks a paw afterwards */
         cat.pose = CAT_WASH_A;
@@ -381,8 +388,20 @@ static bool act_eat(void)
     }
     cat.dy = 0;
     thing_drop(&cat.bowl);
-    cat.owes_at_s = cat.world.uptime_s + MEAL_TO_PILE_S;
     END;
+}
+static bool pile_due(void)
+{
+    return cat.owes_at_s && cat.world.uptime_s >= cat.owes_at_s;
+}
+static void show(void);
+static void leave_pile(void)
+{
+    if (cat.pile >= 0) return;
+    cat.pile = thing_new(CAT_PILE, PILE_X, FLOOR);
+    cat.pile_since_s = cat.world.uptime_s;
+    keep();
+    if (cat.rest < 2) show();
 }
 static bool act_poop(void)
 {
@@ -396,11 +415,8 @@ static bool act_poop(void)
         YIELD;
     }
     cat.dx = 0;
-    if (cat.pile < 0) {
-        cat.pile = thing_new(CAT_PILE, PILE_X, FLOOR);
-        cat.pile_since_s = cat.world.uptime_s;
-        keep();
-    }
+    cat.owes_at_s = 0;
+    leave_pile();
     HOLD(CAT_SQUAT, 3);
     WALK(cat.x - U(40), U(2));
     cat.dir = 1;
@@ -1052,6 +1068,10 @@ static bool may_ask(void)
 }
 static void choose(void)
 {
+    if (pile_due() && cat.pile < 0) {
+        start(A_POOP);
+        return;
+    }
     if (may_ask())
         for (int n = 0; n < NEEDS; ++n)
             if (cat.need[n] < 0.25f) {
@@ -1059,11 +1079,6 @@ static void choose(void)
                 cat.wants = n;
                 return;
             }
-    if (cat.owes_at_s && cat.world.uptime_s >= cat.owes_at_s && cat.pile < 0) {
-        cat.owes_at_s = 0;
-        start(A_POOP);
-        return;
-    }
     if (night()) {
         start(A_SLEEP);
         return;
@@ -1120,7 +1135,10 @@ static void tick(void)
 /* ---- touch ---- */
 static bool on_pile(int x, int y)
 {
-    return cat.pile >= 0 && abs(x - (int)cat.things[cat.pile].x) < U(14) + place.around && y > FLOOR - U(22) - place.around && y < FLOOR + 6;
+    if (y < FLOOR-45 || y >= FLOOR+4) return false;
+    // Keep the enlarged tap area off the resting cat and clock.
+    return (cat.pile >= 0 && abs(x-PILE_X)<=21) ||
+           (cat.guest_pile >= 0 && abs(x-GUEST_PILE_X)<=21);
 }
 static bool on_cat(int x, int y)
 {
@@ -1167,12 +1185,17 @@ static void next_pet(void)
 }
 #endif
 /* A touch at (x, y) on the page; true when it was the cat's. */
+static void clean_pile(bool guest)
+{
+    thing_drop(guest ? &cat.guest_pile : &cat.pile);
+    say(CAT_SAYS_TRILL);
+    keep();
+}
+
 static bool touched(int x, int y)
 {
     if (on_pile(x, y)) {
-        thing_drop(&cat.pile);
-        say(CAT_SAYS_TRILL);
-        keep();
+        clean_pile(cat.guest_pile>=0 && (cat.pile<0 || abs(x-GUEST_PILE_X)<abs(x-PILE_X)));
         return true;
     }
     if (!on_cat(x, y)) return false;
@@ -1359,6 +1382,36 @@ static void draw_toy(lv_layer_t *layer, const lv_area_t *page, const thing_t *t)
     }
 }
 #endif
+// Three staggered wisps curl upward, thin out and fade. The regular cat
+// timer advances them at four frames per second only while Home is awake.
+static void draw_pile(lv_layer_t *layer, const lv_area_t *page, int x, int scale, unsigned phase)
+{
+    const cat_prop_art_t *art=&cat_props[CAT_PILE];
+    int left=x-art->w*scale/2, top=FLOOR-art->h*scale;
+    if (page->x1+left+art->w*scale<=layer->_clip_area.x1 ||
+        page->x1+left>layer->_clip_area.x2 || page->y1+FLOOR<=layer->_clip_area.y1 ||
+        page->y1+top-8*scale>layer->_clip_area.y2) return;
+    for (int r=0;r<art->h;++r) {
+        for (int c=0;c<art->w;) {
+            int cell=cell_at(art->cells,r*art->w+c), n=1;
+            while (c+n<art->w && cell_at(art->cells,r*art->w+c+n)==cell) ++n;
+            if (cell) kit_fill(layer,page,left+scale*c,top+scale*r,scale*n,scale,cat_pile_ink[cell]);
+            c+=n;
+        }
+    }
+    static const int8_t curve[]={0,0,1,1,0,0,-1,-1};
+    static const int mist[]={0xe5ff9c,0xb2eb85,0x76c495,0x61988f};
+    for (int i=0;i<3;++i) {
+        int count=(i==1 ? 7 : 5)+((phase+2*i)/4)%2;
+        for (int h=0;h<count;++h) {
+            int bend=curve[(h+2*i-phase)&7];
+            int px=x+(i-1)*3*scale+2*bend-1;
+            int y=top-(h+1)*scale+(i==1 ? 0 : scale);
+            kit_fill(layer,page,px,y,2,scale,mist[h/2]);
+        }
+    }
+}
+
 static lv_area_t thing_box(const thing_t *thing)
 {
 #if DAYLIGHT_STAGE >= 4
@@ -1366,6 +1419,7 @@ static lv_area_t thing_box(const thing_t *thing)
 #endif
     if (thing->kind == T_SCRATCH) return (lv_area_t){(int)thing->x, (int)thing->y, (int)thing->x + 3 * CELL - 1, (int)thing->y + 4 * CELL - 1};
     lv_area_t box = box_of(thing->x, thing->y, cat_props[thing->prop].w, cat_props[thing->prop].h);
+    if (thing->prop == CAT_PILE) box.y1-=8*CELL;
     if (thing->thread) {
         int from = (int)lroundf(thing->from);
         if (from < box.x1) box.x1 = from;
@@ -1392,6 +1446,13 @@ static void draw_pet(lv_layer_t *layer, const lv_area_t *page)
     }
 }
 #endif
+#if DAYLIGHT_STAGE >= 4
+static int visit_pile_x(bool guest)
+{
+    if (FLOOR<100) return guest ? 187 : 299;
+    return guest ? GUEST_PILE_X : PILE_X;
+}
+#endif
 static void draw(lv_event_t *event)
 {
     lv_layer_t *layer = lv_event_get_layer(event);
@@ -1400,7 +1461,17 @@ static void draw(lv_event_t *event)
 #if DAYLIGHT_STAGE >= 4
     if(!cat.testing && visits_active()) {
         visit_care_t care=visits_care_state();
+        care.pile[0]=cat.guest_pile>=0;
+        care.pile[1]=cat.pile>=0;
+        care.squat[0]=care.pile[0] && cat.guest_since_s && cat.world.uptime_s-cat.guest_since_s<2;
+        care.squat[1]=care.pile[1] && cat.pile_since_s && cat.world.uptime_s-cat.pile_since_s<2;
         visit_scene_draw(layer,&page,FLOOR,visits_away(),visits_peer(),visits_elapsed(),visits_cheer_age(),&care);
+        if (!visits_away()) {
+            int scale=FLOOR<100 ? 2 : CELL;
+            unsigned phase=visits_elapsed()/250;
+            if (care.pile[0]) draw_pile(layer,&page,visit_pile_x(true),scale,phase);
+            if (care.pile[1]) draw_pile(layer,&page,visit_pile_x(false),scale,phase);
+        }
         return;
     }
 #endif
@@ -1419,6 +1490,10 @@ static void draw(lv_event_t *event)
                     int x = (int)thing->x + stroke * 2 * CELL, y = (int)thing->y + (stroke + cell) * CELL;
                     if (!cat.sky_lit || cat.sky_lit(x + CELL / 2, y + CELL / 2)) kit_fill(layer, &page, x, y, CELL, CELL, KIT_DEEP);
                 }
+            continue;
+        }
+        if (thing->prop == CAT_PILE) {
+            draw_pile(layer,&page,(int)thing->x,CELL,cat.ticks/2);
             continue;
         }
         const cat_prop_art_t *art = &cat_props[thing->prop];
@@ -1460,7 +1535,9 @@ static void show(void)
     for (int n = 0; n < THINGS; ++n) {
         thing_t *thing = &cat.things[n];
         bool shown = thing->kind != T_NONE && !thing->hide;
-        item(&thing->was, &thing->was_shown, &thing->sig, shown, shown ? thing_box(thing) : thing->was, thing->kind << 8 | thing->prop);
+        uint32_t sig=thing->kind << 8 | thing->prop;
+        if (shown && thing->kind==T_PROP && thing->prop==CAT_PILE) sig|=((cat.ticks/2)%8)<<16;
+        item(&thing->was, &thing->was_shown, &thing->sig, shown, shown ? thing_box(thing) : thing->was, sig);
     }
 }
 static bool showing(void)
@@ -1535,6 +1612,12 @@ static bool visit_frame(void)
     }
     if(!on_home) { on_home=true; visits_resume(); }
     visits_tick();
+    if (visits_take_pile() && cat.guest_pile < 0) {
+        cat.guest_pile = thing_new(CAT_PILE, GUEST_PILE_X, FLOOR);
+        cat.guest_since_s = cat.world.uptime_s;
+        keep();
+        show();
+    }
     ui_invite_dock(visits_available());
     int next=visits_asking()?ASK:visits_waiting()?WAIT:visits_finding()?SEARCH:PLAIN;
     if(FLOOR<100 && visits_active() && !visits_away())next=CARE;
@@ -1566,6 +1649,11 @@ static bool visit_frame(void)
         lv_obj_invalidate(cat.stage);
     }
     if(!visiting)return false;
+    if (pile_due()) {
+        if (!walked_out) leave_pile();
+        /* Older hosts cannot receive this event. Keep it until home. */
+        if (!walked_out || visits_leave_pile()) cat.owes_at_s = 0;
+    }
     if(walked_out && last_print<4 && visits_elapsed()/375>=last_print) {
         ++last_print;
         paw_step();
@@ -1582,18 +1670,28 @@ static bool visit_frame(void)
         given(NEED_PLAY);
     }
     lv_area_t area={FLOOR<100?178:32,FLOOR-68,FLOOR<100?305:287,FLOOR-1};
+    if (!walked_out && cat.guest_pile>=0) area.x1=FLOOR<100 ? 178 : 10;
+    if (!walked_out && cat.pile>=0) area.x2=FLOOR<100 ? 308 : 315;
     smudge(&area);
     return true;
 }
 
+static bool visit_on_pile(int x,int y)
+{
+    if (y<FLOOR-(FLOOR<100 ? 34 : 45) || y>=FLOOR+3) return false;
+    int reach=FLOOR<100 ? 15 : 21;
+    return (cat.guest_pile>=0 && abs(x-visit_pile_x(true))<=reach) ||
+           (cat.pile>=0 && abs(x-visit_pile_x(false))<=reach);
+}
 static bool visit_hit(int x,int y)
 {
     if(visits_away())return visit_scene_bell(x,y,FLOOR);
+    if (visit_on_pile(x,y)) return true;
     return y>=FLOOR-68 && y<FLOOR &&
            (FLOOR<100 ? x>=178 && x<=305 : x>=43 && x<=277);
 }
 
-static void visit_tap(int x)
+static void visit_tap(int x,int y)
 {
     if(visits_away()) {
         visits_recall();
@@ -1603,6 +1701,11 @@ static void visit_tap(int x)
         cat.dir=1;
         start(A_STRETCH);
     } else {
+        if (visit_on_pile(x,y)) {
+            clean_pile(x<=(FLOOR<100?242:160));
+            lv_obj_invalidate(cat.stage);
+            return;
+        }
         int middle=FLOOR<100?242:160;
         if(abs(x-middle)>(FLOOR<100?8:24))visits_select(x<middle);
         visits_cheer();
@@ -1651,7 +1754,7 @@ static void tapped(lv_event_t *event)
     lv_obj_get_coords(cat.stage, &page);
 #if DAYLIGHT_STAGE >= 4
     if(visits_active()) {
-        if(visit_hit(at.x-page.x1,at.y-page.y1))visit_tap(at.x-page.x1);
+        if(visit_hit(at.x-page.x1,at.y-page.y1))visit_tap(at.x-page.x1,at.y-page.y1);
         return;
     }
 #endif
@@ -1705,7 +1808,7 @@ bool cat_held(int x, int y)
 #if DAYLIGHT_STAGE >= 4
     if(visits_active()) {
         if(!visit_hit(x,y))return false;
-        visit_tap(x);
+        visit_tap(x,y);
         return true;
     }
 #endif
@@ -1740,6 +1843,10 @@ void cat_attach_at(lv_obj_t *page, const cat_place_t *where)
         place = *where;
         settle();
         if (pile) cat.things[cat.pile].x = (float)PILE_X, cat.things[cat.pile].y = (float)FLOOR;
+        if (cat.guest_pile >= 0) {
+            cat.things[cat.guest_pile].x = GUEST_PILE_X;
+            cat.things[cat.guest_pile].y = FLOOR;
+        }
         cat.x = (float)HOME_X;
         cat.sky_r = 0;
     }
@@ -1781,12 +1888,12 @@ static void attach(lv_obj_t *page)
     cat.timer = lv_timer_create(beat, TICK_MS, NULL);
     if (cat.rest) lv_timer_pause(cat.timer);
 }
-/* It stops what it was doing and is on the card with nothing out but its pile. */
+/* Stop the current activity but leave any piles on the ground. */
 static void settle(void)
 {
     int pile = cat.pile;
     for (int n = 0; n <= THINGS; ++n)
-        if (n != pile) cat.things[n].kind = T_NONE;
+        if (n != pile && n != cat.guest_pile) cat.things[n].kind = T_NONE;
     cat.bowl = cat.ball = cat.mark = cat.queued = cat.wants = -1;
     cat.y = FLOOR;
     cat.x = card(cat.x);
@@ -1829,8 +1936,6 @@ void cat_care(cat_action_t action)
     switch (action) {
     case CAT_FEED:
         if (cat.act != A_EAT) start(A_EAT);
-        // The bowl was served even if another dock button changes the animation.
-        given(NEED_FOOD);
         speak(CAT_SAYS_TRILL, true);
         break;
     case CAT_PLAY:
@@ -1906,7 +2011,28 @@ void cat_world(const cat_world_t *world)
         keep();
     }
     if (minute) cat.minute_turned = true;
+    /* The animation timer stops off Home, on dim and during a visit.
+       Visits route the event to the host in visit_frame(). Otherwise let
+       a game, climb or meal finish without losing the two-minute limit. */
+    if (pile_due()
+#if DAYLIGHT_STAGE >= 4
+        && (cat.testing || !visits_active())
+#endif
+    ) {
+        if (cat.pile >= 0) cat.owes_at_s = 0;
+        else if (cat.rest || (!cat.testing && !showing()) || world->alarm ||
+                 world->uptime_s - cat.owes_at_s >= PILE_GRACE_S) {
+            if (cat.act == A_POOP) settle();
+            cat.owes_at_s = 0;
+            leave_pile();
+        } else if (cat.act == A_IDLE || cat.act == A_SLEEP) start(A_POOP);
+    }
     /* A pile left alone is gone by morning. */
+    if (cat.guest_pile >= 0 && (morning || world->uptime_s - cat.guest_since_s > PILE_LASTS_S)) {
+        thing_drop(&cat.guest_pile);
+        keep();
+        show();
+    }
     if (cat.pile >= 0 && (morning || world->uptime_s - cat.pile_since_s > PILE_LASTS_S)) {
         thing_drop(&cat.pile);
         keep();
@@ -2082,8 +2208,8 @@ void cat_report(char *out, size_t capacity)
     if (capacity) {
         size_t n=strlen(out);
         const cat_look_t *p=&cat.look;
-        snprintf(out+n,capacity-n," look=%02x%02x%02x%02x%02x%02x%02x%02x steps=%u named=%d",
-                 p->fur,p->pattern,p->ink,p->eyes,p->ears,p->bib,p->item,p->trim,(unsigned)paw_count,cat.name[0]!=0);
+        snprintf(out+n,capacity-n," look=%02x%02x%02x%02x%02x%02x%02x%02x steps=%u named=%d guest_pile=%d",
+                 p->fur,p->pattern,p->ink,p->eyes,p->ears,p->bib,p->item,p->trim,(unsigned)paw_count,cat.name[0]!=0,cat.guest_pile>=0);
     }
 #endif
 }
@@ -2125,6 +2251,53 @@ static void test_world(int hour, uint32_t uptime_s)
     world.hour = hour;
     world.uptime_s = uptime_s;
     cat_world(&world);
+}
+static bool test_meals(void)
+{
+    at_home();
+    cat.owes_at_s = 0;
+    uint32_t now = cat.world.uptime_s;
+    test_world(23, now);
+    unsigned sounds = cat.said_count;
+    start(A_EAT);
+    tick(); /* Feed was served, then a different action interrupted the animation. */
+    if (cat.owes_at_s != now + 90) return fail("No timer for a served meal");
+    test_world(23, now + 30);
+    given(NEED_FOOD);
+    start(A_SLEEP);
+    for (int i = 0; i < 30; ++i) tick();
+    test_world(23, now + 89);
+    if (!cat.asleep || cat.pile >= 0) return fail("Early pile");
+    test_world(23, now + 90);
+    unsigned before = test.ticks;
+    if (cat.act != A_POOP || !run_out("night meal") || cat.pile < 0 || cat.owes_at_s ||
+        (test.ticks - before) * TICK_MS > 30000 || cat.said_count != sounds) return fail("Night meal timing or sound");
+    int pile = cat.pile;
+    leave_pile();
+    if (cat.pile != pile || !touched(PILE_X, FLOOR - 4) || cat.pile >= 0) return fail("Pile cleanup");
+
+#if DAYLIGHT_STAGE >= 4
+    visit_needs(1u << CAT_FEED);
+#else
+    given(NEED_FOOD);
+#endif
+    settle(); /* Back from a visit. The display dims before the timer expires. */
+    cat_rest(1);
+    test_world(23, now + 180);
+    if (!cat.dozing || cat.pile < 0 || cat.owes_at_s || cat.said_count != sounds)
+        return fail("Dimmed meal timer");
+    cat_rest(0);
+    if (!touched(PILE_X, FLOOR - 4) || !run_out("wake after meal")) return fail("Wake after meal");
+
+    test_world(12, now + 200);
+    given(NEED_FOOD);
+    start(A_YARN);
+    tick();
+    test_world(12, now + 290);
+    if (cat.act != A_YARN || cat.pile >= 0) return fail("Interrupted play");
+    test_world(12, now + 319);
+    if (cat.act != A_YARN || cat.pile < 0 || cat.owes_at_s) return fail("Meal exceeded two minutes");
+    return true;
 }
 #if DAYLIGHT_STAGE >= 4
 static bool test_playthings(void)
@@ -2421,6 +2594,7 @@ static bool on_the_card_test(char *message, size_t capacity)
     cat.rest = 0;
     cat.seed = 20261207;
     cat.said_count = 0;
+    cat.owes_at_s = 0;
 #if DAYLIGHT_STAGE >= 4
     cat.replied = false;
 #endif
@@ -2430,6 +2604,7 @@ static bool on_the_card_test(char *message, size_t capacity)
     at_home();
     test_world(12, 1000);
     bool ok = rules();
+    if (ok) ok = test_meals();
 #if DAYLIGHT_STAGE >= 4
     if (ok) ok = test_playthings();
     if (ok) ok = test_replies();

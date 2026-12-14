@@ -230,7 +230,7 @@ void fidget_tile(lv_obj_t *tile, int slot, int height)
     d->icon(w/2,(height-18)/2);
     const char *label=name(d);
     if (d==&fidget_wrap && !g_ru()) label="Bubbles";
-    if (d==&fidget_planet && g_ru()) label="Дино";
+    if (d==&fidget_planet && g_ru()) label="Орбита";
     arcade_fit(w/2,height-20,w-6,2,G_WHITE,label);
     attach_tile(tile,art,w,height);
 }

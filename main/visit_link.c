@@ -70,6 +70,27 @@ void visit_link_care(visit_link_t *v, unsigned action, uint32_t now)
     v->link.me.data[VISIT_CARE_MASK]=v->care_mask;
 }
 
+bool visit_link_leave_pile(visit_link_t *v)
+{
+    if (!v->active || !v->away || !(v->link.other.flags&VISIT_ACCEPTS_PILE) ||
+        (v->link.me.flags&VISIT_LEFT_PILE)) return false;
+    // Repeat through the last snapshot, even if the owner rings the bell.
+    v->link.me.flags|=VISIT_LEFT_PILE;
+    return true;
+}
+
+bool visit_link_take_pile(visit_link_t *v)
+{
+    const vs_frame_t *p=&v->link.other;
+    // vs_accept has already checked both session IDs and sequence numbers.
+    // Only an arrived guest can leave one. A cleaned pile stays gone.
+    if (v->pile_taken || v->away || !(v->link.me.flags&VISIT_ACCEPTS_PILE) ||
+        !(p->flags&VS_ACK) || !(p->flags&VISIT_LEFT_PILE) || (p->flags&VISIT_ACCEPTS_PILE) ||
+        !(v->active || (v->closing && !v->done && p->phase==VS_FINISH))) return false;
+    v->pile_taken=true;
+    return true;
+}
+
 static void receive_care(visit_link_t *v, uint32_t now)
 {
     const vs_frame_t *p=&v->link.other;
@@ -145,6 +166,7 @@ void visit_link_step(visit_link_t *v, uint32_t now)
         v->started=now;
         v->active=true;
         m->flags|=VS_ACK;
+        if (!v->away) m->flags|=VISIT_ACCEPTS_PILE;
         if (!v->key) v->key=vs_seed(l); // peer nonces are distinct
     }
     if (v->away) receive_care(v,now);

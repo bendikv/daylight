@@ -269,6 +269,9 @@ unsigned visits_received_care(void)
     return visits_away()?visit.session.care_mask:0;
 }
 
+bool visits_leave_pile(void) { return visit_link_leave_pile(&visit.session); }
+bool visits_take_pile(void) { return visit_link_take_pile(&visit.session); }
+
 #ifdef ESP_PLATFORM
 // Two overlapping, fading bell notes through the normal short-sound mixer.
 static size_t bell(int16_t *out,size_t capacity,bool first,int volume)
@@ -334,6 +337,12 @@ void visits_simulate(bool on,bool away)
     visit.mode=SEND;
     visit.peer=(cat_look_t){.fur=7,.pattern=6,.ink=5,.ears=7};
     visit.session=(visit_link_t){.active=true,.away=away,.started=lv_tick_get(),.cheer=lv_tick_get()-2000};
+    visit.session.link.me.flags=VS_ACK | (away ? 0 : VISIT_ACCEPTS_PILE);
+    visit.session.link.other.flags=VS_ACK | (away ? VISIT_ACCEPTS_PILE : 0);
+}
+void visits_simulate_pile(void)
+{
+    if(visits_active() && !visits_away())visit.session.link.other.flags|=VISIT_LEFT_PILE;
 }
 
 static void reply_to_beacon(visit_link_t *peer)
