@@ -1,15 +1,17 @@
 <h1 align="center">
-  <a href="docs/media/daylight.mp4?raw=true">
+  <a href="https://github.com/bendikv/daylight/releases/download/film-good-company/Daylight-Good-Company.mp4">
     <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/daylight.png">
-      <img src="docs/media/daylight.gif" width="100%" alt="Daylight — watch the 32-second film">
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/good-company-banner.png">
+      <img src="docs/media/good-company.gif" width="100%" alt="Daylight — two cats at sunset. Watch Good Company, a 48-second film.">
     </picture>
   </a>
 </h1>
 
 **Daylight 0.9.0** is standalone ESP32-S3 firmware for the **M5Stack CoreS3 SE** and the round **EMO-Dot 1.8**. A pixel cat lives on your clock. Both devices have **32 built-in apps**, from Focus Timer and Voice Notes to a web reader and an SD file manager. Swipe left from Home once for **[10 games](#games)** or twice for **[six Anti-stress toys](#anti-stress)**. Eight games support [two nearby cats](#play-together).
 
-[*Still Awake?*](docs/media/daylight.mp4) (MP4, 32 s, 1080p) · [App gallery](docs/media/apps.png) · [Hardware](#choose-your-device) · [Build](#build-and-update) · [Try the simulator](#try-the-simulator)
+**Good Company** (48 s, 1080p, stereo) · [Widescreen](https://github.com/bendikv/daylight/releases/download/film-good-company/Daylight-Good-Company.mp4) · [Vertical](https://github.com/bendikv/daylight/releases/download/film-good-company/Daylight-Good-Company-Vertical.mp4)
+
+[Earlier film · *Still Awake?*](docs/media/daylight.mp4) · [App gallery](docs/media/apps.png) · [Hardware](#choose-your-device) · [Build](#build-and-update) · [Try the simulator](#try-the-simulator)
 
 <p align="center">
   <a href="docs/media/scenic.png"><img src="docs/media/scenic.png" width="34%" alt="CoreS3 Scenic Home at sunset with the cat and five app shortcuts"></a>
@@ -187,4 +189,4 @@ Run `build/sim/daylight-sim --screenshots build/screens` to exercise touch navig
 
 [USB companion](tools/daylightctl.py) · [Sample app](examples/sd-counter/) · [Cat sound credits](LICENSES/cat-sounds.md)
 
-*The film combines a 3D model with animated Daylight artwork and simulator screens. The screenshots above use sample data.*
+*Good Company* combines 3D product models, original pixel animation and footage from the Daylight simulators. Two simulator instances play the same Bounce match. The music is *Two Little Suns*. The screenshots use sample data.
