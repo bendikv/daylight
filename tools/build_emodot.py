@@ -25,14 +25,12 @@ def prepare(stage, wamr):
         shutil.copy2(BOARD / name, stage)
     defaults = (ROOT / "sdkconfig.defaults").read_text().splitlines()
     skip = ("CONFIG_SPIRAM_MODE_", "CONFIG_SPIRAM_SPEED_", "CONFIG_SPIRAM_IGNORE_NOTFOUND",
-            "CONFIG_BSP_", "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE",
-            "CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT", "CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT",
-            "CONFIG_LOG_DEFAULT_LEVEL_ERROR", "CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT", "CONFIG_MBEDTLS_TLS_CLIENT_ONLY")
+            "CONFIG_BSP_")
     defaults = [s for s in defaults if not s.startswith(skip)]
     defaults += ["CONFIG_PARTITION_TABLE_CUSTOM=y", 'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"',
                  "CONFIG_SPIRAM_MODE_OCT=y", "CONFIG_SPIRAM_SPEED_80M=y",
                  "CONFIG_SPIRAM_IGNORE_NOTFOUND=n", "CONFIG_CODEC_ES8311_SUPPORT=y",
-                 "CONFIG_CODEC_ES7210_SUPPORT=y", "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=n"]
+                 "CONFIG_CODEC_ES7210_SUPPORT=y"]
     (stage / "sdkconfig.defaults").write_text("\n".join(defaults) + "\n")
     dst = stage / "main"
     dst.mkdir(exist_ok=True)
@@ -60,10 +58,12 @@ def main():
         build = stage / ".pio/build/emodot"
         out = ROOT / "dist/emodot"
         out.mkdir(parents=True, exist_ok=True)
-        if "0x620000 " not in (build/"app-flash_args").read_text():
+        if "#define CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE 1" not in (build/"config/sdkconfig.h").read_text():
+            raise ValueError("Rollback is disabled. Use a fresh --stage to pick up the OTA defaults.")
+        if "0x370000 " not in (build/"app-flash_args").read_text():
             raise ValueError("ESP-IDF did not select the EMO-Dot partition layout")
         app = (build / "firmware.bin").read_bytes()
-        if app[80:112].split(b"\0")[0] != b"daylight_emodot" or len(app) > 0x300000:
+        if app[80:112].split(b"\0")[0] != b"daylight_emodot" or len(app) > 0x290000:
             raise ValueError("Unexpected EMO-Dot app image")
         files = {"daylight-emodot.bin": app, "partitions.bin": (build / "partitions.bin").read_bytes()}
         for name, data in files.items():

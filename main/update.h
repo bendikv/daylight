@@ -22,7 +22,9 @@ extern "C" {
    On a device whose flash was laid out before there were two copies, every
    call here says so and changes nothing. */
 
-enum { UPDATE_TRIAL_S = 30 };
+enum { UPDATE_TRIAL_S = 30, EMODOT_IMAGE_MAX = 0x290000 };
+/* False on the previous EMO-Dot single application layout. */
+bool update_slots_ready(void);
 
 /* "running=ota_0 state=confirmed version=0.9.0 other=ota_1:0.9.0 room=2555904" */
 void update_report(char *out, size_t capacity);

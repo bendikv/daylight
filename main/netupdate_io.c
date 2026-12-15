@@ -113,7 +113,8 @@ static void spawn(void (*job)(void))
 {
     /* The stack is in internal memory: the task writes the flash. */
     if (xTaskCreate(work, "day_update", 10240, (void *)job, 3, NULL) != pdPASS) {
-        job(); /* no room for a task: do it here, slowly, rather than leave it "checking" for ever */
+        /* A periodic check must never run networking on the UI thread. */
+        netupdate_task_unavailable();
     }
 }
 

@@ -276,7 +276,11 @@ static void interpret_line(const char *line)
         else if (!strcmp(word, "check")) netupdate_check();
         else if (!strcmp(word, "install") || !strcmp(word, "reinstall")) {
             power_state_t power = board_get_power();
+#ifdef CONFIG_DAYLIGHT_EMODOT
+            bool power_ok = power.source == POWER_USB || power.source == POWER_EXTERNAL || power.battery_pct >= 30;
+#else
             bool power_ok = power.source != POWER_BATTERY || power.battery_pct >= 30;
+#endif
             if (word[0] == 'r') netupdate_reinstall(power_ok); else netupdate_install(power_ok);
         } else if (!strcmp(word, "cancel")) netupdate_cancel();
         else if (*word) ok = false;

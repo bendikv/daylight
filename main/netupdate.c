@@ -109,7 +109,15 @@ static bool signed_by(const uint8_t *key, const uint8_t digest[32], const uint8_
 }
 #endif
 
-static const char AREA[] = "dl_update", CONFIG_KEY[] = "origin_v2";
+#ifdef CONFIG_DAYLIGHT_EMODOT
+/* Separate from any experimental Core feed or credentials stored before
+   migration. A deliberate "source none" still survives a restart. */
+static const char AREA[] = "dl_emo_ota";
+static const char CAT_FEED[] = "https://raw.githubusercontent.com/bendikv/daylight/emodot-updates/daylight-update.txt";
+#else
+static const char AREA[] = "dl_update";
+#endif
+static const char CONFIG_KEY[] = "origin_v2";
 typedef struct {
     char source[NU_URL_MOST + 1], token[NU_TOKEN_MOST + 1];
 } update_config_t;
@@ -268,6 +276,11 @@ static void move(nu_state_t state, const char *message)
     if (!nu.self_test) events_post(EVENT_UPDATE);
 }
 
+void netupdate_task_unavailable(void)
+{
+    move(NU_FAILED, N_("No memory for the request"));
+}
+
 static void describe_source(void)
 {
     size_t origin = origin_length(nu.config.source), scheme = nu.config.source[4] == 's' ? 8 : 7;
@@ -385,6 +398,20 @@ static void check_job(void)
         move(NU_FAILED, why);
         return;
     }
+    /* The image field is covered by the signature. Refuse the other
+       board's feed before offering anything or opening the spare slot.
+       Self-test fixtures have their own throwaway verification key. */
+    if (nu.key == update_key) {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        bool fits = !strcmp(offer.image, "daylight-emodot.bin") && offer.size <= EMODOT_IMAGE_MAX;
+#else
+        bool fits = strcmp(offer.image, "daylight-emodot.bin") != 0;
+#endif
+        if (!fits) {
+            move(NU_FAILED, N_("The release is not signed for this device"));
+            return;
+        }
+    }
     char image[NU_URL_MOST + 1];
     if (!nu_resolve(nu.config.source, offer.image, image, sizeof(image))) {
         move(NU_FAILED, N_("The release names an image it cannot reach"));
@@ -410,15 +437,56 @@ typedef struct {
     hash_t hash;
     uint32_t received, size, told;
     const char *reason;
+    const nu_release_t *offer;
+    uint8_t header[0xb4]; /* ESP header through the build ID in esp_app_desc_t */
+    char refusal[sizeof(nu.view.message)];
+    bool opened;
 } pour_t;
+
+/* Beginning an ESP-IDF transfer invalidates the spare slot's OTA record.
+   Wait for a matching header first, even if split across HTTP reads. */
+static bool open_image(pour_t *into)
+{
+    const uint8_t *h = into->header;
+    const char *project = "daylight";
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (nu.key == update_key) project = "daylight_emodot";
+#endif
+    uint8_t build[4];
+    if (h[0] != 0xe9 || memcmp(h+0x20, "\x32\x54\xcd\xab", 4) ||
+        strncmp((const char *)h+0x50, project, 32) ||
+        strncmp((const char *)h+0x30, into->offer->version, 32) ||
+        !from_hex(into->offer->build, build, 4) || memcmp(h+0xb0, build, 4)) {
+        into->reason = N_("The image is not the one that was signed");
+        return false;
+    }
+    if (!nu.port->begin(into->size, into->refusal, sizeof(into->refusal))) {
+        into->reason = into->refusal;
+        return false;
+    }
+    into->opened = true;
+    if (nu.port->write(h, sizeof(into->header))) return true;
+    into->reason = N_("The flash refused the update");
+    return false;
+}
 
 static bool pour(void *context, const void *data, size_t size)
 {
     pour_t *into = context;
     if (atomic_load(&nu.stop)) into->reason = N_("Stopped");
     else if (into->received + size > into->size) into->reason = N_("The image is larger than the release says");
-    else if (!nu.port->write(data, size)) into->reason = N_("The flash refused the update");
     if (into->reason) return false;
+    size_t prefix = 0;
+    if (!into->opened) {
+        size_t need = sizeof(into->header) - into->received;
+        prefix = size < need ? size : need;
+        memcpy(into->header + into->received, data, prefix);
+        if (prefix == need && !open_image(into)) return false;
+    }
+    if (size > prefix && !nu.port->write((const uint8_t *)data + prefix, size - prefix)) {
+        into->reason = N_("The flash refused the update");
+        return false;
+    }
     hash_add(&into->hash, data, size);
     into->received += (uint32_t)size;
     LOCK();
@@ -441,20 +509,16 @@ static void install_job(void)
     LOCK();
     offer = nu.view.offer;
     UNLOCK();
-    if (!nu.port->begin(offer.size, why, sizeof(why))) {
-        move(NU_FAILED, why);
-        return;
-    }
-    pour_t into = {.size = offer.size};
+    pour_t into = {.size = offer.size, .offer = &offer};
     uint8_t sum[32];
     hash_begin(&into.hash);
     bool arrived = fetch(offer.image, offer.size, pour, &into, why, sizeof(why));
     hash_end(&into.hash, sum);
-    const char *wrong = !arrived ? (into.reason ? into.reason : why[0] ? why : "The download stopped") :
+    const char *wrong = atomic_load(&nu.stop) ? N_("Stopped") : !arrived ? (into.reason ? into.reason : why[0] ? why : "The download stopped") :
                         into.received != offer.size ? N_("The image is shorter than the release says") :
                         memcmp(sum, offer.sha256, 32) ? N_("The image is not the one that was signed") : NULL;
     if (wrong) {
-        nu.port->abort();
+        if (into.opened) nu.port->abort();
         move(NU_FAILED, wrong);
         return;
     }
@@ -463,6 +527,7 @@ static void install_job(void)
         return;
     }
     remember_serial(offer.serial);
+    if (!nu.testing) settings_flush();
     move(NU_READY, NULL);
 }
 
@@ -677,6 +742,10 @@ void netupdate_init(void)
     nu.key = update_key;
     own_identity();
     load_config(&nu.config, AREA);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if (!settings_has(AREA, CONFIG_KEY) && !nu.config.source[0])
+        snprintf(nu.config.source, sizeof(nu.config.source), "%s", CAT_FEED);
+#endif
     uint32_t seen = 0;
     settings_read(AREA, "seen_v1", &seen, sizeof(seen));
     nu.seen = seen;
@@ -736,7 +805,7 @@ void nu_fixture_image(uint8_t *out, size_t from, size_t count, bool older)
 
 static struct {
     const char *text, *moved_from, *moved_to;
-    bool older, spoil, stall, offline;
+    bool older, spoil, stall, offline, missing, wrong_project;
     int calls;
     bool with_token[2];
     char asked[2][96];
@@ -757,14 +826,18 @@ static int fake_get(const char *url, const char *token, size_t most, nu_sink_t s
         return 302;
     }
     if (strstr(url, ".bin")) {
+        if (fake.missing) return 404;
         uint8_t block[500];
         for (size_t at = 0; at < NU_FIXTURE_SIZE; at += sizeof(block)) {
             size_t count = NU_FIXTURE_SIZE - at < sizeof(block) ? NU_FIXTURE_SIZE - at : sizeof(block);
             if (at + count > most) return 0;
             nu_fixture_image(block, at, count, fake.older);
             if (fake.spoil && at == 5000) block[7] ^= 1;
+            if (fake.wrong_project && !at) block[0x50] ^= 1;
             if (fake.stall && at == 10000) netupdate_cancel();
-            if (!sink(context, block, count)) return 0;
+            if (!at) {
+                if (!sink(context, block, 41) || !sink(context, block+41, count-41)) return 0;
+            } else if (!sink(context, block, count)) return 0;
         }
         return 200;
     }
@@ -917,6 +990,14 @@ static bool rules(char *message, size_t capacity)
     nu.seen = 0;
 
     /* A wrong byte, a stop, a missing network: nothing is chosen. */
+    again(NU_FIXTURE_NEW);
+    fake.missing = true;
+    if (!check() || !start_install(true, NU_AVAILABLE) || nu.view.state != NU_FAILED || fake.begun || fake.aborted)
+        return fail(message, capacity, "a missing image touched the fallback");
+    again(NU_FIXTURE_NEW);
+    fake.wrong_project = true;
+    if (!check() || !start_install(true, NU_AVAILABLE) || nu.view.state != NU_FAILED || fake.begun || fake.aborted)
+        return fail(message, capacity, "a wrong project touched the fallback");
     again(NU_FIXTURE_NEW);
     fake.spoil = true;
     if (!check() || !start_install(true, NU_AVAILABLE) || nu.view.state != NU_FAILED || !strstr(nu.view.message, "not the one") ||

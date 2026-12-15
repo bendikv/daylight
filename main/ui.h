@@ -24,8 +24,8 @@ struct _lv_obj_t *ui_classic_care(struct _lv_obj_t *stage);
 struct round_wallpaper;
 struct round_wallpaper ui_round_wallpaper(void);
 #endif
-/* For the simulator's tests: the start is over again, so the next time Wi-Fi
-   is joined the device looks for an update once more. */
+/* Simulate a new start for update checks. The next Wi-Fi connection is
+   due for a check. A saved EMO-Dot reminder survives the restart. */
 void ui_update_offer_reset(void);
 /* The language was changed from outside Settings: what is showing is built again. */
 void ui_language_changed(void);

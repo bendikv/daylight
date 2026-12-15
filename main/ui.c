@@ -3,6 +3,11 @@
 #include "lang.h"
 #include "cat.h"
 #include "netupdate.h"
+#ifdef CONFIG_DAYLIGHT_EMODOT
+#include "settings.h"
+#include "update.h"
+#include <stdlib.h>
+#endif
 #include "lock.h"
 #include "worker.h"
 #ifdef ESP_PLATFORM
@@ -126,7 +131,7 @@ static struct {
     bool loaded, awaiting_clock_save, power_wide;
     bool cat_page; /* Settings is showing its Cat page */
     bool update_page, standby_page;
-    int offer;        /* the update looked for at start: one of OFFER_... */
+    int offer;        /* automatic update check: one of OFFER_... */
     lv_obj_t *offer_overlay;
     bool restart_when_ready; /* Update now was chosen: the new firmware starts once it has arrived */
     int update_state;
@@ -163,6 +168,25 @@ static bool valid_digit(unsigned digit);
 static bool back_in_program(void);
 static void render_values(void);
 enum { OFFER_WAITS, OFFER_ASKED, OFFER_FOUND, OFFER_OVER };
+#ifdef CONFIG_DAYLIGHT_EMODOT
+enum { UPDATE_INTERVAL_S = 6 * 60 * 60 };
+typedef struct { uint32_t build, until; } reminder_t;
+static struct {
+    uint32_t next_check, offered, remind_at;
+    bool online, retry, reminder_loaded, save_when_set;
+    reminder_t later;
+} checks;
+static void postpone_update(void);
+#endif
+static bool update_power_ok(void)
+{
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    return ui.view.power.source == POWER_USB || ui.view.power.source == POWER_EXTERNAL ||
+           ui.view.power.battery_pct >= 30;
+#else
+    return ui.view.power.source != POWER_BATTERY || ui.view.power.battery_pct >= 30;
+#endif
+}
 static void confirm_delete(void);
 static void brightness_levels(void);
 static void alarm_sound_levels(void);
@@ -363,9 +387,19 @@ static void activate(int id)
             keyboard_letters(lang() == LANG_RUSSIAN);
             break;
         case NAV_UPDATE: ui.update_page = true; break;
-        case NAV_UPDATE_CHECK: netupdate_check(); return;
+        case NAV_UPDATE_CHECK:
+#ifdef CONFIG_DAYLIGHT_EMODOT
+            if(netupdate_check()) {
+                ui.offer = OFFER_OVER; /* Settings already shows the result. */
+                checks.next_check = ui.view.uptime_seconds + UPDATE_INTERVAL_S;
+                checks.retry = false;
+            }
+#else
+            netupdate_check();
+#endif
+            return;
         case NAV_UPDATE_INSTALL:
-            netupdate_install(ui.view.power.source != POWER_BATTERY || ui.view.power.battery_pct >= 30);
+            netupdate_install(update_power_ok());
             return;
         case NAV_UPDATE_CANCEL: netupdate_cancel(); return;
         case NAV_UPDATE_LATER:
@@ -374,9 +408,14 @@ static void activate(int id)
             lv_obj_delete(ui.offer_overlay);
             ui.offer_overlay = NULL;
             ui.offer = OFFER_OVER;
-            if(id == NAV_UPDATE_LATER) return;
+            if(id == NAV_UPDATE_LATER) {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+                postpone_update();
+#endif
+                return;
+            }
             /* The Update page shows how it goes, and why not if it does not start. */
-            ui.restart_when_ready = netupdate_install(ui.view.power.source != POWER_BATTERY || ui.view.power.battery_pct >= 30);
+            ui.restart_when_ready = netupdate_install(update_power_ok());
             close_drawer();
             close_controls();
             ui.app_origin = HOME;
@@ -1546,10 +1585,16 @@ static void update_settings(void)
     lv_obj_align(label(row, 0, 0, text, body_font, KIT_SKY), LV_ALIGN_RIGHT_MID, -12, 0);
 
 #ifdef CONFIG_DAYLIGHT_EMODOT
-    label(ui.screen, 18, 100, "EMO-Dot 1.8", body_font, KIT_SKY);
-    label(ui.screen, 18, 132, "360 x 360   /   16 MB + 8 MB", small_font, KIT_PAPER);
-    label(ui.screen, 18, 168, tr("Install updates over USB"), body_font, KIT_YELLOW);
-    return;
+    if(!update_slots_ready()) {
+        row = box(ui.screen, 12, 86, 296, 124, KIT_PANEL, 10);
+        label(row, 11, 12, V("One-time USB setup", "Настройка через USB"), body_font, KIT_YELLOW);
+        label(row, 11, 48, V("Connect EMO-Dot to a computer.", "Подключите EMO-Dot к компьютеру."), small_font, KIT_PAPER);
+        label(row, 11, 70, V("Install Daylight with two slots", "Установите Daylight с двумя слотами"), small_font, KIT_PAPER);
+        label(row, 11, 88, V("to get updates over Wi-Fi.", "для обновлений по Wi-Fi."), small_font, KIT_PAPER);
+        return;
+    }
+    if(v.source_set && (v.state == NU_IDLE || v.state == NU_CURRENT))
+        snprintf(detail, sizeof(detail), "%s", V("Checks every 6 hours on Wi-Fi", "Проверка каждые 6 часов по Wi-Fi"));
 #endif
     row = box(ui.screen, 12, 84, 296, 35, KIT_PANEL, 10);
     lv_obj_align(label(row, 0, 0, tr("Source"), body_font, KIT_PAPER), LV_ALIGN_LEFT_MID, 11, 0);
@@ -1578,11 +1623,89 @@ static void update_settings(void)
     else if(busy) button(ui.screen, 164, 193, 144, 39, KIT_PANEL, KIT_PAPER, tr("Cancel"), NAV_UPDATE_CANCEL, NULL);
     else if(v.state == NU_READY) button(ui.screen, 164, 193, 144, 39, KIT_ROYAL, KIT_PAPER, tr("Restart"), NAV_RESTART, NULL);
 }
-/* ---- an update found at start ----
-   Once after each start, when Wi-Fi is first joined and a source is set, the
-   device asks the source by itself. A newer release is offered on Home, when
-   nothing else is in the way: Later leaves it for Settings > Update, Update
-   now fetches it and starts it. A check that fails says nothing. */
+/* Automatic checks fetch only the signed release description. The user's
+   Install / Update now action is the only path to downloading an image. */
+#ifdef CONFIG_DAYLIGHT_EMODOT
+/* Polling and Later have independent clocks. The former starts when the
+   request starts. The latter starts when the person actually taps Later.
+   Both use uptime. Wall time serves only to recover Later after a restart. */
+static void service_reminder(void)
+{
+    uint32_t now = ui.view.uptime_seconds;
+    if(!checks.reminder_loaded) {
+        checks.reminder_loaded = true;
+        if(settings_read("dl_update", "later_v1", &checks.later, sizeof(checks.later)))
+            checks.remind_at = now + UPDATE_INTERVAL_S; /* cap the wait while the clock is unset */
+    }
+    if(!ui.view.clock_valid || now >= checks.remind_at) return;
+    uint32_t wall = (uint32_t)ui.view.day * 86400 + ui.view.hour * 3600 + ui.view.minute * 60 + ui.view.second;
+    if(checks.save_when_set) {
+        reminder_t later = {checks.later.build, wall + (checks.remind_at - now)};
+        settings_write("dl_update", "later_v1", &later, sizeof(later));
+        checks.save_when_set = false;
+    } else if(checks.later.until) {
+        uint32_t left = checks.later.until - wall;
+        checks.remind_at = left <= UPDATE_INTERVAL_S ? now + left : 0;
+        checks.later.until = 0;
+    }
+}
+static void postpone_update(void)
+{
+    checks.later = (reminder_t){.build = checks.offered};
+    checks.remind_at = ui.view.uptime_seconds + UPDATE_INTERVAL_S;
+    checks.save_when_set = true;
+    service_reminder();
+}
+
+static bool touching(void)
+{
+    for(lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in))
+        if(lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED) return true;
+    return false;
+}
+static void look_for_update(void)
+{
+    service_reminder();
+    uint32_t now = ui.view.uptime_seconds;
+    radio_wifi_t wifi = status_icons_read().wifi;
+    checks.online = wifi >= RADIO_WIFI_WEAK && wifi <= RADIO_WIFI_STRONG;
+    if(!checks.online) {
+        if(checks.retry) checks.next_check = 0;
+        return;
+    }
+    if(now < checks.next_check || ui.offer == OFFER_ASKED || ui.restart_when_ready ||
+       !update_slots_ready() || update_on_trial()) return;
+    nu_view_t v;
+    netupdate_view(&v);
+    if(!v.source_set || v.state == NU_READY || v.state == NU_DOWNLOADING || v.state == NU_CHECKING) return;
+    /* Retire an unanswered question before refreshing its signed release.
+       Never take a button from under a finger or replace a pending install. */
+    if((ui.offer_overlay || (ui.page == SETTINGS && ui.update_page)) && touching()) return;
+    if(ui.offer_overlay) {
+        lv_obj_delete(ui.offer_overlay);
+        ui.offer_overlay = NULL;
+    }
+    checks.next_check = now + UPDATE_INTERVAL_S;
+    checks.retry = !netupdate_check();
+    ui.offer = checks.retry ? OFFER_OVER : OFFER_ASKED;
+}
+
+/* The top layer can hold an active voice shortcut or other modal. Check
+   what's interactive at the center rather than counting decorations. */
+static bool can_offer_update(void)
+{
+    if(checks.later.build == checks.offered && ui.view.uptime_seconds < checks.remind_at) return false;
+    lv_point_t center = {160, 120};
+    if(!checks.online || !ui_visits_ready() || ui.view.focus_state == FOCUS_RUNNING ||
+       !update_power_ok() || lv_indev_search_obj(lv_layer_top(), &center) ||
+       lv_display_get_inactive_time(NULL) < 800 || touching()) return false;
+#ifdef ESP_PLATFORM
+    if(standby_screen() != SCREEN_LIT) return false;
+#endif
+    return true;
+}
+#else
+/* CoreS3 checks once at the first Wi-Fi connection. */
 static void look_for_update(void)
 {
     if(ui.offer != OFFER_WAITS) return;
@@ -1590,11 +1713,15 @@ static void look_for_update(void)
     netupdate_view(&v);
     ui.offer = v.source_set && v.state == NU_IDLE && !netupdate_busy() && netupdate_check() ? OFFER_ASKED : OFFER_OVER;
 }
+#endif
 static void offer_update(void)
 {
     if(ui.offer != OFFER_FOUND || ui.offer_overlay || ui.page != HOME || ui.controls || ui.drawer) return;
     if(ui.alarm_overlay || ui.view.alarm_ringing || ui.power_overlay || ui.discard_overlay || ui.delete_overlay) return;
     if(keyboard_is_open() || lock_locked()) return;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(!can_offer_update()) return;
+#endif
 #if DAYLIGHT_STAGE >= 4
     if(home_launcher_editing() || visits_active() || visits_finding() || visits_asking() || visits_waiting()) return;
 #endif
@@ -1616,7 +1743,13 @@ static void offer_update(void)
     label(panel, 14, 14, tr("UPDATE OVER WI-FI"), small_font, KIT_SKY);
     if(strcmp(v.offer.version, v.version)) snprintf(line, sizeof(line), tr("Update to %s?"), v.offer.version);
     else snprintf(line, sizeof(line), "%s", tr("Install the new build?"));
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    const lv_font_t *font = text_wide(line, title_font) <= 264 ? title_font : body_font;
+    kit_fitted(panel, 13, 36, 264, line, font, KIT_PAPER);
+    lv_obj_align(label(panel, 0, 0, V("Later = 6h", "Позже = 6 ч"), small_font, KIT_MUTED), LV_ALIGN_TOP_RIGHT, -14, 14);
+#else
     label(panel, 13, 36, line, title_font, KIT_PAPER);
+#endif
     snprintf(line, sizeof(line), tr("%lu KB, then a restart"), (unsigned long)(v.offer.size / 1024));
     label(panel, 14, 74, line, body_font, KIT_MUTED);
     button(panel, 12, 108, 127, 44, KIT_RAISED, KIT_PAPER, tr("Later"), NAV_UPDATE_LATER, NULL);
@@ -1627,6 +1760,9 @@ void ui_update_offer_reset(void)
     if(ui.offer_overlay) lv_obj_delete(ui.offer_overlay);
     ui.offer_overlay = NULL;
     ui.offer = OFFER_WAITS;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    memset(&checks, 0, sizeof(checks));
+#endif
     ui.restart_when_ready = false;
 }
 
@@ -1640,8 +1776,17 @@ static void update_changed(unsigned which, void *user)
         netupdate_view(&now);
         if(ui.offer == OFFER_ASKED && now.state != NU_CHECKING) {
             ui.offer = now.state == NU_AVAILABLE ? OFFER_FOUND : OFFER_OVER;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+            checks.retry = now.state == NU_FAILED;
+            if(now.state == NU_AVAILABLE) checks.offered = (uint32_t)strtoul(now.offer.build, NULL, 16);
+#else
             offer_update();
+#endif
         }
+#ifdef CONFIG_DAYLIGHT_EMODOT
+        if(ui.view.alarm_ringing || ui.alarm_overlay || lock_locked() || ui.controls || ui.drawer ||
+           ui.power_overlay || ui.view.memo_state != MEMO_IDLE) ui.restart_when_ready = false;
+#endif
         if(ui.restart_when_ready && (ui.page != SETTINGS || !ui.update_page)) ui.restart_when_ready = false; /* they went elsewhere */
         else if(ui.restart_when_ready && now.state == NU_READY) {
             ui.restart_when_ready = false;
@@ -1760,11 +1905,13 @@ static void settings_page(void)
     char installed[24];
     snprintf(installed, sizeof(installed), "%s >", update.version);
 #ifdef CONFIG_DAYLIGHT_EMODOT
-    settings_row(400, "EMO-Dot", tr("Install updates over USB"), installed, NAV_UPDATE);
-#else
+    if(!update_slots_ready()) {
+        settings_row(400, tr("Update"), V("ONE-TIME USB SETUP", "НАСТРОЙКА ЧЕРЕЗ USB"), installed, NAV_UPDATE);
+        return;
+    }
+#endif
     settings_row(400, tr("Update"), tr("UPDATE OVER WI-FI"),
                  update.state == NU_AVAILABLE || update.state == NU_READY ? tr("NEW >") : installed, NAV_UPDATE);
-#endif
 }
 
 static void controls_values(void)
@@ -1961,6 +2108,9 @@ static void leave_game(void) { activate(NAV_BACK); }
 #endif
 static void paint_page(void)
 {
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    if(ui.page != SETTINGS || !ui.update_page) ui.restart_when_ready = false;
+#endif
 #if DAYLIGHT_STAGE >= 4
     voice_shortcut_bezel_cancel();
 #endif
@@ -2533,7 +2683,9 @@ static void radios_changed(unsigned which, void *user)
     bool was_joined = before.wifi >= RADIO_WIFI_WEAK && before.wifi <= RADIO_WIFI_STRONG;
     bool linked = now.bluetooth == RADIO_BT_LINKED, was_linked = before.bluetooth == RADIO_BT_LINKED;
     before = now;
+#ifndef CONFIG_DAYLIGHT_EMODOT
     if(joined) look_for_update();
+#endif
     unsigned showing = ui.page == PROGRAM ? ui.active_id : 0;
     if(joined != was_joined && showing != 71) toast_show(joined ? TOAST_NOTE : TOAST_WARN, joined ? tr("Wi-Fi connected") : tr("Wi-Fi disconnected"));
     if(linked != was_linked && showing != 73)
@@ -2677,6 +2829,9 @@ void ui_render(const view_t *view)
                                       || (view->focus_state == FOCUS_RUNNING && view->focus_seconds <= 3)
 #endif
     });
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    look_for_update();
+#endif
     offer_update();
     if(ui.page != HOME || !ui.glint || ui.controls || ui.drawer || ui.alarm_overlay || ui.delete_overlay || ui.offer_overlay) return;
     uint32_t idle = lv_display_get_inactive_time(NULL);

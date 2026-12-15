@@ -16,6 +16,7 @@ import zlib
 MEMO = re.compile(r"N[0-9]{7}\.WAV")
 DEVICE_FLASH_BYTES = 16 * 1024 * 1024
 OFFICIAL_UPDATE = "https://raw.githubusercontent.com/bendikv/daylight/updates/daylight-update.txt"
+EMODOT_UPDATE = "https://raw.githubusercontent.com/bendikv/daylight/emodot-updates/daylight-update.txt"
 
 
 class DeviceError(Exception):
@@ -64,16 +65,23 @@ def netupdate(port, words, token_file=None, wait=time.sleep):
         return reply
 
     command = " ".join(["netupdate"] + words)
-    if command in ("netupdate source official", "netupdate source " + OFFICIAL_UPDATE):
-        # EMO-Dot has only a factory app. Check before changing any settings.
+    source = command.removeprefix("netupdate source ")
+    if source in ("official", OFFICIAL_UPDATE, EMODOT_UPDATE):
+        # Confirm both the layout and the board before clearing any saved token.
         layout = next(request(port, "update"))
         slots = re.match(r"UPDATE running=(ota_[01]) .*?\bother=(ota_[01]):", layout)
         if not slots or slots[1] == slots[2]:
-            raise DeviceError("The official Wi-Fi feed requires a CoreS3 with two OTA slots. EMO-Dot updates use USB.")
+            raise DeviceError("The official Wi-Fi feed requires two OTA slots. A single-slot EMO-Dot needs a USB upgrade first.")
+        boards = [part for part in layout.split() if part.startswith("board=")]
+        if boards and boards != ["board=emodot"]:
+            raise DeviceError("Unrecognized update board. Source and token unchanged.")
+        feed = EMODOT_UPDATE if boards else OFFICIAL_UPDATE
+        if source not in ("official", feed):
+            raise DeviceError("That feed is for a different board. Use 'netupdate source official'. Source and token unchanged.")
         # A source change on the same host normally retains the private token.
         if "token=none" not in ask("netupdate token none").split():
             raise DeviceError("Could not confirm the old update token was cleared. Source unchanged.")
-        return ask("netupdate source " + OFFICIAL_UPDATE)
+        return ask("netupdate source " + feed)
 
     if words[:1] == ["token"] and len(words) == 1:
         # The token is typed or read here, never given on the command line, where it would be kept in the shell's history.
@@ -350,9 +358,9 @@ def main(argv=None):
     pet.add_argument("words", nargs="*")
     news = actions.add_parser("notice", help="Show a line of news at the foot of the display; start it with ! for a warning")
     news.add_argument("text")
-    wifi_update = actions.add_parser("netupdate", help="Manage Wi-Fi updates. Use 'source official' for CoreS3.",
+    wifi_update = actions.add_parser("netupdate", help="Manage Wi-Fi updates for CoreS3 and dual-slot EMO-Dot.",
                                      description="Use 'source official' to clear the saved update token and select Daylight's "
-                                                 "public CoreS3 feed. Use 'source URL' for a custom feed or 'source none' to remove it.")
+                                                 "public feed for this device. Use 'source URL' for a custom feed or 'source none' to remove it.")
     wifi_update.add_argument("words", nargs="*", help="source official|URL|none, token [none], check, install, reinstall or cancel")
     wifi_update.add_argument("--token-file", type=Path, help="With token: read it from this file instead of asking")
     home_style = actions.add_parser("home-style", help="Show or choose the Home: scenic (landscape, then shelves of apps) or cards (clock card and pages of tiles)")

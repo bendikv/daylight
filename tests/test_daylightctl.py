@@ -348,6 +348,25 @@ class ScreenTest(unittest.TestCase):
                 self.assertEqual([call.args[0] for call in sent.call_args_list],
                                  [b"update\n", b"netupdate token none\n", f"netupdate source {url}\n".encode()])
 
+    def test_emodot_official_feed_uses_board_marker_on_either_slot(self):
+        url = "https://raw.githubusercontent.com/bendikv/daylight/emodot-updates/daylight-update.txt"
+        idle = b"DL NETUPDATE state=idle source=raw.githubusercontent.com token=none\n"
+        for slot, source in ((0, "official"), (1, "official"), (1, url)):
+            port = Replies(f"DL UPDATE running=ota_{slot} state=confirmed version=1.0 other=ota_{1-slot}:empty room=2686976 board=emodot\n".encode(),
+                           idle, idle)
+            with self.subTest(slot=slot, source=source), patch.object(port, "write", wraps=port.write) as sent:
+                ctl.netupdate(port, ["source", source])
+                self.assertEqual([call.args[0] for call in sent.call_args_list],
+                                 [b"update\n", b"netupdate token none\n", f"netupdate source {url}\n".encode()])
+
+    def test_wrong_official_feed_preserves_token_and_source(self):
+        for marker, args in ((" board=emodot", ["source", ctl.OFFICIAL_UPDATE]),
+                             ("", ["source " + ctl.EMODOT_UPDATE]), (" board=unknown", ["source", "official"])):
+            port = Replies(f"DL UPDATE running=ota_1 state=confirmed version=1.0 other=ota_0:empty{marker}\n".encode())
+            with self.subTest(marker=marker), self.assertRaisesRegex(ctl.DeviceError, "Source and token unchanged"):
+                ctl.netupdate(port, args)
+            self.assertEqual(port.command, "update")
+
     def test_official_feed_stops_on_unsupported_layout_or_token_error(self):
         for layout in ("running=daylight version=0.9.0 other=none", "running=ota_0 other=ota_0:empty", "unknown"):
             port = Replies(f"DL UPDATE {layout}\n".encode())

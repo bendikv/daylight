@@ -25,7 +25,7 @@
 The default K128-SE build supports USB and signed Wi-Fi updates with rollback. The [landscape preview](https://github.com/bendikv/daylight/releases/tag/cores3-se-0.9.0-7f2f6596) is available over USB for existing dual-slot installations. This preview has passed simulator checks. Hardware checks are pending. For another CoreS3 variant, add `CONFIG_DAYLIGHT_CORES3_SE=n` to [sdkconfig.defaults](sdkconfig.defaults) before building. [Partition layout](partitions.csv)
 
 **EMO-Dot 1.8 · 360 × 360**<br>
-The [USB preview](https://github.com/bendikv/daylight/releases/tag/emodot-0.9.0-23b84ed2) targets the ST77916 display and single-touch CST816S controller. This simulator-tested build needs hardware checks and requires a cat already set up with Daylight’s flash layout. Other boards sold as EchoEar can use different wiring. [Partition layout](boards/emodot/partitions.csv)
+The [Wi-Fi update preview](https://github.com/bendikv/daylight/releases/tag/emodot-0.9.0-4730c4cf) supports the ST77916 display and single-touch CST816S controller. Existing single-slot Daylight installations need [one USB setup](#emo-dot-wi-fi-updates). Hardware testing is pending. Other boards sold as EchoEar can use different wiring. [Partition layout](boards/emodot/partitions.csv)
 
 **Keep a verified backup before changing the flash layout.** The boards use different firmware.
 
@@ -197,7 +197,38 @@ python3 tools/daylightctl.py --port PORT netupdate source official
 python3 tools/daylightctl.py --port PORT netupdate check
 ```
 
-**EMO-Dot.** Use the [EMO-Dot USB preview](https://github.com/bendikv/daylight/releases/tag/emodot-0.9.0-23b84ed2) only on a provisioned 16 MiB board with 8 MiB PSRAM. Verify the running project is `daylight_emodot` and the partition table matches [the round board layout](boards/emodot/partitions.csv). Keep a verified copy of this device’s entire flash and original partition table. The application belongs at `0x620000` on this layout only. Verify the write before resetting. Stop if the layout differs or the board still runs factory firmware.
+### EMO-Dot Wi-Fi updates
+
+Daylight checks the [signed EMO-Dot feed](https://raw.githubusercontent.com/bendikv/daylight/emodot-updates/daylight-update.txt) on the first Wi-Fi connection after startup and every **six hours**. A missed check runs when Wi-Fi returns. No account or token is needed.
+
+<p align="center">
+  <img src="docs/media/emodot-update.png" width="240" alt="Simulator showing a Wi-Fi update with Later and Update now buttons"><br>
+  <sub>Simulator example with a sample version and download size</sub>
+</p>
+
+- **Update now** downloads to the spare slot, verifies the signed release and restarts the device. Keep it on power through the 30-second trial. A reset before confirmation lets the bootloader return to the previous app.
+- **Later** defers that build for six hours. The prompt waits for an idle Home screen and stays out of Focus, visits and alarms.
+- **Settings → Update** lets you check manually, start or cancel a download and restart when ready. Connect external power or charge to at least 30% before installing.
+
+#### One-time USB setup
+
+**Preview, awaiting hardware testing.** This installer is for the known 1.8.8 bootloader and [single-slot Daylight layout](boards/emodot/legacy.csv) on a 16 MiB EMO-Dot with 8 MiB PSRAM. It refuses factory firmware and already converted devices.
+
+1. Download the source for the [matching release](https://github.com/bendikv/daylight/releases/tag/emodot-0.9.0-4730c4cf). Put `daylight-emodot.bin` and `daylight-update.txt` together in a folder named `release` under the unpacked source.
+2. Use Python 3.10+, OpenSSL and esptool 5. Connect one cat by USB. From the source root, replace `PORT` with its serial port and run the check. It restarts the cat, verifies the device layout and saves a private 16 MiB backup under `backups/`. It leaves flash unchanged.
+
+   ```sh
+   python3 -m pip install 'esptool>=5,<6'
+   python3 tools/migrate_emodot.py --port PORT release
+   ```
+
+3. After a successful check, keep power and USB connected and run the installer. It repeats the backup, verifies the new app and boot records, then switches the partition table last. It preserves the bootloader, previous Daylight app, settings and notes. An interruption during the table write can require USB recovery.
+
+   ```sh
+   python3 tools/migrate_emodot.py --port PORT --install release
+   ```
+
+4. Wait for the installer to confirm the new build on `ota_0`. If verification fails, keep the backup and follow the diagnostic message. Never flash the app at a fixed address over an existing installation.
 
 ## Try the simulator
 

@@ -12,6 +12,12 @@ Wi-Fi only when that signature fits the public key built into its firmware.
   release.py look URL [--token-file F]  fetch a release as a device would and check it
   release.py fixtures               regenerate main/netupdate_fixture.h for the tests
 
+For the separate, public EMO-Dot feed, use the same key:
+  release.py --emodot make IMAGE DIR
+  release.py --emodot publish DIR   append those exact signed files to emodot-updates
+  release.py --emodot publish IMAGE sign and append in one step
+  release.py --emodot look URL      verify the public manifest and image without tokens
+
 Needs the openssl command.
 """
 import argparse
@@ -35,6 +41,9 @@ MANIFEST = "daylight-update.txt"
 IMAGE = "daylight-app.bin"
 BRANCH = "updates"
 LEAST, MOST = 64 * 1024, 16 * 1024 * 1024
+EMO_IMAGE = "daylight-emodot.bin"
+EMO_BRANCH = "emodot-updates"
+EMO_MOST = 0x290000
 
 
 class ReleaseError(Exception):
@@ -51,14 +60,16 @@ def openssl(*words, data=None):
     return done.stdout
 
 
-def image_info(image: bytes) -> dict:
+def image_info(image: bytes, *, emodot=False) -> dict:
     """What an ESP-IDF application image says about itself."""
     if len(image) < LEAST or len(image) > MOST or image[0] != 0xE9 or image[0x20:0x24] != bytes.fromhex("3254cdab"):
         raise ReleaseError("That is not a firmware image.")
     text = lambda at: image[at:at + 32].split(b"\0")[0].decode("ascii", "replace")
     version, project = text(0x30), text(0x50)
-    if project != "daylight":
+    if project != ("daylight_emodot" if emodot else "daylight"):
         raise ReleaseError(f"That is firmware for something else ({project}).")
+    if emodot and len(image) > EMO_MOST:
+        raise ReleaseError(f"The image exceeds the {EMO_MOST} byte EMO-Dot slot.")
     if not re.fullmatch(r"[0-9A-Za-z.+-]{1,15}", version):
         raise ReleaseError(f"The image's version, {version!r}, cannot be put in a release.")
     return {"version": version, "build": image[0xB0:0xB4].hex()}
@@ -100,8 +111,17 @@ def header_key() -> bytes:
     return bytes(int(b, 16) for b in found)
 
 
-def manifest(image: bytes, where: str, key: Path, serial: int | None = None) -> str:
-    text = unsigned_text(image_info(image), int(time.time()) if serial is None else serial, image, where)
+def check_target(where: str, emodot: bool) -> None:
+    if (where == EMO_IMAGE) != emodot:
+        raise ReleaseError("The image name is for a different device.")
+
+
+def manifest(image: bytes, where: str, key: Path, serial: int | None = None, *, emodot=False) -> str:
+    check_target(where, emodot)
+    serial = int(time.time()) if serial is None else serial
+    if emodot and not 0 < serial <= 0xFFFFFFFF:
+        raise ReleaseError("The EMO-Dot serial must fit in a positive 32-bit unsigned integer.")
+    text = unsigned_text(image_info(image, emodot=emodot), serial, image, where)
     return text + "signature " + sign(text, key) + "\n"
 
 
@@ -117,8 +137,16 @@ def parse(text: str) -> dict:
     return fields
 
 
-def verify(text: str, image: bytes, point: bytes) -> dict:
+def verify(text: str, image: bytes, point: bytes, *, emodot=False) -> dict:
     fields = parse(text)
+    check_target(fields["image"], emodot)
+    info = image_info(image, emodot=emodot)
+    if emodot:
+        if (not re.fullmatch(r"[1-9][0-9]{0,9}", fields["serial"]) or int(fields["serial"]) > 0xFFFFFFFF or
+                fields["signed"] != unsigned_text(info, int(fields["serial"]), image, EMO_IMAGE)):
+            raise ReleaseError("The EMO-Dot description does not match the image or serial.")
+    if not re.fullmatch(r"(?:[a-fA-F0-9]{2}){8,72}", fields["signature"]):
+        raise ReleaseError("That is not a release signature.")
     spki = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200") + point
     with tempfile.TemporaryDirectory() as scratch:
         key, sig = Path(scratch) / "key.der", Path(scratch) / "sig"
@@ -128,18 +156,19 @@ def verify(text: str, image: bytes, point: bytes) -> dict:
             openssl("dgst", "-sha256", "-verify", str(key), "-keyform", "DER", "-signature", str(sig), data=fields["signed"].encode())
         except ReleaseError:
             raise ReleaseError("The signature does not fit this firmware's key.") from None
-    if len(image) != int(fields["size"]) or hashlib.sha256(image).hexdigest() != fields["sha256"]:
+    if not re.fullmatch(r"[0-9]{1,8}", fields["size"]) or len(image) != int(fields["size"]) or hashlib.sha256(image).hexdigest() != fields["sha256"]:
         raise ReleaseError("The image is not the one the description names.")
     return fields
 
 
-def make(image_path: Path, out: Path, key: Path) -> dict:
+def make(image_path: Path, out: Path, key: Path, *, emodot=False) -> dict:
     image = image_path.read_bytes()
-    text = manifest(image, IMAGE, key)
-    fields = verify(text, image, header_key())  # the key in the firmware is the one that signed
+    name = EMO_IMAGE if emodot else IMAGE
+    text = manifest(image, name, key, emodot=emodot)
+    fields = verify(text, image, header_key(), emodot=emodot)
     out.mkdir(parents=True, exist_ok=True)
-    (out / IMAGE).write_bytes(image)
-    (out / MANIFEST).write_text(text)
+    (out / name).write_bytes(image)
+    (out / MANIFEST).write_bytes(text.encode("ascii"))
     return fields
 
 
@@ -150,9 +179,9 @@ def git(*words, cwd=None) -> str:
     return done.stdout.strip()
 
 
-def raw_url(remote: str) -> str | None:
+def raw_url(remote: str, branch: str = BRANCH) -> str | None:
     found = re.fullmatch(r"(?:https://github\.com/|git@github\.com:)([\w.-]+)/([\w.-]+?)(?:\.git)?/?", remote)
-    return f"https://raw.githubusercontent.com/{found[1]}/{found[2]}/{BRANCH}/{MANIFEST}" if found else None
+    return f"https://raw.githubusercontent.com/{found[1]}/{found[2]}/{branch}/{MANIFEST}" if found else None
 
 
 def publish(image_path: Path, key: Path) -> None:
@@ -173,17 +202,79 @@ def publish(image_path: Path, key: Path) -> None:
         print("Devices look here: " + raw_url(remote))
 
 
+def emodot_pair(folder: Path, point: bytes) -> tuple[bytes, bytes, dict]:
+    """Keep the exact bytes so publishing a prepared pair never re-signs it."""
+    image = (folder / EMO_IMAGE).read_bytes()
+    text = (folder / MANIFEST).read_bytes()
+    fields = verify(text.decode("ascii", "replace"), image, point, emodot=True)
+    return image, text, fields
+
+
+def publish_emodot(source: Path, key: Path) -> None:
+    point = header_key()
+    if source.is_dir():
+        image, text, fields = emodot_pair(source, point)
+    else:
+        image = source.read_bytes()
+        image_info(image, emodot=True)
+        text = None
+
+    remote = git("remote", "get-url", "origin", cwd=ROOT)
+    ref = f"refs/heads/{EMO_BRANCH}"
+    with tempfile.TemporaryDirectory() as scratch:
+        tree = Path(scratch)
+        git("init", "--quiet", "--initial-branch", EMO_BRANCH, cwd=tree)
+        git("config", "core.autocrlf", "false", cwd=tree)
+        previous = 0
+        if git("ls-remote", "--refs", remote, ref, cwd=tree):
+            # Only append to a branch that already holds a valid two-file feed.
+            git("fetch", "--quiet", "--no-tags", "--depth=1", remote, ref, cwd=tree)
+            entries = git("ls-tree", "FETCH_HEAD", cwd=tree).splitlines()
+            if (len(entries) != 2 or not all(line.startswith("100644 blob ") for line in entries) or
+                    {line.partition("\t")[2] for line in entries} != {EMO_IMAGE, MANIFEST}):
+                raise ReleaseError(f"Refusing to change an unrelated {EMO_BRANCH} branch.")
+            git("checkout", "--quiet", "--detach", "FETCH_HEAD", cwd=tree)
+            old_image, old_text, old = emodot_pair(tree, point)
+            if image == old_image:
+                if text is not None and text != old_text:
+                    raise ReleaseError("This image is already live with a different signed manifest. Keep the existing pair.")
+                print(f"Daylight EMO-Dot build {old['build']} is already published.")
+                return
+            if image_info(image, emodot=True)["build"] == old["build"]:
+                raise ReleaseError("The EMO-Dot build ID did not change.")
+            previous = int(old["serial"])
+        if text is None:
+            signed = manifest(image, EMO_IMAGE, key, max(int(time.time()), previous + 1), emodot=True)
+            fields = verify(signed, image, point, emodot=True)
+            text = signed.encode("ascii")
+        if int(fields["serial"]) <= previous:
+            raise ReleaseError(f"The signed EMO-Dot serial must be newer than {previous}.")
+        (tree / EMO_IMAGE).write_bytes(image)
+        (tree / MANIFEST).write_bytes(text)
+        who = ["-c", "user.name=" + git("config", "user.name", cwd=ROOT), "-c", "user.email=" + git("config", "user.email", cwd=ROOT)]
+        git("add", "--", EMO_IMAGE, MANIFEST, cwd=tree)
+        git(*who, "commit", "--quiet", "-m", f"Daylight EMO-Dot {fields['version']} build {fields['build']}", cwd=tree)
+        # A concurrent release must fail the push rather than overwrite its files.
+        git("push", "--quiet", remote, f"HEAD:{ref}", cwd=tree)
+    print(f"Published Daylight EMO-Dot {fields['version']} build {fields['build']}, serial {fields['serial']} to {EMO_BRANCH}.")
+    if raw_url(remote, EMO_BRANCH):
+        print("Devices look here: " + raw_url(remote, EMO_BRANCH))
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_):
         return None
 
 
-def get(url: str, token: str | None, most: int, source: str) -> bytes:
+def get(url: str, token: str | None, most: int, source: str, *, emodot=False) -> bytes:
     """As the device does it: the token goes only to the source's own host, and only over HTTPS."""
     first = urllib.parse.urlsplit(source)
     opener = urllib.request.build_opener(NoRedirect)
     for _ in range(4):
         now = urllib.parse.urlsplit(url)
+        if emodot and (token is not None or now.scheme != "https" or not now.hostname or
+                       now.username is not None or now.query or now.fragment):
+            raise ReleaseError("EMO-Dot updates use a public HTTPS URL without credentials.")
         headers = {"Accept": "application/octet-stream", "User-Agent": "daylight-update"}
         if token and now.scheme == "https" and now.netloc == first.netloc:
             headers["Authorization"] = "Bearer " + token
@@ -203,11 +294,13 @@ def get(url: str, token: str | None, most: int, source: str) -> bytes:
     raise ReleaseError("Too many redirections.")
 
 
-def look(url: str, token: str | None) -> None:
-    text = get(url, token, 700, url).decode("ascii", "replace")
+def look(url: str, token: str | None, *, emodot=False) -> None:
+    text = get(url, token, 700, url, emodot=emodot).decode("ascii", "replace")
     where = parse(text)["image"]
-    image = get(where if "://" in where else urllib.parse.urljoin(url, where), token, MOST, url)
-    fields = verify(text, image, header_key())
+    check_target(where, emodot)
+    image_url = where if "://" in where else urllib.parse.urljoin(url, where)
+    image = get(image_url, token, EMO_MOST if emodot else MOST, url, emodot=emodot)
+    fields = verify(text, image, header_key(), emodot=emodot)
     print(f"Daylight {fields['version']} build {fields['build']}, serial {fields['serial']}, {fields['size']} bytes: signed and whole.")
 
 
@@ -265,12 +358,13 @@ def keygen() -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--key", type=Path, default=KEY, help="the signing key (default: .update-key.pem in the project folder, ignored by git)")
+    parser.add_argument("--emodot", action="store_true", help="use the public EMO-Dot feed for make, publish or look")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("keygen")
     making = actions.add_parser("make")
     making.add_argument("image", type=Path)
     making.add_argument("out", type=Path)
-    actions.add_parser("publish").add_argument("image", type=Path)
+    actions.add_parser("publish").add_argument("image", type=Path, help="firmware image, or with --emodot a prepared pair directory")
     looking = actions.add_parser("look")
     looking.add_argument("url")
     looking.add_argument("--gh-token", action="store_true", help="send the token of the gh command, for a private repository")
@@ -278,24 +372,30 @@ def main() -> None:
     actions.add_parser("fixtures")
     args = parser.parse_args()
     try:
+        if args.emodot and args.action not in ("make", "publish", "look"):
+            raise ReleaseError("--emodot is only for make, publish and look.")
         if args.action == "keygen":
             keygen()
         elif args.action == "fixtures":
             fixtures()
         elif args.action == "look":
+            if args.emodot and (args.gh_token or args.token_file):
+                raise ReleaseError("EMO-Dot uses a public feed without credentials.")
             token = args.token_file.read_text().strip() if args.token_file else None
             if args.gh_token:
                 token = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, check=True).stdout.strip()
-            look(args.url, token)
+            look(args.url, token, emodot=args.emodot)
+        elif args.emodot and args.action == "publish":
+            publish_emodot(args.image, args.key)
         else:
             if not args.key.exists():
                 raise ReleaseError(f"There is no signing key at {args.key}: run release.py keygen.")
             if args.action == "make":
-                fields = make(args.image, args.out, args.key)
+                fields = make(args.image, args.out, args.key, emodot=args.emodot)
                 print(f"Wrote Daylight {fields['version']} build {fields['build']} to {args.out}")
             else:
                 publish(args.image, args.key)
-    except ReleaseError as error:
+    except (OSError, ReleaseError) as error:
         raise SystemExit(str(error)) from None
 
 

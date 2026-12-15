@@ -1,7 +1,10 @@
-# EMO-Dot v1.8.8 compatibility layout. Leave the original first six MiB
-# (except the partition table) and last four MiB out of Daylight's reach.
+# EMO-Dot 1.8 dual-slot layout. Migrate legacy.csv with tools/migrate_emodot.py.
+# Only use on verified 1.8.8 layouts with the erased factory app tail.
+# Preserve the bootloader, original app bytes, settings, internal files and assets.
 # Name, Type, SubType, Offset, Size
+ota_0,   app,  ota_0,   0x370000, 0x290000
 nvs,     data, nvs,     0x600000, 0x10000
 phy_init,data, phy,     0x610000, 0x1000
-daylight,app,  factory, 0x620000, 0x300000
+otadata, data, ota,     0x611000, 0x2000
+ota_1,   app,  ota_1,   0x620000, 0x300000
 notes,   data, fat,     0x920000, 0x2e0000

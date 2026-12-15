@@ -21,6 +21,32 @@ static uint32_t next_confirmation = UPDATE_TRIAL_S;
 static bool try_flash(void) { return !atomic_flag_test_and_set(&flash_busy); }
 static void release_flash(void) { atomic_flag_clear(&flash_busy); }
 
+bool update_slots_ready(void)
+{
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    const esp_partition_t *other = esp_ota_get_next_update_partition(NULL);
+    if (!running || !other || other == running) return false;
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    const esp_partition_t *lower = running->address < other->address ? running : other;
+    const esp_partition_t *upper = lower == running ? other : running;
+    const esp_partition_t *data = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, NULL);
+    return lower->address == 0x370000 && lower->size == EMODOT_IMAGE_MAX &&
+           upper->address == 0x620000 && upper->size == 0x300000 &&
+           data && data->address == 0x611000 && data->size == 0x2000;
+#else
+    return true;
+#endif
+}
+
+static size_t capacity_for(const esp_partition_t *part)
+{
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    /* A release must fit either slot. */
+    if (part->size > EMODOT_IMAGE_MAX) return EMODOT_IMAGE_MAX;
+#endif
+    return part->size;
+}
+
 static bool confirmed(const esp_partition_t *part)
 {
     esp_ota_img_states_t state;
@@ -54,7 +80,13 @@ void update_report(char *out, size_t capacity)
     bool holds = esp_ota_get_partition_description(other, &theirs) == ESP_OK;
     snprintf(out, capacity, "running=%s state=%s version=%s other=%s:%s%s%s room=%lu", running->label, state_name(running),
              mine->version, other->label, holds ? theirs.version : "empty", holds ? "," : "", holds ? state_name(other) : "",
-             (unsigned long)other->size);
+             (unsigned long)capacity_for(other));
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    size_t used = strlen(out);
+    const uint8_t *id = mine->app_elf_sha256;
+    if (used < capacity) snprintf(out + used, capacity - used, " board=emodot build=%02x%02x%02x%02x",
+                                  id[0], id[1], id[2], id[3]);
+#endif
 }
 
 bool update_begin(size_t size, char *why, size_t capacity)
@@ -65,7 +97,7 @@ bool update_begin(size_t size, char *why, size_t capacity)
     }
     const esp_partition_t *running = esp_ota_get_running_partition();
     target = esp_ota_get_next_update_partition(NULL);
-    if (!target || target == running) {
+    if (!target || target == running || !update_slots_ready()) {
         snprintf(why, capacity, tr("This device has one copy of the firmware: install over USB once to make room for updates"));
         goto refused;
     }
@@ -73,8 +105,8 @@ bool update_begin(size_t size, char *why, size_t capacity)
         snprintf(why, capacity, "%s", tr("The running firmware must be confirmed before updating"));
         goto refused;
     }
-    if (size < 64 * 1024 || size > target->size) {
-        snprintf(why, capacity, tr("The update is %lu bytes; the room for it is %lu"), (unsigned long)size, (unsigned long)target->size);
+    if (size < 64 * 1024 || size > capacity_for(target)) {
+        snprintf(why, capacity, tr("The update is %lu bytes; the room for it is %lu"), (unsigned long)size, (unsigned long)capacity_for(target));
         goto refused;
     }
     /* The flash is erased as the bytes arrive, not all at once before them. */
@@ -168,7 +200,7 @@ static bool choose_previous(char *why, size_t capacity)
 {
     const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_partition_t *other = esp_ota_get_next_update_partition(NULL);
-    if (!other || other == running) {
+    if (!other || other == running || !update_slots_ready()) {
         snprintf(why, capacity, tr("This device has one copy of the firmware"));
         return false;
     }
@@ -226,6 +258,7 @@ bool update_beat(uint32_t uptime_s)
     return valid;
 }
 #else
+bool update_slots_ready(void) { return true; }
 void update_report(char *out, size_t capacity) { snprintf(out, capacity, "running=desktop other=none"); }
 bool update_begin(size_t size, char *why, size_t capacity) { (void)size; snprintf(why, capacity, "Not on the desktop"); return false; }
 bool update_write(const void *data, size_t size) { (void)data; (void)size; return false; }

@@ -428,7 +428,8 @@ void save_png(const std::filesystem::path &path)
     const auto name = path.filename().string();
     audit(name);
 #ifdef CONFIG_DAYLIGHT_EMODOT
-    if (name.rfind("scenic-", 0) == 0 || name == "focus.png" || name == "controls.png" || name == "settings.png")
+    if (name.rfind("scenic-", 0) == 0 || name == "focus.png" || name == "controls.png" || name == "settings.png" ||
+        name.rfind("settings-update-", 0) == 0 || name == "settings-emodot.png" || name == "update-offer.png")
         save_round_preview(path.parent_path() / ("round-" + name));
 #endif
 }
@@ -2480,12 +2481,26 @@ void run()
 }
 }
 
+void drag(int from_x, int to_x, int y);
 void test_update(const std::filesystem::path &directory)
 {
     using namespace wifi_update;
     static const nu_port_t port = {get, begin, write, finish, wifi_update::abort, spawn, is_online};
     char report[200] = "", why[120] = "";
     lv_obj_t *screen = lv_screen_active();
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    // The status icon checks pretended Wi-Fi was online. Retire any
+    // outstanding desktop dry run before taking over with the signed fixture.
+    status_icons_pretend(RADIO_WIFI_OFF, RADIO_BT_OFF);
+    netupdate_test_run();
+    step(50);
+    ui_update_offer_reset();
+    constexpr unsigned hour = 60 * 60 * 1000, interval = 6 * hour;
+    const auto prior_model = model;
+    const auto prior_clock = local_epoch();
+    model.view.focus_state = FOCUS_IDLE;
+    model.view.alarm_enabled = false;
+#endif
     expect(netupdate_selftest(report, sizeof(report)), report);
     shots = directory;
     netupdate_test_reset();
@@ -2532,10 +2547,21 @@ void test_update(const std::filesystem::path &directory)
     step(50);
     tap_label("Install");
     expect(job && has_text(screen, "Downloading 0%"), "Install starts the download");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    const auto install_job = job;
+    status_icons_pretend(RADIO_WIFI_STRONG, RADIO_BT_OFF);
+    step(interval);
+    expect(job == install_job && has_text(screen, "Downloading 0%"), "Scheduled checks never replace a manual install");
+#endif
     run();
     expect(pictured && finished == 1 && has_text(screen, "Ready to try") && has_text(screen, "Restart") && !has_text(screen, "Install"),
            "A whole, signed image is made ready");
     save_png(directory / "settings-update-ready.png");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    step(1000);
+    expect(!job && has_text(screen, "Restart"), "A staged image stays ready until the owner restarts");
+    status_icons_pretend(RADIO_WIFI_OFF, RADIO_BT_OFF);
+#endif
     auto preceding = last_action;
     tap_label("Restart");
     expect(has_text(lv_layer_top(), "Restart Daylight?") && last_action == preceding, "Restart asks first");
@@ -2580,14 +2606,27 @@ void test_update(const std::filesystem::path &directory)
     press_system_key();
     press_system_key();
     step(1100);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    step(3000); step(40); // the connection toast clears first
+#endif
     expect(has_text(screen, "Daylight") && has_text(top, "Update to 0.9.1?") && has_text(top, "68 KB, then a restart") && has_text(top, "Later") &&
            has_text(top, "Update now"), "On Home it offers the newer release");
     save_png(directory / "update-offer.png");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    step(hour); // The owner answered well after the first check.
+#endif
     tap(90, 167);
     expect(!has_text(top, "Later") && has_text(screen, "Daylight") && !job, "Later leaves Home as it was");
     radio(RADIO_WIFI_OFF, 40);
     radio(RADIO_WIFI_STRONG, 1100);
-    expect(!job && !has_text(top, "Later"), "It looks once a start");
+    expect(!job && !has_text(top, "Later"), "Reconnecting doesn't repeat a dismissed prompt");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    step(5 * hour);
+    expect(job, "Later does not delay the six-hour network check");
+    run();
+    expect(!has_text(top, "Update now"), "Six hours after the check is still only five after Later");
+    model.view.clock_valid = false; // On boot the saved reminder may predate the clock sync.
+#endif
     netupdate_test_reset();
     netupdate_test_identity("0.9.0", "de5c7090");
     expect(netupdate_set_source("https://raw.githubusercontent.com/owner/daylight/updates/daylight-update.txt", why, sizeof(why)), "A source for another start");
@@ -2596,7 +2635,51 @@ void test_update(const std::filesystem::path &directory)
     radio(RADIO_WIFI_STRONG, 40);
     run();
     step(1100);
-    expect(has_text(top, "Update now"), "After another start it offers again");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    step(3000); step(40);
+    expect(!has_text(top, "Update now"), "Wait for the clock when restoring a reminder after reboot");
+    model.view.clock_valid = true;
+    step(hour - 30000);
+    expect(!job && !has_text(top, "Update now"), "This build remains snoozed for the full six hours");
+    step(30000);
+    expect(!job && has_text(top, "Update now"), "The reminder returns exactly once due, without rechecking early");
+    step(5 * hour);
+    expect(job && !has_text(top, "Later"), "A long-unanswered dialog does not block the next check");
+    run();
+    expect(has_text(top, "Update now"), "The refreshed prompt still requires consent");
+    tap(90, 167);
+    step(interval - 30000);
+    expect(!job && !has_text(top, "Update now"), "No early checks or reminder");
+    radio(RADIO_WIFI_OFF, 30000);
+    expect(!job, "A due check waits while Wi-Fi is off");
+    radio(RADIO_WIFI_HOTSPOT, 1000);
+    expect(!job, "A hotspot is not an internet connection");
+    radio(RADIO_WIFI_FAIR, 50);
+    expect(job, "The overdue check starts on reconnection");
+    drag(260, 60, 116);
+    run();
+    step(3100); step(40);
+    expect(home_launcher_page() != 0 && !has_text(top, "Update now"), "No prompts on the games shelf");
+    model.view.focus_state = FOCUS_RUNNING;
+    model.deadline_ms = now_ms + 50000;
+    drag(60, 260, 116);
+    step(1200);
+    expect(home_launcher_page() == 0 && !has_text(top, "Update now"), "No prompts during Focus");
+    touch(208, 152, true); step(40);
+    model.view.focus_state = FOCUS_IDLE;
+    step(1000);
+    expect(!has_text(top, "Update now"), "A held finger cannot activate a new prompt");
+    touch(208, 152, false); step(40);
+    expect(home_launcher_editing(), "The long press still opens Home editing");
+    model.view.power.source = POWER_UNKNOWN;
+    model.view.power.battery_pct = 9;
+    press_side_button();
+    step(1200);
+    expect(!home_launcher_editing() && !has_text(top, "Update now"), "No install prompt on a depleted cat");
+    model.view.power.source = POWER_USB;
+    step(1200);
+#endif
+    expect(has_text(top, "Update now"), "The offer appears when due and Home is free");
     auto before_update = last_action;
     tap(227, 167);
     expect(job && !has_text(top, "Later") && has_text(screen, "Downloading 0%"), "Update now starts the download and shows the Update page");
@@ -2614,6 +2697,43 @@ void test_update(const std::filesystem::path &directory)
     run();
     step(1100);
     expect(!has_text(top, "Later") && has_text(screen, "Daylight"), "With nothing newer the start says nothing");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    step(interval - 5000);
+    expect(!job, "An up-to-date device waits the full six hours");
+    step(5000);
+    expect(job, "Six-hour checks also run without a Wi-Fi change");
+    text = "unverified";
+    run();
+    step(2000);
+    expect(!job && !has_text(top, "Later"), "A failed check is silent and doesn't loop");
+    radio(RADIO_WIFI_OFF, 40);
+    radio(RADIO_WIFI_STRONG, 40);
+    expect(job, "A failed check retries on the next connection");
+    text = NU_FIXTURE_NEW;
+    run();
+    netupdate_test_reset();
+    netupdate_test_identity("0.8.8", "00000000");
+    expect(netupdate_set_source("https://example.org/feed.txt", why, sizeof(why)), "A fresh feed");
+    text = NU_FIXTURE_OLD;
+    ui_update_offer_reset();
+    step(50);
+    run();
+    step(3100); step(40);
+    expect(has_text(top, "Update to 0.8.9?"), "A signed build can be deferred");
+    tap(90, 167);
+    text = NU_FIXTURE_NEW;
+    ui_update_offer_reset();
+    step(50);
+    run();
+    step(1100);
+    expect(has_text(top, "Update to 0.9.1?"), "Later for one build never hides a newer one");
+    press_side_button();
+    std::puts("EMO-Dot OTA passed for six-hour checks, Later across restarts, reconnection, idle Home and explicit install.");
+    model = prior_model;
+    clock_base = prior_clock;
+    clock_set_ms = now_ms;
+    settings_erase("dl_update", "later_v1");
+#endif
     radio(-1, 40);
     ui_update_offer_reset();
 
@@ -4107,9 +4227,9 @@ void screenshots(const std::filesystem::path &directory)
     expect_text("Hold Home and speak");
     save_png(directory / "shortcuts.png");
     tap(27,21);
-    tap_setting("EMO-Dot");
-    expect_text("Install updates over USB");
-    expect(!has_text(lv_screen_active(),"Check"),"The round port cannot update from the CoreS3 channel");
+    tap_setting("Update");
+    expect_text("Check");
+    expect_text("Installed");
     save_png(directory / "settings-emodot.png");
 #else
     tap_setting("Standby");
@@ -4160,6 +4280,10 @@ void screenshots(const std::filesystem::path &directory)
     test_side_button();
     test_browser(directory);
     test_scenic_home(directory);
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    // Advancing through a full day of checks also advances the cat's daily needs.
+    test_update(directory);
+#endif
     bluetooth_stop_fault(directory);
     std::puts("Touch navigation, quick controls, app reordering, power states, day/night motion and idle checks passed.");
     audit_write(directory);
