@@ -15,7 +15,7 @@ enum { CX=160, CY=113, GAP=44, END_PAD=27, TOUCH=18, LET_GO=26, EDGE=28, BOW=40 
 static const int half[STRINGS]={99,99,99,99,99};
 #endif
 typedef struct {
-    int bend, age;
+    int bend, age, pick;
     bool caught;
 } wire_t;
 typedef struct {
@@ -86,6 +86,8 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
         // Leave clearance for the two outer chords at the edge.
         int limit=(i==0 && offset<0) || (i==STRINGS-1 && offset>0) ? EDGE : BOW;
         w->bend=offset<-limit ? -limit : offset>limit ? limit : offset;
+        int end=half[i]-8;
+        w->pick=y-CY < -end ? -end : y-CY > end ? end : y-CY;
         if (e==G_UP || abs(offset)>=LET_GO || abs(y-CY)>half[i]+END_PAD+10) {
             w->caught=false;
             if (abs(w->bend)<10) w->bend=(w->bend<0 ? -13 : 13);
@@ -103,6 +105,20 @@ static int displacement(const wire_t *w,int i)
     return (int)lroundf(w->bend*expf(-4.7f*t)*cosf((27.0f+1.8f*i)*t));
 }
 
+// A held string is two taut segments joined at the finger. The sharp
+// corner relaxes into the fundamental mode in the first few oscillations.
+static int profile(int dy,int h,int pick,int bend,int age)
+{
+    int width=dy<pick ? h+pick : h-pick;
+    int taut=bend*(width-abs(dy-pick))/width;
+    if (!age) return taut;
+    int wave=bend-bend*dy*dy/(h*h);
+    return age>=180 ? wave : taut+(wave-taut)*age/180;
+}
+
+static const int note_color[STRINGS]={0x57e6ff,0x65ffc8,0xffde6b,0xff80ba,0xbaa6ff};
+static const int aura[STRINGS]={0x09508d,0x0f654f,0x925326,0x8f255a,0x492794};
+
 static void draw(const game_t *g)
 {
     const harp_t *harp=(const harp_t *)g->state.data;
@@ -119,32 +135,40 @@ static void draw(const game_t *g)
     for (int i=0;i<STRINGS;++i) {
         const wire_t *w=&harp->wire[i];
         int x=chord(i), h=half[i], bend=displacement(w,i);
-        int core=w->caught || w->age<100 ? G_WHITE : 0x9de4ff;
-        int glow=w->caught || w->age<100 ? 0x337eb2 : 0x183d61;
+        int core=w->caught || w->age<100 ? G_WHITE : note_color[i];
+        int glow=w->caught || w->age<260 ? aura[i] : (aura[i] & 0xfefefe)>>1;
 #ifndef CONFIG_DAYLIGHT_EMODOT
-        g_text(x,222,2,w->caught || w->age<190 ? G_WHITE : 0x69b6eb,notes[i]);
+        g_text(x,222,2,w->caught || w->age<190 ? G_WHITE : note_color[i],notes[i]);
 #endif
         // A standing wave with fixed ends. Batch vertical runs of pixels
         // so a resting string only costs two narrow rectangle fills.
         int width=w->caught ? 4 : 3, prev=x, first=-h;
         for (int dy=bend ? 1-h : h+1;dy<=h+1;++dy) {
-            int px=x+bend-bend*dy*dy/(h*h);
+            int px=x+profile(dy,h,w->pick,bend,w->age);
             if (dy<=h && px==prev) continue;
+            if (w->caught || w->age<165)
+                g_rect(prev-5,CY+first,11,dy-first,(glow&0xfcfcfc)>>2);
             g_rect(prev-2,CY+first,5,dy-first,glow);
             g_rect(prev-width/2,CY+first,width,dy-first,core);
             prev=px; first=dy;
         }
         // The finger bends the chord and sends two glints out to its anchors.
         if (!w->caught && w->age<300) {
-            int dy=w->age*h/300;
-            int xx=x+bend-bend*dy*dy/(h*h);
             for (int s=-1;s<=1;s+=2) {
-                g_disc(xx,CY+s*dy,6-w->age/70,0x296abe);
-                g_disc(xx,CY+s*dy,4-w->age/90,G_WHITE);
+                int dy=w->pick+(s*h-w->pick)*w->age/300;
+                int xx=x+profile(dy,h,w->pick,bend,w->age);
+                g_disc(xx,CY+dy,7-w->age/70,note_color[i]);
+                g_disc(xx,CY+dy,4-w->age/90,G_WHITE);
             }
         }
+        if (w->caught) {
+            g_disc(x+bend,CY+w->pick,11,aura[i]);
+            g_disc(x+bend,CY+w->pick,8,note_color[i]);
+            g_disc(x+bend-2,CY+w->pick-2,4,G_WHITE);
+        }
         for (int j=-1;j<=1;j+=2) {
-            g_disc(x,CY+j*h,5,glow);
+            g_disc(x,CY+j*h,8,glow);
+            g_disc(x,CY+j*h,5,note_color[i]);
             g_disc(x,CY+j*h,3,0xccf5ff);
             g_rect(x-1,CY+j*h-2,2,2,G_WHITE);
         }
@@ -155,7 +179,7 @@ static void icon(int cx,int cy)
 {
     for (int i=-2;i<=2;++i) {
         int x=cx+8*i, h=17-2*i*i;
-        int bow=i==0 ? 5 : 0, c=i ? 0xa5e6ff : G_WHITE;
+        int bow=i==0 ? 5 : 0, c=note_color[i+2];
         g_line(x,cy-h,x+bow,cy,2,c);
         g_line(x+bow,cy,x,cy+h,2,c);
         g_disc(x,cy-h,2,c); g_disc(x,cy+h,2,c);

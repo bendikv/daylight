@@ -200,7 +200,11 @@ static void cell(const flip_t *f,int i,int j)
     if (turning) {
         bool top=age<TURN/2;
         int a=top ? age : TURN-age;
+        // The sprung flap gathers speed up to the hinge, then settles
+        // against the stop. A moving edge casts a narrow shadow.
         int h=HALF-HALF*a*a/((TURN/2)*(TURN/2));
+        int shadow=(HALF-h)/3;
+        if (shadow>0) g_rect(x-DX/2+2,y+(top?-h:h),DX-4,shadow,0x10255a);
         leaf(x,y,top ? old : now,top,h,top ? 0x477bd5 : 0x132d66,top ? G_WHITE : 0xb6ceff);
     }
     g_rect(x-DX/2+1,y,DX-2,1,0x0e1e3e);
@@ -227,6 +231,12 @@ static void draw(const game_t *g)
     const flip_t *f=(const flip_t *)g->state.data;
     bool ru=g_ru();
     for (int i=0;i<3;++i) for (int j=0;j<7;++j) cell(f,i,j);
+    if (f->mode==RUNNING || f->mode==PAUSED) {
+        int w=6*DX,y=TIME_Y+HALF+5;
+        int filled=(int)((unsigned)w*f->left/(seconds[f->preset]*1000u));
+        g_rect(CX-w/2,y,w,3,0x263663);
+        if (filled) g_rect(CX-w/2,y,filled,3,f->mode==RUNNING?G_AQUA:G_GOLD);
+    }
     button(f,LEFT,f->mode==READY ? (ru?"Старт":"Start") : (ru?"Сброс":"Reset"));
     button(f,RIGHT,f->mode==DONE ? (ru?"Снова":"Replay") : (ru?"Финиш":"Skip"));
     if (f->mode==DONE) {

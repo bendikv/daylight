@@ -7,8 +7,9 @@
 #undef g_chime
 
 static unsigned tones;
+static int last;
 static int screen[360][360];
-void g_chime(int tone) { assert(tone>=40 && tone<=42); ++tones; }
+void g_chime(int tone) { assert(tone>=40 && tone<=42 && tone!=last); last=tone; ++tones; }
 void g_rect(int x,int y,int w,int h,int c)
 {
     assert(w>0 && h>0 && (unsigned)c<=0xffffffu);
@@ -34,14 +35,18 @@ int main(void)
     wrap_t *w=(wrap_t*)g.state.data;
     start(&g);
     draw(&g);
-    assert(screen[149][93]==0 && screen[149-R][93]!=0);
+    int inflated=screen[149][93];
+    assert(inflated!=0 && screen[149-R][93]!=inflated && screen[149+R/2][93]!=inflated);
     event(&g,G_DOWN,2,149,0);
     event(&g,G_MOVE,356,149,0);
     event(&g,G_UP,356,149,0);
     assert(tones==4);
     for (int n=3;n<=6;++n) assert(w->age[n]);
+    draw(&g);
+    point_t d=w->dent[4];
+    assert(d.x<93 && d.y==149 && screen[d.y][d.x]==G_WHITE);
     for (int n=0;n<12;++n) { advance(&g,30); draw(&g); }
-    assert(!g.dirty && screen[149][93]);
+    assert(!g.dirty && screen[149][93]!=inflated);
     int fold=screen[137][78];
     advance(&g,1700);
     draw(&g);
@@ -52,7 +57,7 @@ int main(void)
     event(&g,G_UP,160,265,0);
     assert(tones==4 && !w->age[8]);
     for (int n=0;n<34;++n) { advance(&g,32); draw(&g); }
-    assert(!w->age[4] && !g.dirty);
+    assert(!w->age[4] && !g.dirty && screen[149][93]==inflated);
     const point_t cap[]={
         {66,69},{160,39},{284,69},
         {12,149},{93,149},{227,149},{345,149},

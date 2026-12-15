@@ -83,7 +83,12 @@ static void test_arcade(const std::filesystem::path &directory)
             shot("free-"+num);
             if (!i) {
                 auto before = arcade_round_frame()[223*360+105];
+                const auto old_volume=cat_volume();
+                cat_set_volume(CAT_QUIET);
                 hit(105,223); frames(6);
+                int16_t sound[441]{};
+                expect(fidget_pending() && fidget_pcm(sound,441,true,0)>0,"Bubble Pop plays the tactile pop");
+                cat_set_volume(old_volume);
                 expect(arcade_round_frame()[223*360+105]!=before, "Physical bubble touch pops a bubble");
                 hit(189,116);
             } else {

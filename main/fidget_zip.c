@@ -12,7 +12,7 @@ enum { CX=160, TOP=24, PITCH=8, FLARE=60, OPEN=126 };
 enum { LAST=24, BOTTOM=TOP+PITCH*LAST, SETTLE=84, FLASH=130 };
 typedef struct {
     int y, tooth, offset;
-    int settle, from, flash;
+    int settle, from, flash, tug, spring;
     bool held;
 } zip_t;
 _Static_assert(sizeof(zip_t)<=sizeof(((game_t *)0)->state),"zipper state");
@@ -43,6 +43,10 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
 {
     zip_t *z=(zip_t *)g->state.data;
     if (e==G_TICK) {
+        if (z->spring>0) {
+            z->spring=dt>=z->spring ? 0 : z->spring-dt;
+            g->dirty=true;
+        }
         if (z->flash>0) {
             z->flash=dt>=z->flash ? 0 : z->flash-dt;
             g->dirty=true;
@@ -58,13 +62,17 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
     if (e==G_DOWN) {
         if (abs(x-CX)>80 || y<TOP-34 || y>BOTTOM+34) return;
         z->held=true;
-        z->settle=0;
+        z->settle=z->spring=0;
         z->offset=abs(y-z->y)<30 ? y-z->y : 0;
     }
     if (!z->held) return;
-    if (e!=G_CANCEL) move(z,y-z->offset);
+    if (e!=G_CANCEL) {
+        move(z,y-z->offset);
+        z->tug=x<CX-54 ? -9 : x>CX+54 ? 9 : (x-CX)/6;
+    }
     if (e==G_UP || e==G_CANCEL) {
         z->held=false;
+        if (z->tug) z->spring=112;
         z->from=z->y;
         if (z->from!=TOP+z->tooth*PITCH) z->settle=SETTLE;
     }
@@ -95,19 +103,24 @@ static void draw(const game_t *g)
     int y=z->y;
 #ifdef CONFIG_DAYLIGHT_EMODOT
     fidget_rim();
+    int first=TOP-10, last=BOTTOM+10;
 #else
+    int first=0, last=240;
+#endif
     // The two stitched tapes fan out above the pull. Follow its position
     // one scanline at a time so the fabric never separates from the teeth.
-    for (int row=0;row<240;++row) {
+    for (int row=first;row<last;++row) {
         int d=gap(y-row);
         for (int side=-1;side<=1;side+=2) {
             int edge=CX+side*(d+20);
-            g_rect(edge-16,row,32,1,0x0a1e38);
-            g_rect(edge+side*14,row,2,1,0x244866);
-            if ((row&7)<5) g_rect(edge+side*7,row,2,1,0x4285ae);
+            // Twill and a warm seam on the royal blue fabric.
+            g_rect(edge-16,row,32,1,(row&2)?0x112989:0x132475);
+            g_rect(edge-12*side,row,4,1,0x417cfc);
+            g_rect(edge+side*14,row,2,1,0x345fd9);
+            if ((row&7)<5) g_rect(edge+side*7,row,2,1,0xffce75);
+            g_rect(edge+(row&7)-5,row,2,1,0x24419e);
         }
     }
-#endif
     for (int i=0;i<=LAST;++i) {
         int row=TOP+PITCH*i, d=gap(y-row);
         bool bright=(z->held || z->flash) && abs(y-row)<=38;
@@ -145,9 +158,12 @@ static void draw(const game_t *g)
     // The raised tab follows the hand and seats flat on release.
     int bottom=y+14-(z->held?6:0);
     if (bottom>BOTTOM) bottom=BOTTOM;
-    g_box(CX-14,bottom,28,22,0x255886);
-    g_box(CX-12,bottom+1,24,18,z->held?G_GOLD:0x81c9fa);
-    g_rect(CX-6,bottom+7,12,7,0x10223d);
+    int x=CX+(z->held?z->tug:z->tug*z->spring*(z->spring-54)/(112*58));
+    g_line(CX,y+4,x,bottom+5,6,0x548ac5);
+    g_box(x-14,bottom,28,22,0x173569);
+    g_box(x-12,bottom+1,24,18,z->held?G_GOLD:0xfab14a);
+    g_rect(x-8,bottom+2,16,2,0xfff3ac);
+    g_rect(x-6,bottom+7,12,7,0x10223d);
 }
 
 static void icon(int cx,int cy)

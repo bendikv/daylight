@@ -5,6 +5,7 @@
 #include "memo_capture.h"
 #if DAYLIGHT_STAGE >= 4
 #include "voice_shortcut.h"
+#include "fidget_sound.h"
 #endif
 #include "esp_heap_caps.h"
 #include "settings.h"
@@ -932,7 +933,7 @@ static bool close_speaker(bool drain)
 static bool chime_permitted(void)
 {
     portENTER_CRITICAL(&guard);
-    bool permitted = !memo_alarm_busy(&daily_alarm);
+    bool permitted = shutdown_state == OPEN && !memo_alarm_busy(&daily_alarm);
     if (pending_commands & CHIME) permitted = false;
     portEXIT_CRITICAL(&guard);
     return permitted;
@@ -1026,7 +1027,8 @@ static bool pause_playback_for_alarm(bool *opened)
     return *opened && amp_ready;
 }
 
-/* A sound of a few seconds at most, made block by block by whoever asked. */
+/* One-shots are capped at five seconds. The toy mixer has its own idle
+   cutoff and can bridge an uninterrupted stream of gestures. */
 static bool short_sound(void)
 {
     portENTER_CRITICAL(&guard);
@@ -1036,14 +1038,22 @@ static bool short_sound(void)
     if (!block || !chime_permitted() || !open_audio(false)) return false;
     if (!amp_ready) { close_speaker(false); return false; }
     bool ok = true;
-    size_t made = block(samples, BLOCK, true, request);
-    for (int blocks = 0; made && ok && blocks < 250 && chime_permitted(); ++blocks) {
+#if DAYLIGHT_STAGE >= 4
+    bool toys = block == fidget_pcm;
+#else
+    bool toys = false;
+#endif
+    for (unsigned i = 0; ok && (toys || i < 250) && chime_permitted(); ++i) {
+        size_t made = block(samples, BLOCK, i == 0, request);
+        if (!made) break;
         if (made < BLOCK) memset(samples + made, 0, (BLOCK - made) * sizeof(samples[0]));
         ok = write_mono(samples, BLOCK);
-        made = made < BLOCK ? 0 : block(samples, BLOCK, false, request);
+        if (made < BLOCK) break;
     }
     bool completed = ok && chime_permitted();
-    return close_speaker(completed) && completed;
+    // The mixer already streams 125 ms of interruptible silence at the tail.
+    // An extra hardware drain here would block a new tap for another 100 ms.
+    return close_speaker(completed && !toys) && completed;
 }
 
 static float tone_amplitude(const int16_t *input, float coefficient)

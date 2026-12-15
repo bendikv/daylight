@@ -110,8 +110,9 @@ static void audio_service(void)
 
 void g_chime(int tone)
 {
-    if (fidget()) {
+    if (fidget() || def()==&game_bubbles) {
         if (cat_volume()!=CAT_QUIET_OFF) {
+            if (def()==&game_bubbles) tone=40+tone%3;
             if (def()==&fidget_wink) tone=10+tone%5;
             fidget_note(tone,cat_volume()==CAT_QUIET);
             audio_service();
@@ -756,6 +757,7 @@ static void change(arcade_page_t page)
         if (page!=ARCADE_PLAY) stop_fidget();
         else if (def()==&fidget_ball || def()==&fidget_maze) fidget_motion_open();
     }
+    if (def()==&game_bubbles && page!=ARCADE_PLAY) fidget_silence();
     a.page=page;
     a.down=a.hud=a.dragging=false;
     a.error=false;
@@ -960,6 +962,8 @@ static void send(g_event_t e,int x,int y,int dt)
 static void tick(lv_timer_t *timer)
 {
     (void)timer;
+    // A busy speaker can defer the first pop. Retry in solo and versus.
+    if (a.page==ARCADE_PLAY && def()==&game_bubbles) audio_service();
     if (duel.live) { match_tick(); return; }
     if (a.page != ARCADE_PLAY) return;
     uint32_t now = lv_tick_get(), elapsed = now-a.last;
@@ -1065,9 +1069,16 @@ static void choose(int x,int y)
     } else draw(true);
 }
 
-static void switch_fidget(int step)
+// Pause retains the ink layer. Only a real departure releases it.
+static void leave_fidget(void)
 {
     stop_fidget();
+    if (def()==&fidget_glass) fidget_glass_close(run());
+}
+
+static void switch_fidget(int step)
+{
+    leave_fidget();
     a.slot=GAMES+(a.slot-GAMES+FIDGET_COUNT+step)%FIDGET_COUNT;
     start(true);
 }
@@ -1103,7 +1114,8 @@ static void input(lv_event_t *event)
         leave_result();
         lv_timer_delete(a.timer);
         lv_image_cache_drop(&a.buffer);
-        if (fidget()) stop_fidget();
+        if (fidget()) leave_fidget();
+        else if (def()==&game_bubbles) fidget_silence();
         free(a.frame);
         a.toy=NULL;
         a.image=NULL; a.frame=NULL; a.timer=NULL;
@@ -1174,7 +1186,7 @@ void arcade_open(lv_obj_t *parent, int slot, void (*leave)(void))
     if (slot<0 || slot>=GAMES+FIDGET_COUNT) return;
     a.slot=slot;
     a.leave=leave;
-    // One temporary state after the native framebuffer, shared across the six
+    // One temporary state after the native framebuffer, shared across all
     // toys. It never enters the persistent run/record arrays of the ten games.
     size_t bytes=320*240*sizeof(uint16_t);
 #ifdef CONFIG_DAYLIGHT_EMODOT

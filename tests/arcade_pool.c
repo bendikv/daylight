@@ -1,5 +1,14 @@
 #include <assert.h>
+#define g_chime silent_chime
 #include "arcade_draw_stub.h"
+#undef g_chime
+static int knocks,drops;
+void g_chime(int tone)
+{
+    assert(tone==54 || tone==55);
+    if (tone==54) ++knocks;
+    else ++drops;
+}
 #include "../main/fidget_pool.c"
 
 static void tick(game_t *g,int n)
@@ -26,6 +35,18 @@ int main(void)
     event(&g,G_DOWN,188,265,0);
     event(&g,G_UP,193,265,0);
     assert(!p->b[0].vx && !p->b[0].vy);
+    // Cancelling an off-center pull must not turn into a tap shot.
+    event(&g,G_DOWN,205,265,0);
+    event(&g,G_MOVE,205,306,0);
+    event(&g,G_UP,205,265,0);
+    assert(!p->b[0].vx && !p->b[0].vy && !knocks);
+    // A short pull should produce a soft putt.
+    event(&g,G_DOWN,180,265,0);
+    event(&g,G_UP,180,273,0);
+    assert(p->b[0].vy<0 && p->b[0].vy>-100 && knocks==1 && p->spark>0);
+    tick(&g,64);
+    assert(!p->b[0].vy && p->b[0].y>20 && p->spark<=0);
+    start(&g);
     event(&g,G_DOWN,205,265,0);
     event(&g,G_UP,205,265,0);
     assert(p->b[0].vx>750);
@@ -37,7 +58,11 @@ int main(void)
     event(&g,G_DOWN,180,265,0);
     event(&g,G_MOVE,180,321,0);
     assert(p->aim && p->dy<-.99f);
+    int target=0;
+    assert(fabsf(contact(p,&target)-86)<.01f && target==1);
     draw(&g);
+    event(&g,G_MOVE,215,265,0);
+    assert(contact(p,&target)<RAIL && target==0);
     event(&g,G_CANCEL,0,0,0);
     assert(!p->aim && !p->b[0].vy);
     event(&g,G_DOWN,180,103,0);
@@ -58,7 +83,8 @@ int main(void)
     // A moving ball can still knock the held cue into a pocket.
     p->b[1]=(marble_t){.x=119,.y=0,.vx=80};
     event(&g,G_DOWN,320,180,0);
-    tick(&g,1); assert(p->b[0].sunk && !p->aim);
+    drops=0;
+    tick(&g,1); assert(p->b[0].sunk && !p->aim && drops==1);
     tick(&g,10); assert(!p->b[0].sunk && p->b[0].y==85);
     for (int i=1;i<N;i++) p->b[i].sunk=1;
     tick(&g,20);

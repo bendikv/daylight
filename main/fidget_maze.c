@@ -2,6 +2,7 @@
    endpoints drive the collision surface and the illuminated stroke. */
 #include "arcade_game.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { MID=180, MARBLE=10, CONTACT=MARBLE+2, GOAL=15, WALLS=5, PULSE_MS=1000 };
@@ -12,10 +13,10 @@ typedef struct {
     unsigned color;
 } wall_t;
 typedef struct {
-    vec_t p,v,point;
+    vec_t p,v,point,contact;
     wall_t ring[WALLS];
     bool steering;
-    int pulse, tick_ms;
+    int pulse, tick_ms,roll;
 } maze_t;
 _Static_assert(sizeof(maze_t) <= sizeof(((game_t *)0)->state), "Maze storage");
 
@@ -83,6 +84,7 @@ static void step(maze_t *m,vec_t acceleration,float drag,float dt)
                small bounce, but continuous contact must remain quiet. */
             m->v=sum(m->v,scale(n,into*(into>65 ? 1.46f : 1.f)));
             if (into>65 && m->tick_ms<=0) {
+                m->contact=sub(p,scale(n,MARBLE));
                 g_chime(35);
                 m->tick_ms=78;
             }
@@ -116,7 +118,10 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
     if (e==G_MOVE || e==G_DOWN) m->point=(vec_t){x-MID,y-MID};
     if (e!=G_TICK) return;
 
-    if (m->tick_ms>0) m->tick_ms-=dt;
+    if (m->tick_ms>0) {
+        m->tick_ms-=dt;
+        g->dirty=true;
+    }
     vec_t gravity={0};
     if (g->tilt) {
         vec_t tilt={g->tilt_x,g->tilt_y};
@@ -132,6 +137,8 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
         step(m,acceleration,m->steering ? 9.f : 1.05f,slice*.001f);
     }
     if (!m->steering && !square(gravity) && square(m->v)<2*2) m->v=(vec_t){0};
+    // Roll a bright stripe over the metal as the marble travels.
+    m->roll=(m->roll+px(m->p.x)-px(old.x)+px(m->p.y)-px(old.y)+720)%16;
     if (m->pulse || px(m->p.x)!=px(old.x) || px(m->p.y)!=px(old.y)) g->dirty=true;
 }
 
@@ -173,6 +180,13 @@ static void draw(const game_t *g)
 {
     const maze_t *m=(const maze_t *)g->state.data;
     int wave=(PULSE_MS-m->pulse)/5;
+    g_disc(MID,MID,157,0x060d25);
+    static const int rim[]={0,33,64,93,118,139,154,164,167,164,154,139,118,93,64,33};
+    for (int i=0;i<32;i++) {
+        int x=MID+((i+8)%32<16?1:-1)*rim[(i+8)%16];
+        int y=MID+(i<16?1:-1)*rim[i%16];
+        if (y<332 || abs(x-MID)>48) g_disc(x,y,i%4?1:2,i%4?0x254177:0x4685c8);
+    }
     for (int i=0;i<WALLS;++i) {
         const wall_t *w=m->ring+i;
         int hot=m->pulse && wave>w->radius-17 && wave<w->radius+17;
@@ -194,12 +208,26 @@ static void draw(const game_t *g)
     g_disc(MID,MID,19,0x081d45);
     g_disc(MID,MID,16,0x467dd7);
     g_disc(MID,MID,12,0x071032);
-    g_disc(MID,MID,5,0x89b6ff);
+    g_disc(MID,MID,5,G_GOLD);
+    if (m->tick_ms>0) {
+        int x=px(m->contact.x), y=px(m->contact.y), d=(78-m->tick_ms)/6;
+        g_disc(x,y,2+m->tick_ms/18,G_AQUA);
+        for (int k=-1;k<=1;k+=2) {
+            g_rect(x+d*k,y-1,2,3,G_WHITE);
+            g_rect(x-1,y+d*k,3,2,G_WHITE);
+        }
+    }
     int x=px(m->p.x),y=px(m->p.y);
-    g_disc(x,y,14,0x13538e);
-    g_disc(x,y,12,0x3e9edc);
-    g_disc(x,y,MARBLE,0xa2ebff);
-    g_disc(x-1,y-1,8,G_WHITE);
+    g_disc(x+2,y+3,11,0x020311);
+    g_disc(x,y,MARBLE,0x5278ca);
+    g_disc(x-1,y-1,9,0xbdefff);
+    g_disc(x-1,y+1,7,0x4eaaf5);
+    g_disc(x-1,y+2,5,0x2142b1);
+    int band=m->roll-8;
+    int reach=8-abs(band)/2;
+    g_line(x-reach,y+band,x+reach,y+band/2,2,0x72edff);
+    g_disc(x-3,y-4,4,G_WHITE);
+    g_rect(x+4,y+4,3,2,G_WHITE);
     if (m->pulse && wave>13 && wave<=163) {
         wall_t ripple={wave,{0,0},{0,0},0};
         arc(&ripple,1,0x98efff);

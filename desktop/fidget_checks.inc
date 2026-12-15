@@ -21,6 +21,10 @@ static void test_fidgets(const std::filesystem::path &directory)
     std::vector<uint16_t> gallery(w*h,0);
     unsigned before[ARCADE_COUNT]{},after[ARCADE_COUNT]{};
     settings_read("dl_arcade","records_v1",before,sizeof(before));
+    // The desktop suite has no continuous audio callback. Drain the
+    // invalidated Bubble Pop session before checking the first new sound.
+    int16_t old_audio[441]{};
+    expect(!fidget_pcm(old_audio,441,true,0),"Leaving Bubble Pop cancels outstanding sound");
     shot("page");
     const auto original=cat_look_current();
     const cat_look_t custom={3,2,0,7,16,2,1,1};
@@ -107,6 +111,16 @@ static void test_fidgets(const std::filesystem::path &directory)
             expect(playing(FIDGET_COUNT-1),"Previous wraps to last");
             touch_at(180,344,true); touch_at(129,337,true); touch_at(129,337,false);
             expect(playing(0),"Next wraps to first");
+        }
+        if (i==9) {
+            frames(28);
+            hit(180,40); hit(180,40);
+            touch_at(99,159,true); touch_at(99,91,true); touch_at(142,121,true);
+            touch_at(180,115,true); touch_at(215,121,true); touch_at(253,91,true);
+            touch_at(253,161,false); frames(10);
+            const auto drawn=arcade_round_frame()[123*360+99];
+            expect((drawn&0x07ff)>0x06f0,"The trace follows the fingertip in cyan");
+            shot("ink");
         }
         hit(180,345);
         expect(left(i),"Tap on bottom bar returns to Anti-stress");

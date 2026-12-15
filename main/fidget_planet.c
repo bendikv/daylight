@@ -135,6 +135,12 @@ static void globe(int x,int y,int r,int edge)
         int t=(j+inner)*256/(2*inner);
         int color=((65-51*t/256)<<16)|((181-86*t/256)<<8)|(254-25*t/256);
         g_rect(x-half,y+j,2*half+1,1,color);
+        // Crescent shadow and cool reflected light along the limb.
+        if (r>=RADIUS && half>5) {
+            int shade=half*(t+36)/512;
+            g_rect(x+half-shade,y+j,shade,1,t>132?0x1846be:0x2566d9);
+            g_rect(x-half,y+j,half/11,1,t>144?0x318aff:0x79e1ff);
+        }
     }
 }
 
@@ -200,11 +206,28 @@ static void draw(const game_t *g)
         int t=(int)((g->ms/120+7*i)%28);
         if (t>14) t=28-t;
         int light=113+t*10;
+        if (!(i%5) && t>7) {
+            int d=t>11 ? 5 : 3;
+            g_rect(s.x-d,s.y,d*2+2,2,0x588cff);
+            g_rect(s.x,s.y-d,2,d*2+2,0x588cff);
+        }
         g_rect(s.x,s.y,2+i%2,2+i%2,(light<<16)|((light+2)<<8)|255);
     }
     globe(CX,CY,RADIUS,2);
     float angle=p->orbit*(6.2831853f/LAP_MS);
     float c=cosf(angle), s=sinf(angle);
+    // Craters turn with the ground. Their light stays fixed in the sky.
+    static const int8_t lunar[][3]={
+        {-38,-39,14},{-19,-42,5},{24,-24,8},{46,11,13},{8,44,15},
+        {26,49,5},{-33,25,9},{-58,5,5},{0,-61,4},{-7,3,4}
+    };
+    for (int i=0;i<10;i++) {
+        int u=lunar[i][0],v=lunar[i][1],r=lunar[i][2];
+        int x=CX+(int)(u*c+v*s),y=CY+(int)(v*c-u*s);
+        g_disc(x,y+2,r,0x6eceff);
+        g_disc(x,y,r,0x175ada);
+        g_disc(x+1,y+1,r-2,0x237ff4);
+    }
     for (int i=0; i<FLECKS; ++i) {
         point_t a=p->pebbles[i];
         g_disc(CX+(int)(a.x*c+a.y*s),CY+(int)(a.y*c-a.x*s),1,0xaff4ff);

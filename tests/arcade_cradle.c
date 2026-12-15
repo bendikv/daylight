@@ -93,6 +93,22 @@ int main(void)
     touch(&g,G_UP,CX-STEP);
     assert(!c->arm[0].count);
 
+    // An outward flick carries beyond the lift point. Holding the same
+    // displacement removes the launch speed. Neither can cross the edge.
+    for (int dx=6;dx<=REACH;dx++) {
+        fidget_cradle.start(&g);
+        touch(&g,G_DOWN,x);
+        tick(&g,16);
+        touch(&g,G_MOVE,x+dx);
+        touch(&g,G_UP,x+dx);
+        if (dx==REACH/2) assert(c->arm[1].speed>1.f);
+        for (int i=0;i<20;i++) tick(&g,23);
+    }
+    fidget_cradle.start(&g);
+    touch(&g,G_DOWN,x); tick(&g,20);
+    touch(&g,G_MOVE,x+REACH/2); tick(&g,150);
+    touch(&g,G_UP,x+REACH/2);
+    assert(c->arm[1].speed==0);
     // Many mixed taps and pulls, including occasional cancellations.
     g.rng=43179;
     for (int i=0;i<3000;++i) {

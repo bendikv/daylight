@@ -22,10 +22,10 @@
 ## Choose your device
 
 **CoreS3 SE · 320 × 240**<br>
-The default K128-SE build supports USB and signed Wi-Fi updates with rollback. The [landscape preview](https://github.com/bendikv/daylight/releases/tag/cores3-se-0.9.0-46cecea7) is available over USB for existing dual-slot installations. This preview has passed simulator checks. Hardware checks are pending. For another CoreS3 variant, add `CONFIG_DAYLIGHT_CORES3_SE=n` to [sdkconfig.defaults](sdkconfig.defaults) before building. [Partition layout](partitions.csv)
+The default K128-SE build supports USB and signed Wi-Fi updates with rollback. The [landscape preview](https://github.com/bendikv/daylight/releases/tag/cores3-se-0.9.0-7f2f6596) is available over USB for existing dual-slot installations. This preview has passed simulator checks. Hardware checks are pending. For another CoreS3 variant, add `CONFIG_DAYLIGHT_CORES3_SE=n` to [sdkconfig.defaults](sdkconfig.defaults) before building. [Partition layout](partitions.csv)
 
 **EMO-Dot 1.8 · 360 × 360**<br>
-The [USB preview](https://github.com/bendikv/daylight/releases/tag/emodot-0.9.0-943c7373) targets the ST77916 display and single-touch CST816S controller. This simulator-tested build needs hardware checks and requires a cat already set up with Daylight’s flash layout. Other boards sold as EchoEar can use different wiring. [Partition layout](boards/emodot/partitions.csv)
+The [USB preview](https://github.com/bendikv/daylight/releases/tag/emodot-0.9.0-23b84ed2) targets the ST77916 display and single-touch CST816S controller. This simulator-tested build needs hardware checks and requires a cat already set up with Daylight’s flash layout. Other boards sold as EchoEar can use different wiring. [Partition layout](boards/emodot/partitions.csv)
 
 **Keep a verified backup before changing the flash layout.** The boards use different firmware.
 
@@ -106,28 +106,40 @@ Swipe left **twice** from Scenic or Cards Home for the original six toys. Swipe 
 - **CoreS3 SE** · Use the lower arrows to switch toys. Tap **?** for help or the upper-left arrow to return.
 - **EMO-Dot** · Tap the small blue bar at the bottom to return, or swipe along it to switch toys.
 
-[Watch page 2 with sound](docs/media/anti-stress-2.mp4?raw=true) (34 s) · [Watch the original six](docs/media/anti-stress.mp4?raw=true) (28 s) · [See all 14 tiles in action](docs/media/anti-stress-all.png)
+[**Watch the toys and a first visit**](docs/media/touch.mp4?raw=true) (55 s) · [**Hear all six friends**](docs/media/voices.mp4?raw=true) (11 s) · [All 14 toys](docs/media/anti-stress-all.png)
 
-Both clips use the EMO-Dot simulator. The gold dot shows where a finger touches the screen.
+The clips use the EMO-Dot simulator with sound. The gold dot shows where a finger touches the screen. [Earlier clips of page 1](docs/media/anti-stress.mp4?raw=true) and [page 2](docs/media/anti-stress-2.mp4?raw=true) show the other gestures.
+
+<p align="center">
+  <img src="docs/media/ink.png" width="28%" alt="A cat traced in three neon colors in Glass">
+  <img src="docs/media/cores3-hatch.png" width="38%" alt="A bunny and the Home cat on CoreS3 SE">
+  <img src="docs/media/emodot-hatch.png" width="28%" alt="A frog and the Home cat on EMO-Dot">
+</p>
+
+**Hatch** offers one egg per local calendar day. A new egg appears at midnight. Sync the clock if the date is missing. Your collection stays in the device’s internal settings, including friends you found in earlier builds. Tap **Friends** and choose a portrait to hear its call.
+
+With the cat enabled on **Scenic Home**, a new friend comes to say hello. Collected friends occasionally return one at a time during the day. Your cat either watches or gives chase. Tap the friend to hear it. Automatic greetings stay silent during Focus and from 22:00 to 07:00. Cat sounds set to **Off** mute taps too.
+
+**Glass → Draw** opens a neon sketchpad. Tap **Trace** to cycle through a cat, a fish and a blank canvas. Pick a color, erase, or undo and redo the last stroke or clear. You can switch back to Glass and keep your drawing until you leave the toy or switch to another one.
 
 | Tile | What to try |
 | --- | --- |
 | Strings | Bend a string and let go, or strum across all five in either direction. |
 | Cat Orbit | Tap to jump your own cat over the poop piles. Tap again after a stumble to restart. |
 | Zipper | Pull the slider up or down. Tap the track to jump to a tooth. |
-| Glow Ball | Catch and fling the ball, or tap the glass to send it towards your finger. |
-| Bubbles | Sweep through the bubble wrap. Each pocket fills again after about three seconds. |
+| Glow Ball | Fling the ball and listen for the wall knock. Harder impacts squash the ball and sound stronger. |
+| Bubbles | Sweep across the wrap to pop each pocket. Watch it spring back after about three seconds. |
 | Ring Maze | Hold a finger ahead of the marble. Follow the gold dots through the next opening. |
 | Spinner | Flick a blade in either direction. Touch the hub to brake. |
 | Cradle | Pull and release the outer ball to swing one, or the second ball to swing two. Catch them in motion. |
 | Pool | Tap a target to shoot or drag back from the coral ball and release. The dotted guide shows the shot. |
-| Glass | Tap or trace a line to crack the pane. After the sixth hit it shatters and reforms. |
+| Glass | Crack the pane with six touches or tap Draw to sketch on it. |
 | Spark | Flick the lid up, swipe down to light, then drag the flame sideways. Tap the open lid to close. |
 | Timer | Tap the title and digits to set the split-flap countdown. Tap Start, then the digits to pause or resume. Skip previews the finish. Keep it open to count. |
-| Hatch | Tap or rub the egg. Tap Friends to see your collection of six. New Egg keeps the friends you found. |
+| Hatch | Tap or rub today’s egg. Tap Friends to revisit your collection of six. |
 | Wink | Jump into Star Wink free play. Tug an eye, rub a cheek or tap the mouth. |
 
-All toys run offline. Hatch saves the collection in internal settings, independently of the Home cat. Switching toys resets the current activity. Use Focus Timer for a countdown that continues in the background. Sounds follow **Settings → Cat**. On CoreS3 SE, control Glow Ball and Ring Maze by touch. EMO-Dot also supports tilt when a motion sensor is detected. Tilt direction and speaker response still need checking on hardware.
+All toys run offline. Switching toys resets the current activity but keeps your Hatch collection. Use Focus Timer for a countdown that continues in the background. Sounds follow **Settings → Cat**. On CoreS3 SE, control Glow Ball and Ring Maze by touch. EMO-Dot also supports tilt when a motion sensor is detected. Tilt direction and speaker response still need checking on hardware.
 
 ### Cat studio
 
@@ -185,7 +197,7 @@ python3 tools/daylightctl.py --port PORT netupdate source official
 python3 tools/daylightctl.py --port PORT netupdate check
 ```
 
-**EMO-Dot.** Use the [EMO-Dot USB preview](https://github.com/bendikv/daylight/releases/tag/emodot-0.9.0-943c7373) only on a provisioned 16 MiB board with 8 MiB PSRAM. Verify the running project is `daylight_emodot` and the partition table matches [the round board layout](boards/emodot/partitions.csv). Keep a verified copy of this device’s entire flash and original partition table. The application belongs at `0x620000` on this layout only. Verify the write before resetting. Stop if the layout differs or the board still runs factory firmware.
+**EMO-Dot.** Use the [EMO-Dot USB preview](https://github.com/bendikv/daylight/releases/tag/emodot-0.9.0-23b84ed2) only on a provisioned 16 MiB board with 8 MiB PSRAM. Verify the running project is `daylight_emodot` and the partition table matches [the round board layout](boards/emodot/partitions.csv). Keep a verified copy of this device’s entire flash and original partition table. The application belongs at `0x620000` on this layout only. Verify the write before resetting. Stop if the layout differs or the board still runs factory firmware.
 
 ## Try the simulator
 

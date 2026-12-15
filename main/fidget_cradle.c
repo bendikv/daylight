@@ -17,7 +17,8 @@ typedef struct {
 typedef struct {
     swing_t arm[2];
     int held, down, offset;
-    unsigned stamp;
+    unsigned stamp, sample;
+    float flick;
     bool moved, caught;
     int flash, source;
 } cradle_t;
@@ -94,7 +95,8 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
         a->speed=0;
         c->offset=span(a->angle);
         c->down=x;
-        c->stamp=g->ms;
+        c->sample=c->stamp=g->ms;
+        c->flick=0;
         c->moved=false;
         g->dirty=true;
         return;
@@ -110,12 +112,26 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
         if (c->moved) {
             int dx=c->offset+pull;
             dx=dx<0 ? 0 : dx>REACH ? REACH : dx;
-            a->angle=asinf((float)dx/LENGTH);
+            float angle=asinf((float)dx/LENGTH);
+            unsigned elapsed=g->ms-c->sample;
+            if (elapsed>=12 && fabsf(angle-a->angle)>.012f) {
+                // Measure only actual motion. Pausing before release removes
+                // the throw, while a flick preserves its direction.
+                c->flick=(angle-a->angle)*1000.f/elapsed;
+                c->sample=g->ms;
+            }
+            a->angle=angle;
         }
         if (e==G_UP) {
             if (!c->moved && !c->caught && g->ms-c->stamp<300)
                 a->speed=5.6f*REACH/LENGTH;
             else if (span(a->angle)<3) *a=(swing_t){0};
+            else if (g->ms-c->sample<82 && fabsf(c->flick)>.42f) {
+                // Limit release energy by the headroom left at the screen edge.
+                int dx=span(a->angle);
+                float speed=sqrtf(74.f*(rise(REACH)-rise(dx))/LENGTH);
+                a->speed=fminf(speed,fmaxf(-speed,c->flick));
+            }
             c->held=-1;
         }
     }
@@ -125,25 +141,37 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
 static void pearl(int x,int y,bool held,bool hit)
 {
     int h=R/3;
-    if (held || hit) {
-        g_disc(x,y,R+2,held ? 0x4bcfff : 0xff8eb6);
-        g_disc(x,y,R,G_WHITE);
-    } else g_disc(x,y,R,0x742d63);
-    g_disc(x,y,R-1,0xe385ac);
-    g_disc(x,y-2,R-3,0xffb6c9);
-    g_disc(x-1,y-h/2,R-h,hit ? G_WHITE : 0xffdae1);
-    g_rect(x-h-2,y-h-2,h+1,3,G_WHITE);
-    g_rect(x-h-2,y-h+1,3,2,G_WHITE);
-    g_rect(x+2,y+R-4,h,2,0xffdaef);
+    if (held || hit) g_disc(x,y,R+2,held ? G_AQUA : 0xff6b99);
+    g_disc(x,y,R,hit ? G_WHITE : 0x552659);
+    g_disc(x,y,R-1,hit ? 0xffebbc : 0xff82af);
+    g_disc(x,y+1,R-3,hit ? 0xff8091 : 0xc93474);
+    g_disc(x-1,y-2,R-4,hit ? 0xffbcaa : 0xff6894);
+    g_disc(x-1,y-h,R-h-1,hit ? 0xfff6d0 : 0xffbdd3);
+    // Window reflection at the top left, pink bounce light underneath.
+    g_box(x-h-3,y-h-3,h+2,h-1,G_WHITE);
+    g_rect(x+1,y-h-3,2,h-2,G_WHITE);
+    g_rect(x+h+1,y+2,3,3,0xffbbda);
+    g_rect(x-h/2,y+R-4,h,2,0xff95bd);
 }
 
 static void draw(const game_t *g)
 {
     const cradle_t *c=(const cradle_t *)g->state.data;
-    int half=3*STEP;
-    g_box(CX-half,TOP-7,2*half,10,0x26365a);
-    g_rect(CX-half+3,TOP-5,2*half-6,2,0x939cbb);
-    g_rect(CX-half+6,TOP-5,half-8,2,0xd1ddf9);
+    int half=3*STEP, floor=BASE+3*R;
+    // A polished rail and a dark glass plinth. The moving shadows under
+    // the balls show height even when a finger covers the lifted pair.
+    int w=half+R;
+    g_box(CX-w,floor-6,2*w,17,0x1a2b58);
+    g_box(CX-w+1,floor-8,2*w-2,13,0x3657a4);
+    g_box(CX-w+4,floor-7,2*w-8,10,0x193975);
+    g_rect(CX-w+6,floor+4,w-9,1,G_AQUA);
+    g_rect(CX+3,floor+4,w-9,1,0x9d7aff);
+    g_box(CX-half,TOP-11,2*half,16,0x1b2858);
+    g_box(CX-half+1,TOP-11,2*half-2,11,0x4e64a5);
+    g_rect(CX-half+4,TOP-10,2*half-8,3,0x93c3ff);
+    g_rect(CX-half+8,TOP-10,half-8,2,G_WHITE);
+    for (int dir=-1;dir<=1;dir+=2)
+        g_rect(CX+dir*(half-9)-2,TOP-4,4,4,G_GOLD);
     for (int i=-2;i<=2;i++) {
         int sx=CX+i*STEP, side=i>0, dir=side ? 1 : -1;
         const swing_t *a=&c->arm[side];
@@ -153,11 +181,18 @@ static void draw(const game_t *g)
         bool held=active && c->held==side;
         int pulse=FLASH-c->flash-(2+(c->source ? -i : i))*21;
         bool hit=pulse>=0 && pulse<58;
-        int wire=held ? G_AQUA : hit ? 0xffc7dc : 0x8192bf;
-        if (dx) g_line(sx,TOP,x,y,1,wire);
-        else g_rect(sx,TOP,1,LENGTH,wire);
-        g_disc(sx,TOP,4,0x384475);
-        g_disc(sx,TOP,2,held ? G_AQUA : 0xdfeaff);
+        int wire=held ? G_AQUA : hit ? 0xffc7dc : 0x859ed8;
+        int shadow=CX+(x-CX)*2/3;
+        g_rect(shadow-R+1,floor-4,2*R-2,4,0x0c183f);
+        g_rect(shadow-R/2,floor-4,R,2,dx>R ? 0x36386e : hit ? 0xff97bb : 0x8c487e);
+        // Tensioned pairs attach at either side of each bearing.
+        g_line(sx-R/2,TOP,x,y,1,0x4c5793);
+        g_line(sx+R/2,TOP,x,y,1,wire);
+        g_rect(sx-R/2-1,TOP-3,R+3,3,0x202953);
+        g_rect(sx-R/2-1,TOP-2,3,4,wire);
+        g_rect(sx+R/2-1,TOP-2,3,4,wire);
+        if (held && abs(i)==2) for (int k=6;k<dx-R;k+=8)
+            g_disc(sx+dir*k,BASE-rise(k),1,0x62ddfc);
         if (active && !held && fabsf(a->speed)>1.f && abs(i)==2) {
             for (int k=1;k<=4;k++) {
                 int past=dx-(int)(k*a->speed*LENGTH*.022f);
@@ -166,6 +201,12 @@ static void draw(const game_t *g)
             }
         }
         pearl(x,y,held,hit);
+        if (hit) {
+            int ly=y-R-4-pulse/6;
+            g_rect(x-1,ly-4,3,6,G_GOLD);
+            g_rect(x-R/2,ly,3,3,0xff8eb6);
+            g_rect(x+R/2-2,ly,3,3,0xff8eb6);
+        }
     }
 }
 

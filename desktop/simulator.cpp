@@ -16,6 +16,7 @@ extern "C" {
 #endif
 #include "../main/arcade.h"
 #include "../main/fidget_sound.h"
+#include "../main/hatch.h"
 #include "../main/versus.h"
 #include "cat_look.h"
 #include "visits.h"
@@ -3432,6 +3433,46 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect_text("Calculator");
     ui_check_launch(1);
     expect(home_launcher_page() == 0, "Home is its first page again");
+    const auto friend_volume=cat_volume();
+    cat_set_volume(CAT_QUIET);
+    model.view.focus_state=FOCUS_IDLE;
+    expect(hatch_friends()!=0 && !(hatch_friends() & (hatch_friends()-1)), "One friend hatched today");
+    // Wait for any existing activity to finish, then observe the first hello.
+    for (int i=0;i<160 && cat_field("doing")!="friend";++i) step(125);
+    expect(cat_field("doing")=="friend","Newly hatched friend greets the cat on Scenic Home");
+    cat_ticks(8);
+    expect(fidget_pending(),"Greeting has its own call");
+    int16_t call[441];
+    expect(fidget_pcm(call,441,true,0)>0,"The friend's greeting is audible");
+    while (fidget_pcm(call,441,false,0)>0) {}
+    cat_ticks(31);
+    expect(cat_field("doing")=="friend" && std::stoi(cat_field("x"))<220,"Cat follows its new friend");
+    lv_refr_now(nullptr);
+    save_panel(directory/"hatch-home.png");
+    bool returned=false;
+    for (int i=0;i<60 && cat_field("doing")=="friend";++i) {
+        cat_ticks(1);
+        returned |= cat_number("x")==262;
+    }
+    expect(returned && cat_field("doing")!="friend","Friend leaves and cat returns");
+    // Watch the next automatic hop without waking the speaker during Focus.
+    auto old_deadline=model.deadline_ms;
+    model.view.focus_state=FOCUS_RUNNING;
+    model.deadline_ms=now_ms+1200000;
+    int waited=0;
+    while (waited<2200 && cat_field("doing")!="friend") { cat_ticks(1); ++waited; }
+    expect(waited>600 && waited<2200,"A friend returns occasionally");
+    cat_ticks(28);
+    expect(cat_field("doing")=="friend" && cat_number("x")==262,"Cat watches the hop in place");
+    expect(!fidget_pending(),"Focus silences automatic friend calls");
+    tap(206,154);
+    expect(fidget_pending() && cat_field("doing")=="friend","The friend replies to a deliberate tap in Focus");
+    while (fidget_pcm(call,441,false,0)>0) {}
+    tap(160,213);
+    expect(cat_field("doing")!="friend","Owner care takes priority");
+    model.deadline_ms=old_deadline;
+    cat_set_volume(friend_volume);
+    model.view.focus_state=focus_before;
     for (int i = 0; i < first_shelf; ++i) drag(260, 60, 120);
     tap(160, 211);
     for (int wait = 0; wait < 20 && !has_text(lv_screen_active(), "App Finder"); ++wait) step(40);

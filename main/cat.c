@@ -1,6 +1,8 @@
 #include "cat.h"
 #if DAYLIGHT_STAGE >= 4
 #include "cat_look.h"
+#include "hatch.h"
+#include "fidget_sound.h"
 #include "visits.h"
 #ifdef ESP_PLATFORM
 #include "memos.h"
@@ -51,21 +53,29 @@ typedef enum {
 #if DAYLIGHT_STAGE >= 4
     A_BUTTERFLY, A_STAR, A_KNEAD, A_BOX, A_LEAF, A_BRUSH,
 #endif
-    A_SKY, A_ASK, A_PETTED, A_ANNOYED, A_WOKEN, A_HOME, A_SULK, A_STRETCH, ACTS
+    A_SKY, A_ASK, A_PETTED, A_ANNOYED, A_WOKEN, A_HOME, A_SULK, A_STRETCH,
+#if DAYLIGHT_STAGE >= 4
+    A_FRIEND,
+#endif
+    ACTS
 } act_t;
 static const char *const act_names[ACTS] = {"idle", "swish", "wash", "tummy", "eat", "poop", "claws", "peek", "sneeze", "rub", "sleep",
                                             "yarn", "down",
 #if DAYLIGHT_STAGE >= 4
                                             "butterfly", "star", "knead", "box", "leaf", "brush",
 #endif
-                                            "sky", "ask", "petted", "annoyed", "woken", "home", "sulk", "stretch"};
+                                            "sky", "ask", "petted", "annoyed", "woken", "home", "sulk", "stretch",
+#if DAYLIGHT_STAGE >= 4
+                                            "friend",
+#endif
+};
 
 #if DAYLIGHT_STAGE >= 4
 typedef enum { PET_TAP, PET_POUNCE, PET_ROLL, PET_WAVE, PET_STRETCH, PET_STROKE, PET_CHIN } pet_t;
 static const char *const pet_names[] = {"petted", "pounce", "roll", "wave", "stretch", "stroke", "chin"};
 #endif
 
-enum { T_NONE, T_PROP, T_SCRATCH, T_TOY };
+enum { T_NONE, T_PROP, T_SCRATCH, T_TOY, T_FRIEND };
 typedef struct {
     uint8_t kind, prop;
     bool hide, thread; /* thread: a line lies from where it started to where it is */
@@ -113,9 +123,11 @@ static struct cat_state {
     uint8_t tap_count;
 #if DAYLIGHT_STAGE >= 4
     pet_t pet;
-    uint8_t next_game;
+    uint8_t next_game, friend_id;
+    uint16_t friend_wait;
+    bool chase, friend_ready;
     bool replied;
-    uint32_t replied_at_ms;
+    uint32_t replied_at_ms, friend_heart_until;
 #endif
     thing_t things[THINGS + 1]; /* the last one takes what does not fit and is never drawn */
     int bowl, ball, pile, guest_pile, mark;
@@ -220,6 +232,9 @@ static void load(void)
         if (kept.guest_pile) cat.guest_pile = thing_new(CAT_PILE, GUEST_PILE_X, FLOOR);
     }
     cat.seed = lv_tick_get() * 2654435761u + 12345u;
+#if DAYLIGHT_STAGE >= 4
+    cat.friend_wait = (45+cat.seed%46)*1000/TICK_MS;
+#endif
 }
 
 /* ---- sounds and words ---- */
@@ -1028,6 +1043,84 @@ static bool act_leaf(void)
     HOLD(CAT_SIT_BLINK, 2);
     END;
 }
+
+// Like other playthings, the friend occupies the ball slot. The same
+// cancellation path removes it immediately on care, petting or a real visit.
+enum { FRIEND_BLINK=8, FRIEND_SMALL=16 };
+static void hop(int x, int above, int flags)
+{
+    toy(cat.friend_id | flags, x, FLOOR-above);
+    cat.things[cat.ball].kind = T_FRIEND;
+}
+static void friend_call(bool reply)
+{
+    if (!cat.sounds || cat.rest || cat.testing || cat.world.audio || cat.world.alarm ||
+        (!reply && (cat.world.focus || night())) ||
+        (cat.replied && lv_tick_elaps(cat.replied_at_ms)<1000)) return;
+    if (reply) { cat.replied=true; cat.replied_at_ms=lv_tick_get(); }
+    int tone=60+cat.friend_id;
+#ifdef ESP_PLATFORM
+    memos_short_sound(fidget_pcm, cat.sounds==CAT_QUIET ? -tone : tone);
+#else
+    fidget_note(tone,cat.sounds==CAT_QUIET);
+#endif
+}
+static bool act_friend(void)
+{
+    BEGIN;
+    cat.dir = -1;
+    // Two bounds to the cat's nose. The frog has a particularly high leap.
+    cat.d = cat.friend_id==3 ? 25 : cat.friend_id==5 ? 8 : 15;
+    for (cat.i=0; cat.i<16; ++cat.i) {
+        cat.j = cat.i%8;
+        cat.pose = cat.i<8 ? CAT_SIT_WIDE : CAT_STAND;
+        hop(HOME_X-176+8*cat.i, cat.d*cat.j*(8-cat.j)/16, cat.i<2 ? FRIEND_SMALL : 0);
+        if (cat.i==6) friend_call(false);
+        YIELD;
+    }
+    hop(HOME_X-56,0,FRIEND_BLINK);
+    HOLD(CAT_BOW_B,2);
+    hop(HOME_X-56,0,0);
+    HOLD(CAT_BOW,3);
+    if (cat.chase) {
+        // The friend leads, the cat springs after it, then both stop together.
+        for (cat.i=1;cat.i<=12;cat.i++) {
+            cat.j=cat.i%6;
+            hop(HOME_X-56-7*cat.i,cat.d*cat.j*(6-cat.j)/9,0);
+            cat.x=HOME_X-6*cat.i;
+            cat.pose=cat.i<9 ? CAT_LEAP : cat.i<11 ? CAT_PAT_A : CAT_PAT_B;
+            cat.dy=cat.i<9 ? -cat.i*(8-cat.i) : 0;
+            YIELD;
+        }
+        for (cat.i=1;cat.i<=5;cat.i++) {
+            hop(HOME_X-140+3*cat.i,cat.i*(5-cat.i),0);
+            cat.pose=CAT_PAT_A;
+            YIELD;
+        }
+    } else {
+        // Follow the hop with the eyes, then trade slow blinks.
+        for (cat.i=0;cat.i<=10;cat.i++) {
+            cat.pose=cat.i<2 || cat.i>8 ? CAT_BOW_B : CAT_SIT_WIDE;
+            hop(HOME_X-56,cat.d*cat.i*(10-cat.i)/16,0);
+            YIELD;
+        }
+        HOLD(CAT_SIT_BLINK,2);
+        hop(HOME_X-56,0,FRIEND_BLINK);
+        HOLD(CAT_SIT_A,2);
+    }
+    hop(cat.x-54,0,0);
+    heart(cat.x-30,FLOOR-43);
+    HOLD(CAT_SIT_HAPPY,7);
+    for (cat.i=1;cat.i<=9;cat.i++) {
+        cat.pose=cat.i<5 ? CAT_PAT_A : CAT_SIT_A;
+        hop(cat.x-54-cat.i*8,cat.d*cat.i*(9-cat.i)/20,cat.i>=8?FRIEND_SMALL:0);
+        YIELD;
+    }
+    thing_drop(&cat.ball);
+    WALK(HOME_X,6);
+    HOLD(CAT_SIT_A,2);
+    END;
+}
 #endif
 static bool (*const acts[ACTS])(void) = {act_idle, act_swish, act_wash, act_tummy, act_eat, act_poop, act_claws, act_peek, act_sneeze, act_rub,
                                          act_sleep, act_yarn, act_down,
@@ -1035,7 +1128,11 @@ static bool (*const acts[ACTS])(void) = {act_idle, act_swish, act_wash, act_tumm
                                          act_butterfly, act_star, act_knead, act_box, act_leaf, act_brush,
 #endif
                                          act_sky, act_ask, act_petted, act_annoyed, act_woken, act_home, act_sulk,
-                                         act_stretch};
+                                         act_stretch,
+#if DAYLIGHT_STAGE >= 4
+                                         act_friend,
+#endif
+};
 
 /* Activities that begin on the card: from the foot of the page it goes home first. */
 static bool on_the_card(act_t act)
@@ -1153,6 +1250,12 @@ static bool on_cat(int x, int y)
            y >= cat.y - tall - place.around;
 }
 #if DAYLIGHT_STAGE >= 4
+static bool on_friend(int x, int y)
+{
+    if (cat.act!=A_FRIEND || cat.ball<0 || cat.ball>=THINGS) return false;
+    const thing_t *t=&cat.things[cat.ball];
+    return t->kind==T_FRIEND && fabsf(x-t->x)<=24 && fabsf(y-(t->y-16))<=23;
+}
 static bool finish_activity(void)
 {
     return cat.act == A_EAT || cat.act == A_YARN || cat.act == A_SNEEZE || cat.act == A_SKY ||
@@ -1198,6 +1301,17 @@ static bool touched(int x, int y)
         clean_pile(cat.guest_pile>=0 && (cat.pile<0 || abs(x-GUEST_PILE_X)<abs(x-PILE_X)));
         return true;
     }
+#if DAYLIGHT_STAGE >= 4
+    if (on_friend(x,y)) {
+        if (cat.ticks>=cat.friend_heart_until) {
+            const thing_t *t=&cat.things[cat.ball];
+            heart(t->x,t->y-34);
+            cat.friend_heart_until=cat.ticks+6;
+            friend_call(true);
+        }
+        return true;
+    }
+#endif
     if (!on_cat(x, y)) return false;
 #if DAYLIGHT_STAGE >= 4
     if (cat.asleep) {
@@ -1415,6 +1529,10 @@ static void draw_pile(lv_layer_t *layer, const lv_area_t *page, int x, int scale
 static lv_area_t thing_box(const thing_t *thing)
 {
 #if DAYLIGHT_STAGE >= 4
+    if (thing->kind == T_FRIEND) {
+        int s=thing->prop&FRIEND_SMALL ? 1 : 2, x=thing->x, y=thing->y;
+        return (lv_area_t){x-10*s,y-16*s,x+10*s-1,y-1};
+    }
     if (thing->kind == T_TOY) return box_of(thing->x, thing->y, toys[thing->prop].w, toys[thing->prop].h);
 #endif
     if (thing->kind == T_SCRATCH) return (lv_area_t){(int)thing->x, (int)thing->y, (int)thing->x + 3 * CELL - 1, (int)thing->y + 4 * CELL - 1};
@@ -1428,6 +1546,18 @@ static lv_area_t thing_box(const thing_t *thing)
     return box;
 }
 #if DAYLIGHT_STAGE >= 4
+typedef struct { lv_layer_t *layer; const lv_area_t *page; int x, y; } portrait_t;
+static void friend_pixel(void *ctx, int x, int y, int s, int rgb)
+{
+    portrait_t *at=ctx;
+    kit_fill(at->layer,at->page,at->x+x,at->y+y,s,s,rgb);
+}
+static void draw_friend(lv_layer_t *layer, const lv_area_t *page, const thing_t *t)
+{
+    int scale=t->prop & FRIEND_SMALL ? 1 : 2;
+    portrait_t at={layer,page,(int)t->x,(int)t->y-8*scale};
+    hatch_portrait(t->prop&7,scale,t->prop&FRIEND_BLINK,false,friend_pixel,&at);
+}
 static void draw_pet(lv_layer_t *layer, const lv_area_t *page)
 {
     lv_area_t at = cat_box();
@@ -1478,6 +1608,12 @@ static void draw(lv_event_t *event)
     for (int n = 0; n < THINGS; ++n) {
         const thing_t *thing = &cat.things[n];
         if (thing->kind == T_NONE || thing->kind == T_TOY || thing->hide) continue;
+#if DAYLIGHT_STAGE >= 4
+        if (thing->kind == T_FRIEND) {
+            draw_friend(layer,&page,thing);
+            continue;
+        }
+#endif
         if (thing->kind == T_SCRATCH) {
             if (!thing->prop) {
                 kit_fill(layer, &page, (int)thing->x, (int)thing->y, CELL, 3 * CELL, KIT_SKY);
@@ -1548,9 +1684,39 @@ static bool showing(void)
 static lv_obj_t *visit_progress, *answer_bar;
 static enum { PLAIN, SEARCH, ASK, WAIT, CARE } visit_panel;
 static bool on_home;
+static void settle(void);
+
+// Count only lit Scenic Home ticks. A fresh hatch greets the cat at the
+// next idle moment. Older friends take turns with a little randomness.
+static void friend_arrival(void)
+{
+    if (FLOOR!=GROUND || !on_home || visit_panel!=PLAIN) return;
+    if (cat.friend_wait) --cat.friend_wait;
+    bool idle=cat.act==A_IDLE || cat.act==A_SWISH;
+    if ((!idle && cat.act!=A_PEEK && cat.act!=A_SLEEP) ||
+        cat.y!=FLOOR || (pile_due() && cat.pile<0)) return;
+    int id=hatch_take_new_friend();
+    if (id<0) {
+        if (!idle || cat.friend_wait || night() || fabsf(cat.x-HOME_X)>4) return;
+        unsigned mask=hatch_friends();
+        if (!mask) { cat.friend_wait=90*1000/TICK_MS; return; }
+        unsigned others=mask & ~(1u<<cat.friend_id);
+        if (others && cat.friend_ready) mask=others;
+        unsigned pick=rnd(__builtin_popcount(mask));
+        while (pick>0) { mask &= mask-1; --pick; }
+        id=__builtin_ctz(mask);
+    }
+    cat.friend_ready=true;
+    cat.friend_wait=(90+rnd(91))*1000/TICK_MS;
+    cat.friend_id=id;
+    cat.chase=!night() && !cat.chase;
+    // A first hello can replace an ambient peek or nap. Meals, care and
+    // sky climbs finish normally. At night the cat watches, then sleeps.
+    if (!idle) { settle(); cat.x=HOME_X; }
+    start(A_FRIEND);
+}
 static bool visiting, rewarded, walked_out;
 static unsigned last_print, applied;
-static void settle(void);
 static void hide_panel(void)
 {
     if(visit_progress)lv_obj_delete(visit_progress);
@@ -1721,6 +1887,8 @@ static void beat(lv_timer_t *timer)
 #if DAYLIGHT_STAGE >= 4
     if(!showing()) { end_visit(); return; }
     if(visit_frame())return;
+    if (cat.act==A_FRIEND && (!on_home || visit_panel!=PLAIN)) settle();
+    friend_arrival();
     float last_x=cat.x;
     cat_pose_t last_pose=cat.pose;
 #else
@@ -1741,6 +1909,7 @@ static void hit_test(lv_event_t *event)
     int x = info->point->x - page.x1, y = info->point->y - page.y1;
 #if DAYLIGHT_STAGE >= 4
     if(visits_active()) { info->res=!cat.rest && visit_hit(x,y); return; }
+    if(on_friend(x,y)) { info->res=!cat.rest; return; }
 #endif
     info->res = !cat.rest && (on_pile(x, y) || on_cat(x, y));
 }
@@ -1780,7 +1949,7 @@ bool cat_pet_target(int screen_x, int screen_y)
     lv_area_t page;
     lv_obj_get_coords(cat.stage, &page);
     int x = screen_x - page.x1, y = screen_y - page.y1;
-    if (on_pile(x, y) || !on_cat(x, y)) return false;
+    if (on_pile(x, y) || on_friend(x,y) || !on_cat(x, y)) return false;
     lv_point_t point = {screen_x, screen_y};
     return !lv_indev_search_obj(lv_layer_sys(), &point) && !lv_indev_search_obj(lv_layer_top(), &point) &&
            lv_indev_search_obj(lv_screen_active(), &point) == cat.stage;
@@ -1885,6 +2054,9 @@ static void attach(lv_obj_t *page)
     lv_obj_add_event_cb(stage, draw, LV_EVENT_DRAW_MAIN, NULL);
     lv_obj_add_event_cb(stage, gone, LV_EVENT_DELETE, NULL);
     ui_bind_tap(stage, tapped, NULL);
+    // The page can paint the resumed pose before its first animation tick.
+    // Remember its bounds now so a moving cat clears that entire first pose.
+    show();
     cat.timer = lv_timer_create(beat, TICK_MS, NULL);
     if (cat.rest) lv_timer_pause(cat.timer);
 }

@@ -72,6 +72,12 @@ int main(void)
     touch(&g,G_DOWN,180,180);
     touch(&g,G_UP,180,180);
     assert(count==2 && notes[1]==12 && step(&g,40));
+    touch(&g,G_DOWN,180,83);
+    touch(&g,G_MOVE,202,83);
+    const wire_t *held=harp->wire+2;
+    assert(held->pick==-97 && profile(-97,138,held->pick,held->bend,0)==22);
+    assert(!profile(-138,138,held->pick,held->bend,0) && !profile(138,138,held->pick,held->bend,0));
+    touch(&g,G_UP,202,83);
     assert(!g.score && !g.finish && !g.lives);
     puts("Strings: five ordered notes both ways, chord lengths, bending, damping, cancel and idle passed.");
     return 0;

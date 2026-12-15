@@ -6,6 +6,7 @@
 static int cracks,bursts;
 void g_chime(int n)
 {
+    if (n==59) return;
     assert(n==56 || n==57);
     if (n==57) ++bursts; else ++cracks;
 }
@@ -97,6 +98,47 @@ int main(void)
         for (int j=0;j<18;j++) tick(43);
         assert(!s->hits);
     }
+    // Drawing lives only while Glass is open. Undo restores both strokes
+    // and accidental clears. Crossing the palette cannot change the tool.
+    fidget_glass.event(&g,G_DOWN,180,38,0);
+    fidget_glass.event(&g,G_CANCEL,0,0,0);
+    assert(!s->ink);
+    tap(180,38);
+    assert(s->painting && s->ink && !s->hits);
+    ink_t *ink=s->ink;
+    tap(180,38);
+    assert(ink->guide==1);
+    tap(132,298);
+    assert(ink->tool==INK_ROSE);
+    fidget_glass.event(&g,G_DOWN,55,180,0);
+    fidget_glass.event(&g,G_MOVE,310,180,0);
+    fidget_glass.event(&g,G_UP,180,298,0);
+    assert(ink->tool==INK_ROSE && !ink->contact);
+    for (int i=24;i<140;i++) assert(ink->pixels[ink->plane][57][i]==8);
+    tap(250,40); tap(250,40);
+    tap(228,298); tap(172,180);
+    assert(!ink->pixels[ink->plane][57][80]);
+    tap(276,298);
+    assert(ink->pixels[ink->plane][57][80]==8);
+    tap(228,298); tap(172,180);
+    assert(!ink->pixels[ink->plane][57][80]);
+    tap(276,298); assert(ink->pixels[ink->plane][57][80]==8);
+    tap(180,38); tick(33);
+    assert(ink->guide==2);
+    tap(110,43);
+    assert(!s->painting && !s->hits);
+    for (int i=0;i<HITS;i++) tap(MID,MID);
+    for (int i=0;i<18;i++) tick(43);
+    tap(180,38);
+    assert(s->painting && s->ink==ink && ink->pixels[ink->plane][57][80]==8);
+    for(int i=0;i<128;i++) {
+        fidget_glass.event(&g,G_DOWN,180,180,0);
+        fidget_glass.event(&g,G_MOVE,g_rand(&g,360),g_rand(&g,360),0);
+        fidget_glass.event(&g,G_UP,g_rand(&g,360),g_rand(&g,360),0);
+        tick(35);
+    }
+    fidget_glass_close(&g);
+    assert(!s->ink && !s->painting);
     assert(!g.score && !g.finish && !g.lives);
     puts("Glass: shared pane coverage, drag, interruption, burst, refresh and idle passed.");
 }

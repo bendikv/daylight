@@ -83,6 +83,19 @@ int main(void)
     touch(&g,G_CANCEL,0,0);
     touch(&g,G_UP,50,200);
     assert(!s->down && !s->speed);
+    // Reverse past north. A slow pass should click again without
+    // triggering a burst of repeated sounds when the finger jitters.
+    fidget_spin.start(&g);
+    clicks=0;
+    touch(&g,G_DOWN,180,82);
+    touch(&g,G_MOVE,185,82);
+    assert(s->moved && s->angle>0.f);
+    touch(&g,G_MOVE,214,88);
+    touch(&g,G_MOVE,178,82);
+    assert(clicks==1 && s->flash);
+    for (int i=0;i<10;i++) touch(&g,G_MOVE,i%2 ? 178 : 182,82);
+    assert(clicks==1);
+    touch(&g,G_CANCEL,0,0);
     assert(!g.finish && !g.score && !g.lives);
     puts("Spinner: both directions, branch crossing, click timing, drag, stop, catch and cancel passed.");
     return 0;

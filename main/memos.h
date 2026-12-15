@@ -17,8 +17,8 @@ void memos_chime(void);
 enum { MEMOS_ALARM_TIMEOUT_MS = 180000 };
 void memos_alarm_start(int volume_percent);
 void memos_alarm_cancel(void);
-// A sound of at most five seconds made by block, 22.05 kHz mono, on the audio
-// worker: block fills out and returns how many samples it made; fewer than
+// One-shot sounds (up to five seconds) or the foreground toy mixer on the audio
+// worker at 22.05 kHz mono. The callback returns the sample count. Less than
 // capacity ends the sound. first is true on the first call. False, and nothing
 // plays, while a note is recorded or played or another short sound is on.
 bool memos_short_sound(size_t (*block)(int16_t *out, size_t capacity, bool first, int request), int request);

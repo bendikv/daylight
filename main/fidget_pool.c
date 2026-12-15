@@ -4,12 +4,13 @@
 #include <math.h>
 
 enum { N=11, R=11, CENTRE=180, RAIL=149, SINK=21 };
-typedef struct { float x,y,vx,vy; int sunk; } marble_t;
+typedef struct { float x,y,vx,vy; int sunk, hole; } marble_t;
 typedef struct {
     marble_t b[N];
     float dx,dy,power;
     int impact, clear, press_x,press_y;
-    bool aim,pull,on_cue,played;
+    int spark, sx, sy;
+    bool aim,pull,on_cue,dragged,played;
 } pool_t;
 _Static_assert(sizeof(pool_t)<=sizeof(((game_t *)0)->state),"pool state");
 static const int pocket[6][2]={{144,0},{72,125},{-72,125},{-144,0},{-72,-125},{72,-125}};
@@ -38,9 +39,14 @@ static void respot(pool_t *p)
     }
 }
 
-static void sound(pool_t *p,int tone)
+static void strike(pool_t *p,float x,float y)
 {
-    if (!p->impact || tone==55) { g_chime(tone); p->impact=42; }
+    if (p->impact) return;
+    p->sx=CENTRE+(int)x;
+    p->sy=CENTRE+(int)y;
+    p->spark=120;
+    p->impact=42;
+    g_chime(54);
 }
 
 static void roll(pool_t *p,int ms)
@@ -73,7 +79,7 @@ static void roll(pool_t *p,int ms)
             b->x+=x*overlap; b->y+=y*overlap;
             float along=(a->vx-b->vx)*x+(a->vy-b->vy)*y;
             if (along<=0) continue;
-            if (along>64) sound(p,54);
+            if (along>64) strike(p,a->x+x*R,a->y+y*R);
             float impulse=.982f*along;
             a->vx-=impulse*x; a->vy-=impulse*y;
             b->vx+=impulse*x; b->vy+=impulse*y;
@@ -83,8 +89,9 @@ static void roll(pool_t *p,int ms)
         for (int k=0;k<6;k++) {
             if (sq(a->x-pocket[k][0],a->y-pocket[k][1])>SINK*SINK) continue;
             if (!i) p->aim=false;
-            a->sunk=1; a->vx=a->vy=0;
-            sound(p,55);
+            a->sunk=1; a->hole=k; a->vx=a->vy=0;
+            p->impact=42;
+            g_chime(55);
             break;
         }
         if (a->sunk || radius<RAIL*RAIL) continue;
@@ -92,7 +99,7 @@ static void roll(pool_t *p,int ms)
         float speed=a->vx*nx+a->vy*ny;
         a->x=nx*RAIL; a->y=ny*RAIL;
         if (speed>0) {
-            if (speed>120) sound(p,54);
+            if (speed>120) strike(p,nx*160,ny*160);
             a->vx-=1.89f*speed*nx; a->vy-=1.89f*speed*ny;
         }
     }
@@ -104,6 +111,7 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
     marble_t *cue=p->b;
     if (e==G_TICK) {
         if (p->impact>0) p->impact=dt>=p->impact?0:p->impact-dt;
+        if (p->spark>0) { p->spark-=dt; g->dirty=true; }
         int left=0;
         bool active=false;
         for (int i=0;i<N;i++) {
@@ -131,26 +139,29 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
         p->pull=sq(dx,dy)<36*36;
         p->on_cue=sq(dx,dy)<=R*R;
         p->press_x=x; p->press_y=y;
-        p->aim=true;
+        p->aim=true; p->dragged=false;
         cue->vx=cue->vy=0;
     }
     if (!p->aim) return;
     // A finger rarely lands at the cue's exact centre. Only a real pull
     // reverses the shot, and its direction follows the gesture itself.
     bool pull=p->pull && sq(x-p->press_x,y-p->press_y)>6*6;
-    if (pull) { dx=x-p->press_x; dy=y-p->press_y; }
-    else if (p->on_cue) dx=dy=0;
+    if (pull) {
+        p->dragged=true;
+        dx=x-p->press_x; dy=y-p->press_y;
+    } else if (p->on_cue || p->dragged) dx=dy=0;
     float d=sqrtf(sq(dx,dy));
     float norm=d<1?0:(pull ? -1.f : 1.f)/d;
     p->dx=dx*norm; p->dy=dy*norm;
-    p->power=pull?fminf(d/61.f,1.f):.88f;
+    // Leave room for a short putt even on a small circular touchscreen.
+    p->power=pull?fminf((d-6)/55.f,1.f):.88f;
     if (e==G_UP) {
         p->aim=false;
         if (d>6) {
             p->played=true;
-            float speed=100+890*p->power;
+            float speed=42+948*p->power;
             cue->vx=speed*p->dx; cue->vy=speed*p->dy;
-            sound(p,54);
+            strike(p,cue->x-R*p->dx,cue->y-R*p->dy);
         }
     }
     g->dirty=true;
@@ -159,44 +170,135 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
 static void pearl(int x,int y,int r,bool cue)
 {
     if (r<2) return;
-    g_disc(x,y+2,r,0x020517);
-    g_disc(x,y,r,cue?0xe23256:0x9ea9ea);
-    g_disc(x,y-1,r-1,cue?0xff674b:0xe6edff);
-    g_disc(x-r/4,y-r/3,r/2,cue?0xff9876:G_WHITE);
+    g_disc(x,y,r,cue?0xa32454:0x6879bd);
+    g_disc(x,y-1,r-1,cue?0xf34455:0xb2ceff);
+    if (r>3) g_disc(x-1,y-2,r-3,cue?0xff7656:0xe2efff);
+    g_disc(x-r/4,y-r/3,r/2,cue?0xffa073:G_WHITE);
     g_rect(x-r/2,y-r/2,3,3,G_WHITE);
+    if (r>=6) g_rect(x+2,y+r-4,3,2,cue?0xffbac5:G_WHITE);
+}
+
+static void table(void)
+{
+    // One pass over the felt, from the cushion to the pool of light.
+    static const int radius[]={161,156,151,143,123,94};
+    static const int ink[]={0x132956,0x051c41,0x093354,0x0b4565,0x0d4e6e,0x105675};
+    int extent[6]={161,156,151,143,123,94};
+    for (int y=0;y<=161;y++) {
+        int prev=0;
+        for (int i=0;i<6 && y<=radius[i];++i) {
+            int d=extent[i];
+            while (d*d+y*y>radius[i]*radius[i]+radius[i]) --d;
+            extent[i]=d;
+            for (int sign=y?-1:1;sign<=1;sign+=2) {
+                int row=180+sign*y;
+                if (i) {
+                    g_rect(180-prev,row,prev-d,1,ink[i-1]);
+                    g_rect(181+d,row,prev-d,1,ink[i-1]);
+                }
+                if (i==5 || y>radius[i+1]) g_rect(180-d,row,2*d+1,1,ink[i]);
+            }
+            prev=d;
+        }
+    }
+    fidget_rail(163,0x4e3264,0xf0b970);
+    for (int k=0;k<6;k++) {
+        int x=180+pocket[k][0],y=180+pocket[k][1];
+        g_disc(x,y,19,0x061631);
+        g_disc(x,y,17,0xf2bf79);
+        g_disc(x,y,15,0x27446a);
+        g_disc(x,y+1,13,0x02051a);
+        g_rect(x-4,y+13,9,1,G_AQUA);
+    }
+    for (int s=-1;s<=1;s+=2) {
+        int y=180+81*s;
+        g_rect(68,y,225,1,0x277589);
+        g_disc(66,y,3,0x8bdbc4); g_disc(294,y,3,0x8bdbc4);
+        g_disc(180,180+157*s,3,G_GOLD);
+    }
+    g_disc(180,180,14,0x1b6b82);
+    g_rect(166,182,29,3,0x105675);
+    g_rect(167,188,27,2,0x105675);
+}
+
+// First contact of the cue's swept circle, using the same radius as roll().
+static float contact(const pool_t *p,int *target)
+{
+    const marble_t *cue=p->b;
+    float projection=cue->x*p->dx+cue->y*p->dy;
+    float distance=sqrtf(fmaxf(0,projection*projection+RAIL*RAIL-sq(cue->x,cue->y)))-projection;
+    *target=0;
+    for (int j=1;j<N;j++) {
+        const marble_t *b=&p->b[j];
+        if (b->sunk) continue;
+        float dx=b->x-cue->x, dy=b->y-cue->y;
+        float along=dx*p->dx+dy*p->dy, across=dx*p->dy-dy*p->dx;
+        if (along<=0 || fabsf(across)>=2*R) continue;
+        float d=along-sqrtf(4*R*R-across*across);
+        if (d<distance) { distance=d; *target=j; }
+    }
+    return distance;
+}
+
+static void guide(const pool_t *p)
+{
+    if (!p->dx && !p->dy) return;
+    int target;
+    float d=contact(p,&target);
+    int x=180+(int)p->b[0].x,y=180+(int)p->b[0].y;
+    for (int i=16;i<d;i+=8) {
+        int ax=x+(int)(p->dx*i),ay=y+(int)(p->dy*i);
+        g_disc(ax,ay,2,i<150*p->power?G_GOLD:0x83bfce);
+    }
+    if (target) {
+        int ax=x+(int)(d*p->dx),ay=y+(int)(d*p->dy);
+        int bx=180+(int)p->b[target].x,by=180+(int)p->b[target].y;
+        g_disc(ax,ay,R,0xffed8c);
+        g_disc(ax,ay,R-2,0x134565);
+        g_line(bx,by,bx+(bx-ax),by+(by-ay),2,G_MINT);
+    }
+    int r=13+(int)(42*p->power);
+    g_line(x,y,x-(int)(r*p->dx),y-(int)(r*p->dy),5,0x992e4e);
+    g_line(x,y-1,x-(int)(r*p->dx),y-1-(int)(r*p->dy),3,G_GOLD);
 }
 
 static void draw(const game_t *g)
 {
     const pool_t *p=(const pool_t *)g->state.data;
-    g_disc(180,180,161,0x09152f);
-    fidget_rail(163,0x233869,0x668bca);
-    g_rect(108,99,144,1,0x233869);
-    g_rect(108,261,144,1,0x233869);
-    for (int k=0;k<6;k++) {
-        int x=180+pocket[k][0],y=180+pocket[k][1];
-        g_disc(x,y,17,0x6188cc);
-        g_disc(x,y,15,0x01030a);
-        g_rect(x-4,y+12,9,1,G_AQUA);
-    }
+    table();
     if (!p->played && !p->aim) {
-        for (int y=202;y<=246;y+=9) g_disc(180,y,1,0x7494be);
-        g_line(173,197,180,190,2,G_GOLD);
-        g_line(187,197,180,190,2,G_GOLD);
+        for (int y=212;y<=246;y+=9) g_disc(180,y,1,0x8ceaff);
+        g_line(173,207,180,200,2,G_GOLD);
+        g_line(187,207,180,200,2,G_GOLD);
     }
-    if (p->aim) {
-        int x=180+(int)p->b[0].x,y=180+(int)p->b[0].y;
-        for (int i=16;i<=304;i+=9) {
-            int ax=x+(int)(p->dx*i),ay=y+(int)(p->dy*i);
-            if (sq(ax-180,ay-180)>154*154) break;
-            g_disc(ax,ay,1,i<150*p->power?G_GOLD:0x7494be);
-        }
-        int r=13+(int)(42*p->power);
-        g_line(x,y,x-(int)(r*p->dx),y-(int)(r*p->dy),3,G_GOLD);
-    }
+    // Shadows belong on the cloth, never on top of another ball.
     for (int i=0;i<N;i++) {
         const marble_t *b=&p->b[i];
-        pearl(180+(int)b->x,180+(int)b->y,R-b->sunk/17,!i);
+        if (!b->sunk) g_disc(182+(int)b->x,184+(int)b->y,R,0x031935);
+    }
+    if (p->aim) guide(p);
+    for (int i=0;i<N;i++) {
+        const marble_t *b=&p->b[i];
+        int x=180+(int)b->x, y=180+(int)b->y;
+        if (b->sunk) {
+            if (b->sunk>=310) continue;
+            int hx=180+pocket[b->hole][0],hy=180+pocket[b->hole][1];
+            int a=b->sunk<132 ? b->sunk : 132;
+            x+=(hx-x)*a/132; y+=(hy-y)*a/132;
+            int d=12+b->sunk/24;
+            for (int s=-1;s<=1;s+=2) {
+                g_disc(hx+s*d,hy,2,G_GOLD);
+                g_disc(hx,hy+s*d,2,G_MINT);
+            }
+        }
+        pearl(x,y,R-b->sunk/21,!i);
+    }
+    if (p->spark>0) {
+        int d=4+(120-p->spark)/12;
+        for (int s=-1;s<=1;s+=2) {
+            g_rect(p->sx+s*d-1,p->sy-1,3,3,G_GOLD);
+            g_rect(p->sx-1,p->sy+s*d-1,3,3,G_WHITE);
+        }
     }
 }
 static void icon(int x,int y)

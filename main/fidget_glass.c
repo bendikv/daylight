@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+static void star(int x,int y,int r,int ink);
+#include "glass_ink.h"
+
 enum { MID=180, R=150, SIDES=36, CELLS=18, HITS=6, STRIDE=54,
        GLOW=220, BREAK=110, FLIGHT=610, RESET=BREAK+FLIGHT };
 typedef struct { int16_t x,y; } pt_t;
@@ -23,7 +26,8 @@ typedef struct {
     vec_t rim[SIDES],work[2][SIDES+CELLS];
     pt_t last;
     int hits, age;
-    bool down;
+    bool down, painting, header;
+    ink_t *ink;
 } glass_t;
 _Static_assert(sizeof(glass_t)<=sizeof(((game_t *)0)->state),"glass state");
 
@@ -120,18 +124,54 @@ static void start(game_t *g)
     g->dirty=true;
 }
 
+void fidget_glass_close(game_t *g)
+{
+    glass_t *s=(glass_t *)g->state.data;
+    free(s->ink);
+    s->ink=NULL;
+    s->painting=false;
+}
+
 static void event(game_t *g,g_event_t e,int x,int y,int dt)
 {
     glass_t *s=(glass_t *)g->state.data;
+    if (s->painting) {
+        s->painting=ink_event(s->ink,g,e,x,y,dt);
+        return;
+    }
     if (e==G_TICK) {
         if (s->hits && (s->hits==HITS || s->age<GLOW)) {
             s->age+=dt;
-            if (s->hits==HITS && s->age>=RESET) start(g);
+            if (s->hits==HITS && s->age>=RESET) {
+                ink_t *saved=s->ink;
+                start(g);
+                s->ink=saved;
+            }
             g->dirty=true;
         }
         return;
     }
-    if (e==G_CANCEL || s->hits==HITS) { s->down=false; return; }
+    if (e==G_CANCEL || s->hits==HITS) {
+        if (s->header) g->dirty=true;
+        s->down=s->header=false;
+        return;
+    }
+    bool button=abs(x-MID)<62 && y>=10 && y<65;
+    if (e==G_DOWN && button) {
+        s->header=true;
+        g->dirty=true;
+        return;
+    }
+    if (s->header) {
+        if (button && e==G_UP) {
+            if (!s->ink) s->ink=ink_open();
+            s->painting=s->ink!=NULL;
+            if (s->painting) g_chime(59);
+        }
+        if (!button || e==G_UP) s->header=false;
+        g->dirty=true;
+        return;
+    }
     if (e==G_DOWN) {
         s->down=length2(x-MID,y-MID)<=168*168;
         if (s->down) strike(g,s,x,y);
@@ -235,11 +275,24 @@ static void glitter(const glass_t *s,int t)
 static void draw(const game_t *g)
 {
     const glass_t *s=(const glass_t *)g->state.data;
+    if (s->painting) { draw_ink(s->ink); return; }
     if (s->hits==HITS && s->age>=BREAK) {
         int t=s->age-BREAK;
         for (int i=0;i<CELLS;i++) flying(s,s->shards+i,t);
         glitter(s,t);
         return;
+    }
+    // Edge-lit, dark glass. Leave the centre clear for new cracks.
+    for (int y=-146,x=0;y<=146;y++) {
+        while ((x+1)*(x+1)+y*y<=146*146) x++;
+        while (x*x+y*y>146*146) x--;
+        int c=(y+146)/18;
+        int r=6+c/2, b=39+c, green=23-c/2;
+        g_rect(180-x,180+y,2*x+1,1,(r<<16)|(green<<8)|b);
+        if (x>8) {
+            g_rect(180-x,180+y,4,1,0x23508e);
+            g_rect(177+x,180+y,4,1,0x532884);
+        }
     }
     // Twin window reflections, clipped just inside the unbroken rim.
     if (!s->hits) {
@@ -276,6 +329,13 @@ static void draw(const game_t *g)
     fidget_rim();
     star(90,60,5,0xbdeaff);
     star(305,263,4,0xceb7ff);
+    if (s->hits!=HITS) {
+        g_box(124,21,112,40,s->header?0x497bff:0x2442be);
+        g_box(126,23,108,34,s->header?G_BLUE:0x14255e);
+        g_line(138,46,150,34,6,G_GOLD);
+        g_rect(133,47,5,5,G_WHITE);
+        g_text(192,33,2,G_WHITE,g_ru()?"Рисуй":"Draw");
+    }
     if (s->hits && s->age<GLOW) {
         int d=2+s->age/5;
         for (int j=0;j<11;j++) {
@@ -300,7 +360,7 @@ static void icon(int x,int y)
 
 const game_def_t fidget_glass={
     "Glass","Стекло",
-    "Tap or drag to crack the glass.\nSix hits break the pane.\nIt mends itself.",
-    "Касайся или веди пальцем.\nШесть ударов разобьют стекло.\nОно восстановится само.",
+    "Tap or drag to crack the glass.\nDraw opens a neon canvas.\nTap Trace for a guide.",
+    "Коснись стекла для трещин.\nРисуй открывает холст.\nНажми Урок для обводки.",
     0xbca5ff,icon,start,event,draw
 };

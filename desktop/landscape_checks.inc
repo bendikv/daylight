@@ -67,8 +67,13 @@ static void test_arcade(const std::filesystem::path &directory)
             game_state(ARCADE_PLAY,i,"Free play on the square field");
             if (!i) {
                 auto before=pixels[149*320+110];
+                const auto old_volume=cat_volume();
+                cat_set_volume(CAT_QUIET);
                 hit(110,149);
                 game_frames(7);
+                int16_t sound[441]{};
+                expect(fidget_pending() && fidget_pcm(sound,441,true,0)>0,"Bubble Pop plays the tactile pop");
+                cat_set_volume(old_volume);
                 expect(pixels[149*320+110]!=before,"Bubble pops at the physical touch point");
                 hit(20,24);
                 expect(home_launcher_page()==1,"Side Back goes to Games");
@@ -143,6 +148,10 @@ static void test_fidgets(const std::filesystem::path &directory)
     const auto end=[](int x,int y) { touch(x,y,false); game_frames(1); };
     unsigned before[ARCADE_COUNT]{},after[ARCADE_COUNT]{};
     settings_read("dl_arcade","records_v1",before,sizeof(before));
+    // The desktop suite has no continuous audio callback. Drain the
+    // invalidated Bubble Pop session before checking the first new sound.
+    int16_t old_audio[441]{};
+    expect(!fidget_pcm(old_audio,441,true,0),"Leaving Bubble Pop cancels outstanding sound");
     save_png(directory/"fidget-page.png");
     const auto original=cat_look_current();
     const cat_look_t custom={6,1,5,2,8,1,1,11};
@@ -240,6 +249,16 @@ static void test_fidgets(const std::filesystem::path &directory)
         game_state(ARCADE_PLAY,ARCADE_COUNT+(i+FIDGET_COUNT-1)%FIDGET_COUNT,"Previous toy");
         hit(300,210);
         game_state(ARCADE_PLAY,ARCADE_COUNT+i,"Next toy");
+        if (i==9) {
+            frames(28);
+            hit(160,27); hit(160,27);
+            move(106,106); move(106,61); move(135,81);
+            move(160,77); move(183,81); move(209,61); end(209,107); frames(10);
+            lv_refr_now(nullptr);
+            const auto drawn=pixels[82*320+106];
+            expect((drawn&0x07ff)>0x06f0,"The trace follows the fingertip in cyan");
+            save_png(directory/"fidget-ink.png");
+        }
         hit(20,24);
         expect(arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_OFF && home_launcher_page()==(first?2u:3u),
                "Exit to Anti-stress");

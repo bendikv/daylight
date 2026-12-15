@@ -3,8 +3,8 @@
 #define g_chime unused_chime
 #include "arcade_draw_stub.h"
 #undef g_chime
-static int hits;
-void g_chime(int n) { assert(n>=30 && n<=34); ++hits; }
+static int hits,last_note;
+void g_chime(int n) { assert(n>=30 && n<=34); ++hits; last_note=n; }
 #include "../main/fidget_ball.c"
 
 static orb_t *state(game_t *g) { return (orb_t *)g->state.data; }
@@ -34,8 +34,14 @@ int main(void)
     assert(!b->held && b->v.x>1500);
     tick(&g,50);
     assert(hits==1 && b->v.x<0 && b->hit[0].normal.x>.99f);
+    assert(last_note==34 && b->contact && b->p.x>LIMIT-.01f);
+    lens_t pressed=shape(b);
+    assert(pressed.a<.8f && fabsf(pressed.a*pressed.c-1.f)<.001f);
+    assert(fabsf(pressed.center.x+pressed.a*BALL-RIM)<.01f);
+    tick(&g,40); tick(&g,40);
+    assert(!b->contact && shape(b).a>1 && hits==1);
     /* Multiple, simultaneous light trails retain separate impact points. */
-    for (int i=0;i<5 && hits==1;++i) tick(&g,40);
+    for (int i=0;i<3 && hits==1;++i) tick(&g,40);
     assert(hits>1 && b->hit[1].ms>0 && b->hit[0].normal.x<-.99f);
     event(&g,G_DOWN,px(b->p.x),px(b->p.y),0);
     event(&g,G_MOVE,180,180,0);
@@ -109,5 +115,35 @@ int main(void)
         tick(&g,1+g_rand(&g,50));
     }
     assert(!g.finish && !g.lives && !g.score);
+    // An isolated, diagonal soft bounce plays the quietest note exactly once.
+    g.tilt=false;
+    fidget_ball.start(&g);
+    int before=hits;
+    b->p=(vec_t){71.7f,95.6f};
+    b->v=(vec_t){72.f,96.f};
+    tick(&g,10);
+    assert(last_note==30 && hits==before+1 && b->contact);
+    assert(b->v.x<0 && b->v.y<0 && sq(b->v)<100*100);
+    tick(&g,50);
+    assert(hits==before+1 && !b->contact);
+    // Holding the ball into a wall gives a single knock, without a second
+    // sound on immediate release or a stream of sounds as the finger rests.
+    fidget_ball.start(&g);
+    before=hits;
+    event(&g,G_DOWN,180,180,0);
+    tick(&g,30);
+    event(&g,G_MOVE,314,180,0);
+    assert(b->held && !b->contact && hits==before+1);
+    event(&g,G_UP,314,180,0);
+    tick(&g,30);
+    assert(hits==before+1 && b->v.x<0);
+    fidget_ball.start(&g);
+    event(&g,G_DOWN,180,180,0);
+    event(&g,G_MOVE,314,180,0);
+    for (int i=0;i<18;++i) {
+        tick(&g,30);
+        event(&g,G_MOVE,315,184+i*2,0);
+    }
+    assert(hits==before+2 && b->held);
     puts("Glow Ball passed tilt, quiet settling, contact, flicks, rim impulses and 6000 mixed frames.");
 }

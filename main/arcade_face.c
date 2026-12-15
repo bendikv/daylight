@@ -502,6 +502,14 @@ static void face_draw(const game_t *g)
     if (s->popped) coil(s,g->ms);
     draw_eye(g,!s->eye);
     draw_eye(g,s->eye);
+    if (g->freeplay && (s->purr || s->tongue)) {
+        for (int i=0;i<6;i++) {
+            unsigned phase=(g->ms+143*i)%840;
+            int x=180+(i&1?1:-1)*(88+(i%3)*15)+swing(phase,8);
+            int y=271-(int)phase/5;
+            star(x,y,phase<180 || phase>660?1:2,i&1?G_PINK:G_GOLD);
+        }
+    }
     if (s->popped && g->freeplay) {
         for (int i=0; i<3; ++i) {
             unsigned t=g->ms/2+341*i;

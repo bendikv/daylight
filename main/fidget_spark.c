@@ -13,7 +13,7 @@ enum { CX=170, CY=171, W=78, CAP=44, BODY=64, TALL=103, WIDE=23, HINT=53 };
 enum { HINGE=CX-W/2, WICK=CX+W/5, JET=CY-CAP+12, WHEEL=CX-W/5,
        SWING=180, CATCH=24, FLASH=350, BLOOM=215, SMOKE=475 };
 typedef struct {
-    int angle, fire, smoke, wind, target, x, y, roll;
+    int angle, fire, smoke, wind, target, x, y, roll, tip;
     bool open, held, moved, lid;
 } spark_t;
 _Static_assert(sizeof(spark_t)<=sizeof(((game_t *)0)->state),"spark state");
@@ -24,7 +24,7 @@ static void start(game_t *g) { g->dirty=true; }
 static void flip(spark_t *s)
 {
     if (s->fire) s->smoke=SMOKE;
-    s->fire=s->wind=s->target=s->roll=0;
+    s->fire=s->wind=s->target=s->roll=s->tip=0;
     s->open=!s->open;
     g_chime(51);
 }
@@ -40,8 +40,10 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
         if (s->fire) {
             if (s->fire<CATCH && s->fire+dt>=CATCH) g_chime(53);
             s->fire=range(s->fire+dt,1,FLASH+1);
-            int delta=s->target-s->wind;
-            s->wind+=abs(delta)<4 ? delta : delta/3;
+            // The upper tongue trails the shorter, hotter inner flame.
+            int delta=s->target-s->wind, lag=s->wind-s->tip;
+            s->wind+=abs(delta)<4 ? delta : delta*dt/(dt+52);
+            s->tip+=abs(lag)<5 ? lag : lag*dt/(dt+83);
             g->dirty=true;
         }
         if (s->smoke) {
@@ -101,12 +103,26 @@ static void flame(const spark_t *s,unsigned t)
     height=height*rise*(2*BLOOM-rise)/(BLOOM*BLOOM);
     if (!height) return;
     int sway=wave(t/4)/3+s->wind;
+    // A warm pool of light follows the fire, fading in with ignition.
+    int radius=height*4/7;
+    int mx=WICK+s->wind/3,my=JET-height/2;
+    int edge=radius;
+    for (int d=0;d<radius;d++) {
+        while (edge*edge+d*d>radius*radius) --edge;
+        int band=10*edge/(radius+1);
+        for (int sign=-1;sign<=1;sign+=2) {
+            int y=my+sign*d;
+            g_rect(mx-edge,y,2*edge+1,1,(band<<16)|0x000208);
+            g_rect(mx-edge*3/4,y,edge*3/2,1,(band*3<<16)|0x000609);
+            g_rect(mx-edge/2,y,edge,1,(band*6<<16)|0x000b0b);
+        }
+    }
     for (int y=0;y<height;y+=2) {
         int u=256*y/height;
         int w=WIDE*(256-u)/220;
         if (u<48) w=w*(48+u)/96;
         int drift=wave(t-u)/7+wave(2*t-u)/15;
-        int x=WICK+(sway+drift)*u/256;
+        int x=WICK+(sway+drift+(s->tip-s->wind)*u/256)*u/256;
         int r=1+w*(192+wave(t-2*u)/4)/192;
         int row=JET-2-y;
         g_rect(x-r-2,row,2*r+4,2,0x911c28);

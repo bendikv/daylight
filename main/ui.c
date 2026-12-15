@@ -32,6 +32,7 @@
 #endif
 #include "cat_dock_icons.h"
 #include "arcade.h"
+#include "hatch.h"
 #include "cat_look.h"
 #include "visits.h"
 #define V(en,ru) (lang()==LANG_RUSSIAN?(ru):(en))
@@ -2646,6 +2647,7 @@ void ui_render(const view_t *view)
 {
     ui.view = *view;
 #if DAYLIGHT_STAGE >= 4
+    hatch_set_day(view->clock_valid ? view->day : -1);
     programs_update(view);
 #endif
     ui.loaded = true;
