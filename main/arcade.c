@@ -25,8 +25,11 @@ static const game_def_t *const titles[] = {
     &game_glide, &game_paws, &game_circuit, &game_parcel, &game_fold
 };
 static const game_def_t *const fidgets[] = {
-    &fidget_strings, &fidget_planet, &fidget_zip, &fidget_ball, &fidget_wrap, &fidget_maze
+    &fidget_strings, &fidget_planet, &fidget_zip, &fidget_ball, &fidget_wrap, &fidget_maze,
+    &fidget_spin, &fidget_cradle, &fidget_pool, &fidget_glass, &fidget_spark, &fidget_flip,
+    &fidget_hatch, &fidget_wink
 };
+_Static_assert(FIDGET_END<=256, "Launcher identifiers must fit a byte");
 _Static_assert(sizeof(fidgets)/sizeof(*fidgets)==FIDGET_COUNT, "Anti-stress tile count");
 enum { GAMES = sizeof(titles)/sizeof(*titles), ROUND_GAMES = 4, HUD = 36, FPS_MS = 36 };
 _Static_assert((int)GAMES == (int)ARCADE_COUNT, "Games must fit the Home shelf");
@@ -109,6 +112,7 @@ void g_chime(int tone)
 {
     if (fidget()) {
         if (cat_volume()!=CAT_QUIET_OFF) {
+            if (def()==&fidget_wink) tone=10+tone%5;
             fidget_note(tone,cat_volume()==CAT_QUIET);
             audio_service();
         }
@@ -213,10 +217,10 @@ static void attach_tile(lv_obj_t *tile, tile_art_t *art, int w, int height)
     lv_obj_add_event_cb(icon,free_icon,LV_EVENT_DELETE,art);
 }
 
-void fidget_tile(lv_obj_t *tile, int slot, int height)
+void fidget_tile(lv_obj_t *tile, int slot, int w, int height)
 {
     const game_def_t *d=fidgets[slot];
-    const int w=FIDGET_WIDTH, hue=d->accent;
+    const int hue=d->accent;
     tile_art_t *art=reserve(sizeof(*art)+w*height*2);
     if (!art) {
         kit_fitted(tile,2,height/2,w-4,name(d),&day_pixel_small,G_WHITE);
@@ -231,6 +235,11 @@ void fidget_tile(lv_obj_t *tile, int slot, int height)
     const char *label=name(d);
     if (d==&fidget_wrap && !g_ru()) label="Bubbles";
     if (d==&fidget_planet && g_ru()) label="Орбита";
+    if (d==&fidget_flip && !g_ru()) label="Timer";
+    // Compact titles keep full, square pixels on the four-column shelf.
+    if (d==&fidget_spin && g_ru()) label="Юла";
+    if (d==&fidget_cradle && g_ru()) label="Шары";
+    if (d==&fidget_pool && g_ru()) label="Пул";
     arcade_fit(w/2,height-20,w-6,2,G_WHITE,label);
     attach_tile(tile,art,w,height);
 }
@@ -560,11 +569,12 @@ static void hud(void)
 }
 
 #ifndef CONFIG_DAYLIGHT_EMODOT
-// The CoreS3 uses the width outside a square playfield for controls. The three
+// The CoreS3 uses the width outside a square playfield for controls. The
 // landscape toys draw at panel coordinates, including their background.
 static bool scaled_arena(void)
 {
-    return !fidget() || def()==&fidget_ball || def()==&fidget_planet || def()==&fidget_maze;
+    return !fidget() || def()==&fidget_ball || def()==&fidget_planet || def()==&fidget_maze ||
+           def()==&fidget_spin || def()==&fidget_pool || def()==&fidget_glass || def()==&fidget_wink;
 }
 
 typedef enum { SIDE_NONE, SIDE_BACK, SIDE_PAUSE, SIDE_NEXT, SIDE_PREV } side_t;
@@ -627,7 +637,8 @@ static void landscape(void)
         side_button(300,210,SIDE_NEXT);
         for (int i=0;i<FIDGET_COUNT;i++) {
             bool active=i==a.slot-GAMES;
-            g_rect(active?12:18,88+i*12,active?16:4,4,active?G_GOLD:G_TILE);
+            int y=119+(2*i+1-FIDGET_COUNT)*4+(i<FIDGET_ORIGINAL ? -3 : 3);
+            g_rect(active?12:18,y,active?16:4,4,active?G_GOLD:G_TILE);
         }
     } else if (!g->freeplay) {
         if (g->versus) {
@@ -953,12 +964,18 @@ static void tick(lv_timer_t *timer)
     if (a.page != ARCADE_PLAY) return;
     uint32_t now = lv_tick_get(), elapsed = now-a.last;
     a.last = now;
+    // Physics is step limited. The split-flap countdown measures real active
+    // time even if a slow frame takes longer than the simulation step.
+    uint32_t active=elapsed;
     if (elapsed > 50) elapsed = 50;
+    bool flip=fidget() && def()==&fidget_flip;
     if (fidget()) {
-        if (fidget_motion_sample(run())) lv_display_trigger_activity(NULL);
+        // Auto-dim pauses the arcade. Keep only a live countdown awake.
+        if (flip ? fidget_flip_running(run()) : fidget_motion_sample(run()))
+            lv_display_trigger_activity(NULL);
         audio_service();
     }
-    run()->ms += elapsed;
+    run()->ms += flip ? active : elapsed;
     send(G_TICK,0,0,(int)elapsed);
 }
 

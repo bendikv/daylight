@@ -75,7 +75,8 @@ static int gap(int above)
 {
     if (above<=0) return 10;
     if (above>=OPEN) return 10+FLARE;
-    return 10+(above*FLARE+OPEN/2)/OPEN;
+    int t=above*256/OPEN;
+    return 10+(FLARE*t*t*(768-2*t)+(1<<23))/(1<<24);
 }
 
 static void tooth(int x,int y,bool lit)
@@ -110,7 +111,17 @@ static void draw(const game_t *g)
     for (int i=0;i<=LAST;++i) {
         int row=TOP+PITCH*i, d=gap(y-row);
         bool bright=(z->held || z->flash) && abs(y-row)<=38;
-        g_rect(CX-d,row,2*d,1,bright ? 0x80d6ff : 0x456696);
+        if (row>=y) {
+            // Interleave the closed teeth. The open halves have clear air
+            // between them all the way up from the grip.
+            int left=(i&1) ? CX-5 : CX-2;
+            g_rect(CX-5,row-PITCH/2+1,10,PITCH-1,0x215785);
+            g_rect(left,row-PITCH/2+2,7,PITCH-3,bright?G_WHITE:0x8fc6e7);
+        } else if (i>0) {
+            int prev=gap(y-row+PITCH);
+            for (int s=-1;s<=1;s+=2)
+                g_line(CX+s*(d+8),row,CX+s*(prev+8),row-PITCH,3,0x294b78);
+        }
         tooth(CX-d,row,bright);
         tooth(CX+d,row,bright);
     }
@@ -131,6 +142,12 @@ static void draw(const game_t *g)
     g_disc(CX,y-1,9,0x67b6ed);
     g_disc(CX,y-1,7,z->held ? 0x1c649c : 0x14365d);
     g_rect(CX-3,y+3,6,2,0x3971a0);
+    // The raised tab follows the hand and seats flat on release.
+    int bottom=y+14-(z->held?6:0);
+    if (bottom>BOTTOM) bottom=BOTTOM;
+    g_box(CX-14,bottom,28,22,0x255886);
+    g_box(CX-12,bottom+1,24,18,z->held?G_GOLD:0x81c9fa);
+    g_rect(CX-6,bottom+7,12,7,0x10223d);
 }
 
 static void icon(int cx,int cy)

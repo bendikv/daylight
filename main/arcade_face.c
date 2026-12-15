@@ -527,6 +527,14 @@ static void face_icon(int x,int y)
     star(x,y-14,1,G_GOLD);
 }
 
+// One-touch free play. Keep it separate from Star Wink's saved solo run.
+const game_def_t fidget_wink={
+    "Wink","Глазки",
+    "Tap either eye to wink.\nPull it out and let go.\nRub a cheek or tap the mouth.",
+    "Коснись глаза или потяни\nи отпусти его. Потри щёку\nили нажми на рот.",
+    G_PINK,face_icon,face_start,face_event,face_draw
+};
+
 const game_def_t game_face={
     "Star Wink", "Подмигни",
     "Poke eyes. Rub cheeks.\nPull an eye to 4 stars.\nHold to chain catches!",

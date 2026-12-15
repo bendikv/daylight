@@ -20,7 +20,7 @@ static long energy(int tone,bool quiet)
 
 int main(void)
 {
-    int tones[]={10,11,12,13,14,20,21,30,31,32,33,34,35,36,40,41,42,43,44,45};
+    int tones[]={10,11,12,13,14,20,21,30,31,32,33,34,35,36,40,41,42,43,44,45,50,51,52,53,54,55,56,57,58};
     for (size_t i=0;i<sizeof(tones)/sizeof(*tones);++i) {
         long loud=energy(tones[i],false), soft=energy(tones[i],true);
         assert(soft>10000 && soft*2<loud && soft*4>loud);

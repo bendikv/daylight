@@ -9,7 +9,8 @@ enum { MID=180, RIM=159, BALL=39, LIMIT=RIM-BALL, DASHES=24, MAX_SPEED=1820,
 typedef struct { float x,y; } vec_t;
 typedef struct { vec_t normal; int ms, power; } hit_t;
 typedef struct {
-    vec_t p,v, finger, offset, impulse;
+    vec_t p,v, finger, offset, impulse, trail[2];
+    int trails;
     bool touching, held, struck, moved;
     uint32_t stamp;
     hit_t hit[HITS];
@@ -117,6 +118,13 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
             g->dirty=true;
         }
         if (b->held) return;
+        if (sq(b->v)>530*530) {
+            b->trail[1]=b->trail[0];
+            b->trail[0]=b->p;
+            if (b->trails<2) b->trails++;
+        } else if (b->trails) {
+            b->trails=0; g->dirty=true;
+        }
         vec_t force={0};
         if (b->touching && !b->struck) {
             force=limited(scale(delta(b->finger,b->p),15.f),1900.f);
@@ -136,7 +144,7 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
         b->impulse=(vec_t){0};
         b->offset=delta(b->p,at);
         b->held=sq(b->offset)<=52*52;
-        if (b->held) b->v=(vec_t){0};
+        if (b->held) { b->v=(vec_t){0}; b->trails=0; }
         b->finger=at;
         b->stamp=g->ms;
     } else if (e==G_CANCEL) {
@@ -179,11 +187,6 @@ static void glow(const orb_t *b)
             }
         }
     } else {
-        if (sq(b->v)>570*570) {
-            vec_t trace=limited(delta(b->p,scale(b->v,.021f)),LIMIT);
-            g_disc(px(trace.x),px(trace.y),BALL-3,0x082e5c);
-            g_disc(px(trace.x),px(trace.y),BALL-6,0x196aa0);
-        }
         for (int i=0;i<6;++i) g_disc(cx,cy,sizes[i],colors[i]);
     }
 }
@@ -229,6 +232,12 @@ static void draw(const game_t *g)
             vec_t z=sum(a,scale(v,length));
             g_line(px(a.x),px(a.y),px(z.x),px(z.y),k<.48f ? 4 : 3,blues[7-(int)(k*6)]);
         }
+    }
+    // Retain the two actual positions so a ricochet leaves a bent trail.
+    for (int j=b->trails-1;j>=0;--j) {
+        vec_t t=b->trail[j];
+        g_disc(px(t.x),px(t.y),BALL-3-j*5,j ? 0x0f1844 : 0x30398e);
+        g_disc(px(t.x),px(t.y),BALL-6-j*5,j ? 0x222362 : 0x7663df);
     }
     glow(b);
 }

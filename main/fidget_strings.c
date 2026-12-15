@@ -134,6 +134,15 @@ static void draw(const game_t *g)
             g_rect(prev-width/2,CY+first,width,dy-first,core);
             prev=px; first=dy;
         }
+        // The finger bends the chord and sends two glints out to its anchors.
+        if (!w->caught && w->age<300) {
+            int dy=w->age*h/300;
+            int xx=x+bend-bend*dy*dy/(h*h);
+            for (int s=-1;s<=1;s+=2) {
+                g_disc(xx,CY+s*dy,6-w->age/70,0x296abe);
+                g_disc(xx,CY+s*dy,4-w->age/90,G_WHITE);
+            }
+        }
         for (int j=-1;j<=1;j+=2) {
             g_disc(x,CY+j*h,5,glow);
             g_disc(x,CY+j*h,3,0xccf5ff);

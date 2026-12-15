@@ -67,7 +67,7 @@ static struct {
     uint8_t page, origin, target, group, near; /* near: the last page of tiles shown */
     int selected;
     screen_t mode;
-    lv_obj_t *screen, *track, *pressed, *dots[MAX_PAGES+3];
+    lv_obj_t *screen, *track, *pressed, *dots[MAX_PAGES+2+FIDGET_PAGES];
     lv_obj_t *top_time, *top_date; /* the shelves' line: it stays while they slide beneath it */
     slide_t cur, peek;
     int offset, grab, side;
@@ -167,7 +167,7 @@ static void tile_icon(lv_obj_t *o,unsigned id,int x,int y,int scale)
 // The qualification-only layout is fixed across both boards.
 static unsigned extra_slides(void)
 {
-    return home.cards_only ? 0 : 2;
+    return home.cards_only ? 0 : 1+FIDGET_PAGES;
 }
 static bool play_page(unsigned page) { return page && page<=extra_slides(); }
 static unsigned card_page(unsigned page) { return page>extra_slides() ? page-extra_slides() : 0; }
@@ -492,7 +492,10 @@ static void styles(lv_obj_t *p)
 static void make_slide(slide_t *s,uint8_t page)
 {
     memset(s,0,sizeof(*s));s->page=page;
-    if (extra_slides() && page==2) {
+    if (page>=2 && play_page(page)) {
+        int first=page==2 ? 0 : FIDGET_ORIGINAL;
+        int cols=first ? 4 : 3;
+        int stride=first ? 77 : 103;
         int y=scenic()?30:0, pitch=scenic()?81:75;
         s->obj=box(home.track,0,0,SLIDE_W,scenic()?240:PAGE_H,KIT_INK);
         bool ru=lang()==LANG_RUSSIAN;
@@ -500,15 +503,20 @@ static void make_slide(slide_t *s,uint8_t page)
         lv_obj_set_style_text_align(heading,LV_TEXT_ALIGN_CENTER,0);
         for(int i=0;i<2;++i) {
             int x=i?235:85;
-            box(s->obj,i?250:14,y+7,56,2,KIT_ROYAL);
+            if (!i) box(s->obj,14,y+7,56,2,KIT_ROYAL);
             box(s->obj,x-6,y+7,14,2,0x65eaff);
             box(s->obj,x,y+1,2,14,0x65eaff);
             box(s->obj,x-1,y+6,4,4,KIT_PAPER);
         }
-        for(int i=0;i<FIDGET_COUNT;++i) {
-            lv_obj_t *tile=box(s->obj,8+i%3*103,y+21+i/3*pitch,FIDGET_WIDTH,pitch-4,KIT_INK);
-            bind(tile,FIDGET_FIRST+i);
-            fidget_tile(tile,i,pitch-4);
+        char number[12];
+        snprintf(number,sizeof(number),"%d/%d",page-1,FIDGET_PAGES);
+        label(s->obj,262,y,50,number,&day_pixel_body,KIT_PAPER);
+        int count=first ? FIDGET_COUNT-first : FIDGET_ORIGINAL;
+        for(int i=0;i<count;++i) {
+            int x=8+i%cols*stride, w=stride-5;
+            lv_obj_t *tile=box(s->obj,x,y+21+i/cols*pitch,w,pitch-4,KIT_INK);
+            bind(tile,FIDGET_FIRST+first+i);
+            fidget_tile(tile,first+i,w,pitch-4);
         }
         if(scenic()) {
 #ifdef CONFIG_DAYLIGHT_EMODOT
@@ -795,7 +803,7 @@ bool home_launcher_pin_guest(const char *id,const char *name,const char *hash)
 static void command(int code)
 {
     if(code>=ARCADE_FIRST && code<FIDGET_END) {
-        if(home.mode==VIEW && home.launch && home.page==(code<FIDGET_FIRST ? 1 : 2)) home.launch((uint8_t)code);
+        if(home.mode==VIEW && home.launch && home.page==(code<FIDGET_FIRST ? 1 : 2+(code>=FIDGET_FIRST+FIDGET_ORIGINAL))) home.launch((uint8_t)code);
         return;
     }
     if(code>=SHELF_BASE) {

@@ -25,7 +25,7 @@ enum { COUNT=sizeof(cells)/sizeof(*cells), DENT_MS=72,
        SPARK_MS=245, FILL_MS=2700, RISE_MS=220 };
 typedef struct {
     uint16_t age[COUNT], pressed;
-    point_t last;
+    point_t last, dent[COUNT];
     bool down;
 } wrap_t;
 _Static_assert(sizeof(wrap_t)<=sizeof(((game_t *)0)->state),"wrap state");
@@ -46,6 +46,7 @@ static void burst(game_t *g,int x,int y)
         if (w->age[n] || (w->pressed&(1u<<n))) return;
         w->pressed=1u<<n;
         w->age[n]=1;
+        w->dent[n]=(point_t){cells[n].x+dx*2/3,cells[n].y+dy*2/3};
         g->dirty=true;
         g_chime(40+g_rand(g,3));
         return;
@@ -220,8 +221,9 @@ static void draw(const game_t *g)
         if (age<DENT_MS) {
             bubble(x,y,R-4*age/DENT_MS);
             if (age) {
-                ring(x,y,5+age/7,2,0x719cdf);
-                g_disc(x,y,2,0xffffff);
+                point_t d=w->dent[i];
+                ring(d.x,d.y,4+age/6,2,0x719cdf);
+                g_disc(d.x,d.y,2,0xffffff);
             }
         } else {
             film(x,y,i);
@@ -235,7 +237,7 @@ static void draw(const game_t *g)
     }
     for (int i=0; i<(int)COUNT; ++i) {
         int t=w->age[i]-DENT_MS;
-        if (t>=0 && t<SPARK_MS) sparks(cells[i].x,cells[i].y,i,t);
+        if (t>=0 && t<SPARK_MS) sparks(w->dent[i].x,w->dent[i].y,i,t);
     }
 }
 

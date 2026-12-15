@@ -9,7 +9,7 @@ enum { CX=180, CY=193, RADIUS=90, GROUND=CY-RADIUS,
 typedef struct { int16_t x,y; } point_t;
 typedef struct {
     point_t stars[STARS], pebbles[FLECKS];
-    int orbit, to_peak, jump, stumble;
+    int orbit, to_peak, jump, stumble, landing;
     bool running, down, passed;
 } planet_t;
 _Static_assert(sizeof(planet_t)<=sizeof(((game_t *)0)->state),"planet state");
@@ -72,12 +72,16 @@ static void event(game_t *g,g_event_t e,int x,int y,int dt)
         }
         return;
     }
+    if (p->landing>0) p->landing=p->landing>dt ? p->landing-dt : 0;
     // Check the complete crossing even on a long display frame.
     while (dt>0) {
         int step=dt>8 ? 8 : dt;
         dt-=step;
         p->jump+=step;
-        if (p->jump>JUMP_MS) p->jump=JUMP_MS;
+        if (p->jump>=JUMP_MS) {
+            if (p->jump-step<JUMP_MS) p->landing=180;
+            p->jump=JUMP_MS;
+        }
         p->orbit=(p->orbit+step)%LAP_MS;
         p->to_peak-=step;
         // Compare the paws against the three narrowing tiers as they pass.
@@ -211,9 +215,17 @@ static void draw(const game_t *g)
         pile(vx,vy);
         if (p->passed || p->to_peak<PASS_MS/4) pile(-vx,-vy);
     }
+    if (p->running && p->landing>0) {
+        int t=180-p->landing;
+        for (int i=0;i<5;++i) {
+            int dx=14+t*(i+2)/28;
+            int dy=t*(180-t)/(510+100*i);
+            g_rect(CX-dx,GROUND-dy-i,5-t/46,3,i%2?G_AQUA:G_WHITE);
+        }
+    }
     pet(p,g->ms);
     char count[3]={(char)('0'+g->score/10%10),(char)('0'+g->score%10),0};
-    g_text(CX,317,3,0xeaffff,count);
+    g_text(CX,310,3,p->passed && p->to_peak>PASS_MS-420 ? G_GOLD : 0xeaffff,count);
 }
 
 static void icon(int x,int y)

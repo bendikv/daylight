@@ -148,7 +148,16 @@ static void test_fidgets(const std::filesystem::path &directory)
     const cat_look_t custom={6,1,5,2,8,1,1,11};
     for (int i=0;i<FIDGET_COUNT;++i) {
         if (i==1) expect(cat_look_commit(&custom),"Save a custom orbit cat");
-        hit(57+i%3*103,87+i/3*81);
+        if (i==FIDGET_ORIGINAL) {
+            drag(260,60,120);
+            expect(home_launcher_page()==3,"Swipe to more Anti-stress toys");
+            lv_refr_now(nullptr);
+            save_png(directory/"fidget-page-2.png");
+        }
+        const bool first=i<FIDGET_ORIGINAL;
+        const int local=first?i:i-FIDGET_ORIGINAL,cols=first?3:4;
+        const int tx=first?57+local%cols*103:44+local%cols*77,ty=87+local/cols*81;
+        hit(tx,ty);
         game_state(ARCADE_PLAY,ARCADE_COUNT+i,"Start Anti-stress with one touch");
         lv_refr_now(nullptr);
         const auto initial=pixels;
@@ -177,6 +186,17 @@ static void test_fidgets(const std::filesystem::path &directory)
         case 3: move(160,120); move(130,99); move(99,78); end(99,78); frames(2); break;
         case 4: hit(75,149); frames(9); hit(177,207); frames(9); hit(177,91); frames(3); break;
         case 5: move(245,120); frames(19); break;
+        case 6: hit(160,55); frames(5); break;
+        case 7: move(112,154); move(59,142); frames(2); break;
+        case 8: hit(160,64); frames(8); break;
+        case 9: for (int j=0;j<6;++j) hit(160,120); frames(6); break;
+        case 10: hit(170,158); frames(11); hit(170,158); frames(12); break;
+        case 11: hit(160,125); hit(102,178);
+            frames(18);
+            expect(lv_display_get_inactive_time(nullptr)<90,"An active Flip Timer holds off auto-dim");
+            break;
+        case 12: for (int j=0;j<6;++j) hit(160,118); frames(32); break;
+        case 13: move(124,101); move(84,62); frames(3); break;
         }
         lv_refr_now(nullptr);
         expect(pixels!=initial,"Playfield changes in response to touch");
@@ -221,12 +241,12 @@ static void test_fidgets(const std::filesystem::path &directory)
         hit(300,210);
         game_state(ARCADE_PLAY,ARCADE_COUNT+i,"Next toy");
         hit(20,24);
-        expect(arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_OFF && home_launcher_page()==2,
+        expect(arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_OFF && home_launcher_page()==(first?2u:3u),
                "Exit to Anti-stress");
         int16_t block[441];
         expect(!fidget_pcm(block,441,true,0) && !fidget_pending(),"Exit stops queued toy sounds");
     }
     settings_read("dl_arcade","records_v1",after,sizeof(after));
     expect(!std::memcmp(before,after,sizeof(before)),"Toys leave game records unchanged");
-    std::puts("CoreS3 Anti-stress passed: six toys, exit, help, switch and drag ownership.");
+    std::puts("CoreS3 Anti-stress passed: fourteen tiles, exit, help, switch and drag ownership.");
 }

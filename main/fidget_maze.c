@@ -180,6 +180,17 @@ static void draw(const game_t *g)
         arc(w,3,hot ? 0x49a5fa : 0x17467b);
         arc(w,2,hot ? G_WHITE : w->color);
     }
+    // Mark only the next opening, so the route is readable behind a thumb.
+    if (!m->pulse) for (int i=1;i<WALLS;++i) {
+        const wall_t *w=&m->ring[i];
+        if (square(m->p)<w->radius*w->radius) continue;
+        vec_t ends[]={w->a,w->b};
+        for (int j=0;j<2;j++) {
+            g_disc(px(ends[j].x),px(ends[j].y),4,0x255aaa);
+            g_disc(px(ends[j].x),px(ends[j].y),2,G_GOLD);
+        }
+        break;
+    }
     g_disc(MID,MID,19,0x081d45);
     g_disc(MID,MID,16,0x467dd7);
     g_disc(MID,MID,12,0x071032);

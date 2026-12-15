@@ -46,6 +46,8 @@ target_sources(daylight-sim PRIVATE
         ../main/fidget_strings.c ../main/fidget_planet.c
         ../main/fidget_zip.c ../main/fidget_ball.c
         ../main/fidget_wrap.c ../main/fidget_maze.c
+        ../main/fidget_spin.c ../main/fidget_cradle.c ../main/fidget_pool.c
+        ../main/fidget_glass.c ../main/fidget_spark.c ../main/fidget_flip.c ../main/fidget_hatch.c
         ../main/fidget_sound.c ../main/fidget_motion.c
         ../main/arcade.c ../main/arcade_draw.c
         ../main/visit_scene.c ../main/visit_link.c ../main/visits.c

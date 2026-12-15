@@ -57,6 +57,9 @@ static inline int g_rand(game_t *g,int n) {
     return (int)(((uint64_t)x*(unsigned)n)>>32);
 }
 extern const game_def_t fidget_strings, fidget_planet, fidget_zip,
-                        fidget_ball, fidget_wrap, fidget_maze;
+                        fidget_ball, fidget_wrap, fidget_maze,
+                        fidget_spin, fidget_cradle, fidget_pool,
+                        fidget_glass, fidget_spark, fidget_flip, fidget_hatch, fidget_wink;
+bool fidget_flip_running(const game_t *g);
 extern const game_def_t game_circuit, game_parcel, game_glide, game_paws,
                         game_echo, game_fold, game_bubbles, game_face, game_bounce, game_magnet;

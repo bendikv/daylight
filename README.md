@@ -7,7 +7,7 @@
   </a>
 </h1>
 
-**Daylight 0.9.0** is standalone ESP32-S3 firmware for the **M5Stack CoreS3 SE** and the round **EMO-Dot 1.8**. A pixel cat lives on your clock. Both devices have **32 built-in apps**, from Focus Timer and Voice Notes to a web reader and an SD file manager. Swipe left from Home once for **[10 games](#games)** or twice for **[six Anti-stress toys](#anti-stress)**. Eight games support [two nearby cats](#play-together).
+**Daylight 0.9.0** is standalone ESP32-S3 firmware for the **M5Stack CoreS3 SE** and the round **EMO-Dot 1.8**. A pixel cat lives on your clock. Both devices have **32 built-in apps**, from Focus Timer and Voice Notes to a web reader and an SD file manager. Swipe left from Home once for **[10 games](#games)**, then again for **[two pages of Anti-stress toys](#anti-stress)**. Eight games support [two nearby cats](#play-together).
 
 **Good Company** (48 s, 1080p, stereo) · [Widescreen](https://github.com/bendikv/daylight/releases/download/film-good-company/Daylight-Good-Company.mp4) · [Vertical](https://github.com/bendikv/daylight/releases/download/film-good-company/Daylight-Good-Company-Vertical.mp4)
 
@@ -22,10 +22,10 @@
 ## Choose your device
 
 **CoreS3 SE · 320 × 240**<br>
-The default K128-SE build supports USB and signed Wi-Fi updates with rollback. The [landscape preview](https://github.com/bendikv/daylight/releases/tag/cores3-se-0.9.0-23071032) is available over USB for existing dual-slot installations. The meal timer and animated wisps were checked on a CoreS3 SE. Wireless play and visits on this build still need a two-device check. For another CoreS3 variant, add `CONFIG_DAYLIGHT_CORES3_SE=n` to [sdkconfig.defaults](sdkconfig.defaults) before building. [Partition layout](partitions.csv)
+The default K128-SE build supports USB and signed Wi-Fi updates with rollback. The [landscape preview](https://github.com/bendikv/daylight/releases/tag/cores3-se-0.9.0-46cecea7) is available over USB for existing dual-slot installations. This preview has passed simulator checks. Hardware checks are pending. For another CoreS3 variant, add `CONFIG_DAYLIGHT_CORES3_SE=n` to [sdkconfig.defaults](sdkconfig.defaults) before building. [Partition layout](partitions.csv)
 
 **EMO-Dot 1.8 · 360 × 360**<br>
-The USB preview targets the ST77916 display and single-touch CST816S controller. The release file requires a cat already set up with Daylight’s flash layout. Other boards sold as EchoEar can use different wiring. [Partition layout](boards/emodot/partitions.csv)
+The [USB preview](https://github.com/bendikv/daylight/releases/tag/emodot-0.9.0-943c7373) targets the ST77916 display and single-touch CST816S controller. This simulator-tested build needs hardware checks and requires a cat already set up with Daylight’s flash layout. Other boards sold as EchoEar can use different wiring. [Partition layout](boards/emodot/partitions.csv)
 
 **Keep a verified backup before changing the flash layout.** The boards use different firmware.
 
@@ -50,7 +50,7 @@ On Scenic Home, the five buttons care for your cat. Swipe past Games and Anti-st
   <img src="docs/media/cores3-fidget-1.png" width="32%" alt="Five playable strings with side controls">
 </p>
 
-[Watch the landscape simulator](docs/media/cores3.mp4?raw=true) · 35 seconds, with Bounce, all six toys and a gold touch marker.
+[Watch the landscape simulator](docs/media/cores3.mp4?raw=true) · 35 seconds, with Bounce, the original six toys and a gold touch marker.
 
 ## Games
 
@@ -96,14 +96,19 @@ Use compatible versions of Daylight and the correct firmware for each board. If 
 
 ### Anti-stress
 
-From **Scenic** or **Cards** Home, swipe left past **Games** to **Anti-stress**. Tap a tile to start. A drag that starts in the play area stays with the toy.
+Swipe left **twice** from Scenic or Cards Home for the original six toys. Swipe once more for **page 2**. Tap a tile to start. A drag that starts in the play area stays with the toy. Exiting brings you back to the page you opened it from.
+
+<p align="center">
+  <img src="docs/media/anti-stress-home-2.png" width="34%" alt="EMO-Dot with eight Anti-stress tiles on page two">
+  <img src="docs/media/cores3-fidget-page-2.png" width="45%" alt="CoreS3 SE with Spinner, Cradle, Pool, Glass, Spark, Timer, Hatch and Wink">
+</p>
 
 - **CoreS3 SE** · Use the lower arrows to switch toys. Tap **?** for help or the upper-left arrow to return.
 - **EMO-Dot** · Tap the small blue bar at the bottom to return, or swipe along it to switch toys.
 
-[![Strings, Cat Orbit, Zipper, Glow Ball, Bubbles and Ring Maze in the round simulator](docs/media/anti-stress.png)](docs/media/anti-stress.mp4?raw=true)
+[Watch page 2 with sound](docs/media/anti-stress-2.mp4?raw=true) (34 s) · [Watch the original six](docs/media/anti-stress.mp4?raw=true) (28 s) · [See all 14 tiles in action](docs/media/anti-stress-all.png)
 
-[Watch all six with sound](docs/media/anti-stress.mp4?raw=true) (28 s, EMO-Dot simulator, gold touch marker) · [See the Anti-stress page](docs/media/anti-stress-home.png)
+Both clips use the EMO-Dot simulator. The gold dot shows where a finger touches the screen.
 
 | Tile | What to try |
 | --- | --- |
@@ -112,9 +117,17 @@ From **Scenic** or **Cards** Home, swipe left past **Games** to **Anti-stress**.
 | Zipper | Pull the slider up or down. Tap the track to jump to a tooth. |
 | Glow Ball | Catch and fling the ball, or tap the glass to send it towards your finger. |
 | Bubbles | Sweep through the bubble wrap. Each pocket fills again after about three seconds. |
-| Ring Maze | Hold a finger ahead of the marble and guide it through the gaps to the center. |
+| Ring Maze | Hold a finger ahead of the marble. Follow the gold dots through the next opening. |
+| Spinner | Flick a blade in either direction. Touch the hub to brake. |
+| Cradle | Pull and release the outer ball to swing one, or the second ball to swing two. Catch them in motion. |
+| Pool | Tap a target to shoot or drag back from the coral ball and release. The dotted guide shows the shot. |
+| Glass | Tap or trace a line to crack the pane. After the sixth hit it shatters and reforms. |
+| Spark | Flick the lid up, swipe down to light, then drag the flame sideways. Tap the open lid to close. |
+| Timer | Tap the title and digits to set the split-flap countdown. Tap Start, then the digits to pause or resume. Skip previews the finish. Keep it open to count. |
+| Hatch | Tap or rub the egg. Tap Friends to see your collection of six. New Egg keeps the friends you found. |
+| Wink | Jump into Star Wink free play. Tug an eye, rub a cheek or tap the mouth. |
 
-All six run offline. Sounds follow **Settings → Cat**. On CoreS3 SE, control Glow Ball and Ring Maze by touch. EMO-Dot also supports tilt when a motion sensor is detected. Tilt direction and speaker response still need checking on hardware.
+All toys run offline. Hatch saves the collection in internal settings, independently of the Home cat. Switching toys resets the current activity. Use Focus Timer for a countdown that continues in the background. Sounds follow **Settings → Cat**. On CoreS3 SE, control Glow Ball and Ring Maze by touch. EMO-Dot also supports tilt when a motion sensor is detected. Tilt direction and speaker response still need checking on hardware.
 
 ### Cat studio
 
@@ -172,7 +185,7 @@ python3 tools/daylightctl.py --port PORT netupdate source official
 python3 tools/daylightctl.py --port PORT netupdate check
 ```
 
-**EMO-Dot.** Use the [EMO-Dot USB preview](https://github.com/bendikv/daylight/releases/tag/emodot-0.9.0-a45b3691) only on a provisioned 16 MiB board with 8 MiB PSRAM. Verify the running project is `daylight_emodot` and the partition table matches [the round board layout](boards/emodot/partitions.csv). Keep a verified copy of this device’s entire flash and original partition table. The application belongs at `0x620000` on this layout only. Verify the write before resetting. Stop if the layout differs or the board still runs factory firmware.
+**EMO-Dot.** Use the [EMO-Dot USB preview](https://github.com/bendikv/daylight/releases/tag/emodot-0.9.0-943c7373) only on a provisioned 16 MiB board with 8 MiB PSRAM. Verify the running project is `daylight_emodot` and the partition table matches [the round board layout](boards/emodot/partitions.csv). Keep a verified copy of this device’s entire flash and original partition table. The application belongs at `0x620000` on this layout only. Verify the write before resetting. Stop if the layout differs or the board still runs factory firmware.
 
 ## Try the simulator
 
@@ -185,7 +198,7 @@ cmake --build build/sim --parallel
 build/sim/daylight-sim
 ```
 
-Run `build/sim/daylight-sim --screenshots build/screens` to exercise touch navigation and export the screens. For EMO-Dot, configure a separate build with `-DDAYLIGHT_EMODOT=ON`. The round simulator accepts mouse drags across the glass and clicks on the rim controls. On either target, the screenshot command exercises all ten games, eight simulated matches and six Anti-stress toys. Look for `game-page.png` and `fidget-page.png` on CoreS3 SE, or `games.png` and `fidgets.png` on EMO-Dot. Run `python3 -m unittest discover -s tests` for the game rules and host tests.
+Run `build/sim/daylight-sim --screenshots build/screens` to exercise touch navigation and export the screens. For EMO-Dot, configure a separate build with `-DDAYLIGHT_EMODOT=ON`. The round simulator accepts mouse drags across the glass and clicks on the rim controls. On either target, the screenshot command exercises all ten games, eight simulated matches and both Anti-stress pages in Scenic and Cards. Look for `game-page.png` and `fidget-page-2.png` on CoreS3 SE, or `games.png` and `fidgets.png` on EMO-Dot. Run `python3 -m unittest discover -s tests` for the game rules and host tests.
 
 [USB companion](tools/daylightctl.py) · [Sample app](examples/sd-counter/) · [Cat sound credits](LICENSES/cat-sounds.md)
 

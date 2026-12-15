@@ -3410,7 +3410,7 @@ void test_scenic_home(const std::filesystem::path &directory)
     expect(ui_round_wallpaper().cells && ui_round_wallpaper().shift == 0, "Cancel restores the landscape");
 #endif
     drag(260, 60, 120);
-    constexpr int first_shelf = 3;
+    constexpr int first_shelf = 2+FIDGET_PAGES;
     expect(home_launcher_page() == 1, "A stroke to the left opens Games");
     test_arcade(directory);
     expect(home_launcher_page() == 1, "Games returns to its Home page");
@@ -3617,10 +3617,34 @@ void test_scenic_home(const std::filesystem::path &directory)
 #endif
     expect(home_launcher_page()==2 && arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_OFF,"Back to Anti-stress on Cards");
     drag(260,60,120);
-    expect(home_launcher_page()==3,"Original second Cards page follows Anti-stress");
+    expect(home_launcher_page()==3,"Second Anti-stress page on Cards");
+    lv_refr_now(nullptr);
+    save_panel(directory/"fidget-cards-2.png");
+    tap(44,99);
+    int toy=-1;
+    expect(arcade_inspect(&toy,nullptr,nullptr)==ARCADE_PLAY && toy==ARCADE_COUNT+FIDGET_ORIGINAL,
+           "Spinner opens from Cards");
+    // Crossing from page 2 back to Ring Maze must keep the source page for Back.
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    round_touch(180,344,true); step(50); round_touch(231,337,true); step(50);
+    round_touch(231,337,false); step(80);
+#else
+    tap(20,210);
+#endif
+    expect(arcade_inspect(&toy,nullptr,nullptr)==ARCADE_PLAY && toy==ARCADE_COUNT+FIDGET_ORIGINAL-1,
+           "Switch across Anti-stress pages");
+#ifdef CONFIG_DAYLIGHT_EMODOT
+    round_touch(180,345,true); step(50); round_touch(180,345,false); step(80);
+#else
+    tap(20,24);
+#endif
+    expect(home_launcher_page()==3 && arcade_inspect(nullptr,nullptr,nullptr)==ARCADE_OFF,"Return to more toys");
+    drag(260,60,120);
+    expect(home_launcher_page()==4,"Original second Cards page follows Anti-stress");
     hold_finger(160,120,800);
     expect(home_launcher_editing() && home_launcher_page()==1,"Edit the saved second page");
-    expect(home_launcher_back() && home_launcher_page()==3,"Cancel restores the visual position");
+    expect(home_launcher_back() && home_launcher_page()==4,"Cancel restores the visual position");
+    drag(60,260,120);
     drag(60,260,120);
     drag(60,260,120);
     drag(60,260,120);

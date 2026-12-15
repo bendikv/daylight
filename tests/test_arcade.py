@@ -15,6 +15,8 @@ class GameRules(unittest.TestCase):
                       "strings", "planet", "zip", "ball", "wrap", "maze", "sound", "motion",
                       "rect_strings", "rect_zip", "rect_wrap")
             cases = [(name, not name.startswith("rect_")) for name in suites]
+            for toy in ("spin", "cradle", "pool", "glass", "spark", "flip", "hatch"):
+                cases.extend([(toy, True), (toy, False)])
             cases.append(("planet", False))  # Shared world, different playfield corners.
             for suite, emodot in cases:
                 with self.subTest(suite=suite, emodot=emodot):

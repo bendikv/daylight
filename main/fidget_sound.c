@@ -44,11 +44,11 @@ static void strike(note_t n)
         end=hz*0.993f; len=4250; wait=480; overtone=0.36f;
     } else if (t==20 || t==21) {
         bool stop=t==21;
-        hz=stop?1430:3060; end=stop?550:1710; amp=stop?6500:4600;
-        len=stop?900:282; wait=158; noise=0.47f; overtone=0.29f;
+        hz=stop?1430:2520; end=stop?550:1460; amp=stop?6100:4080;
+        len=stop?940:410; wait=158; noise=0.41f; overtone=0.33f;
     } else if (t>=30 && t<=35) {
         int force=t==35?1:t-30;
-        hz=890+force*85; end=hz*0.7f; amp=2600+850*force;
+        hz=710+force*148; end=hz*0.59f; amp=2800+850*force;
         len=920+force*86; overtone=0.32f; noise=0.08f;
     } else if (t==36 || t==44) {
         hz=780; end=1510; len=t==36?3650:1080;
@@ -57,6 +57,23 @@ static void strike(note_t n)
         len=1240; wait=400; noise=0.24f;
     } else if (t==43) {
         hz=510; end=1080; len=1540;
+    } else if (t==50) { // short steel contact with a bright ring
+        hz=1830; end=1710; amp=4900; len=1300; overtone=.51f; noise=.16f;
+    } else if (t==51) {
+        hz=1170; end=460; len=1380; noise=.42f; overtone=.32f;
+    } else if (t==52) {
+        hz=2410; end=890; len=960; noise=1.4f; wait=665; amp=3400;
+    } else if (t==53) {
+        hz=320; end=114; len=3800; noise=1.6f; amp=2700;
+    } else if (t==54 || t==55) { // pool ball and felt pocket
+        hz=t==54?1240:514; end=t==54?810:140;
+        len=t==54?730:1800; noise=.22f; overtone=.33f;
+    } else if (t==56) {
+        hz=2170; end=1840; len=902; noise=.55f; overtone=.35f;
+    } else if (t==57) {
+        hz=2380; end=840; len=3550; noise=1.25f; overtone=.59f; amp=3880;
+    } else if (t==58) {
+        hz=1280; end=680; len=570; amp=3200; noise=.48f; overtone=.29f;
     } else {
         hz=445; end=165; len=2550; noise=0.12f;
     }
